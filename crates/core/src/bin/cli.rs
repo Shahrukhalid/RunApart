@@ -404,7 +404,7 @@ fn workspace(engine: &Engine, name: Option<&str>, preview: bool) -> Result<()> {
         }
         return Ok(());
     }
-    engine.open_workspace(found.id, |item, result| {
+    engine.open_workspace(found.id, None, |item, result| {
         let text = match result {
             Ok(Opened::Started(_)) => "opened".to_owned(),
             Ok(Opened::AlreadyOpen { .. }) => "already open".to_owned(),

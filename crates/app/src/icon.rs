@@ -1,58 +1,91 @@
-//! The RunApart mark: two windows with a clear gap between them.
+//! The RunApart mark: one window, cut in two, with both halves standing apart.
 
 use eframe::egui::{self, Color32, CornerRadius, Rect, Sense, Ui, Vec2, pos2, vec2};
 
-const BACK: Color32 = Color32::from_rgb(0x15, 0x22, 0x2E);
-const LEFT: Color32 = Color32::from_rgb(0x5B, 0x9B, 0xF3);
-const RIGHT: Color32 = Color32::from_rgb(0xF2, 0xB1, 0x4C);
+const TILE: Color32 = Color32::from_rgb(0x24, 0x54, 0xCE);
+const NEAR: Color32 = Color32::WHITE;
+const FAR: Color32 = Color32::from_rgb(0xA9, 0xC3, 0xFF);
+
+/// Halves as parts of the tile: position, size, and corner radii (outer corners round, cut
+/// corners sharp, so the two read as pieces of one shape).
+const HALVES: [(Rect, [f32; 4], Color32); 2] = [
+    (Rect { min: pos2(0.215, 0.20), max: pos2(0.470, 0.70) }, [0.13, 0.025, 0.025, 0.13], NEAR),
+    (Rect { min: pos2(0.530, 0.30), max: pos2(0.785, 0.80) }, [0.025, 0.13, 0.13, 0.025], FAR),
+];
 
 pub fn draw(ui: &mut Ui, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(rect.min + vec2(x, y) * size, vec2(w, h) * size);
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same((size * 0.23) as u8), BACK);
-    let radius = CornerRadius::same((size * 0.07).max(1.0) as u8);
-    painter.rect_filled(at(0.17, 0.21, 0.29, 0.46), radius, LEFT);
-    painter.rect_filled(at(0.54, 0.33, 0.29, 0.46), radius, RIGHT);
+    ui.painter().rect_filled(rect, CornerRadius::same((size * 0.24) as u8), TILE);
+    for (part, [nw, ne, se, sw], color) in HALVES {
+        let place = Rect::from_min_max(rect.min + part.min.to_vec2() * size, rect.min + part.max.to_vec2() * size);
+        let r = |v: f32| (v * size).round() as u8;
+        ui.painter().rect_filled(place, CornerRadius { nw: r(nw), ne: r(ne), se: r(se), sw: r(sw) }, color);
+    }
 }
 
 /// The same mark as pixels, for the window, the tray and the packaged app icon.
 pub fn pixels(size: u32) -> Vec<u8> {
-    let mut out = Vec::with_capacity((size * size * 4) as usize);
     let s = size as f32;
-    let inside = |x: f32, y: f32, r: Rect, radius: f32| -> f32 {
-        // Signed distance to a rounded rectangle, turned into a soft edge one pixel wide.
-        let half = r.size() / 2.0 - Vec2::splat(radius);
-        let d = (pos2(x, y) - r.center()).abs() - half;
-        let outside = vec2(d.x.max(0.0), d.y.max(0.0)).length() + d.x.max(d.y).min(0.0) - radius;
-        (0.5 - outside * s).clamp(0.0, 1.0)
+    // Small icons fill their square; large ones keep the usual room around the tile.
+    let inset = if size <= 32 { 0.02 } else { 0.085 };
+    let side = 1.0 - 2.0 * inset;
+    let place = |r: Rect| {
+        Rect::from_min_max(pos2(inset, inset) + r.min.to_vec2() * side, pos2(inset, inset) + r.max.to_vec2() * side)
     };
-    let shape = |x, y, w, h| Rect::from_min_size(pos2(x, y), vec2(w, h));
-    // Room around the tile, as both systems expect.
-    let layers = [
-        (shape(0.06, 0.06, 0.88, 0.88), 0.20, BACK),
-        (shape(0.21, 0.245, 0.255, 0.405), 0.055, LEFT),
-        (shape(0.535, 0.35, 0.255, 0.405), 0.055, RIGHT),
-    ];
+    let mut layers = vec![(place(Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))), [0.235 * side; 4], TILE)];
+    layers.extend(HALVES.map(|(r, radii, color)| (place(r), radii.map(|v| v * side), color)));
+
+    let cover = |x: f32, y: f32, r: Rect, [nw, ne, se, sw]: [f32; 4]| -> f32 {
+        let c = r.center();
+        let radius = match (x < c.x, y < c.y) {
+            (true, true) => nw,
+            (false, true) => ne,
+            (false, false) => se,
+            (true, false) => sw,
+        };
+        // Signed distance to the rounded rectangle, turned into an edge one pixel wide.
+        let d = (pos2(x, y) - c).abs() - r.size() / 2.0 + Vec2::splat(radius);
+        let distance = vec2(d.x.max(0.0), d.y.max(0.0)).length() + d.x.max(d.y).min(0.0) - radius;
+        (0.5 - distance * s).clamp(0.0, 1.0)
+    };
+    let mut out = Vec::with_capacity((size * size * 4) as usize);
     for py in 0..size {
         for px in 0..size {
             let (x, y) = ((px as f32 + 0.5) / s, (py as f32 + 0.5) / s);
-            let mut pixel = [0.0f32; 4];
-            for (rect, radius, color) in layers {
-                let a = inside(x, y, rect, radius);
-                for (value, c) in pixel.iter_mut().zip([color.r(), color.g(), color.b()]) {
+            let mut color = [TILE.r(), TILE.g(), TILE.b()].map(f32::from);
+            for (rect, radii, tint) in &layers[1..] {
+                let a = cover(x, y, *rect, *radii);
+                for (value, c) in color.iter_mut().zip([tint.r(), tint.g(), tint.b()]) {
                     *value = *value * (1.0 - a) + f32::from(c) * a;
                 }
-                pixel[3] = pixel[3].max(a * 255.0);
             }
-            // Edge pixels carry straight colour, not colour darkened by transparency.
-            if pixel[3] > 0.0 && pixel[3] < 255.0 {
-                pixel[..3].copy_from_slice(&[f32::from(BACK.r()), f32::from(BACK.g()), f32::from(BACK.b())]);
-            }
-            out.extend(pixel.map(|v| v.round() as u8));
+            let alpha = cover(x, y, layers[0].0, layers[0].1);
+            out.extend(color.map(|v| v.round() as u8));
+            out.push((alpha * 255.0).round() as u8);
         }
     }
     out
+}
+
+/// A single-colour version for the macOS menu bar, which tints it for light and dark.
+pub fn template_pixels(size: u32) -> Vec<u8> {
+    let mut out = pixels(size * 2);
+    let wide = (size * 2) as usize;
+    let mut small = Vec::with_capacity((size * size * 4) as usize);
+    for y in 0..size as usize {
+        for x in 0..size as usize {
+            let mut sum = 0u32;
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let at = ((y * 2 + dy) * wide + x * 2 + dx) * 4;
+                // How far this pixel is from the tile's blue towards the halves.
+                let strength = (i32::from(out[at]) - i32::from(TILE.r())).max(0) as u32 * 255 / 219;
+                sum += strength.min(255) * u32::from(out[at + 3]) / 255;
+            }
+            small.extend([0, 0, 0, (sum / 4) as u8]);
+        }
+    }
+    out.clear();
+    small
 }
 
 pub fn window_icon() -> egui::IconData {

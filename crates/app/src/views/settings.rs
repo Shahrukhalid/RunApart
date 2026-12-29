@@ -1,56 +1,135 @@
-use eframe::egui::{self, Slider, Ui};
+use eframe::egui::{self, Align, Layout, Ui, vec2};
+use egui_phosphor::regular as ph;
 use runapart_core::model::ThemeChoice;
 
 use crate::app::{Action, App};
-use crate::theme;
+use crate::parts;
+use crate::theme::{self, space};
+
+const SIZES: [f32; 7] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0];
 
 impl App {
     pub(crate) fn settings_page(&mut self, ui: &mut Ui) {
         let Some(snap) = &self.snap else { return };
-        let mut settings = snap.metadata.settings.clone();
-        ui.label(theme::text("Settings", theme::title()));
+        let before = snap.metadata.settings.clone();
+        let mut settings = before.clone();
+        let login = snap.opens_at_login;
 
-        ui.label(theme::text("Appearance", egui::TextStyle::Heading));
-        ui.horizontal(|ui| {
-            for (choice, label) in
-                [(ThemeChoice::System, "Same as system"), (ThemeChoice::Light, "Light"), (ThemeChoice::Dark, "Dark")]
-            {
-                ui.radio_value(&mut settings.theme, choice, label);
-            }
+        parts::heading(ui, "Appearance");
+        parts::group(ui, |ui| {
+            setting(ui, "Theme", "", |ui| {
+                let choices =
+                    [(ThemeChoice::System, "System"), (ThemeChoice::Light, "Light"), (ThemeChoice::Dark, "Dark")];
+                parts::segmented(ui, "Theme", &mut settings.theme, &choices);
+            });
+            parts::divider(ui);
+            setting(ui, "Text size", "Makes everything larger or smaller", |ui| {
+                let at = SIZES.iter().position(|s| (s - settings.text_scale).abs() < 0.01).unwrap_or(2);
+                let more = parts::sized(ui, at + 1 < SIZES.len(), ph::PLUS, vec2(36.0, 32.0));
+                parts::name(&more, egui::Role::Button, "Larger text");
+                let percent = format!("{:.0}%", settings.text_scale * 100.0);
+                ui.add_sized(vec2(48.0, 20.0), egui::Label::new(theme::text(percent, theme::strong())));
+                let less = parts::sized(ui, at > 0, ph::MINUS, vec2(36.0, 32.0));
+                parts::name(&less, egui::Role::Button, "Smaller text");
+                if more.clicked() {
+                    settings.text_scale = SIZES[at + 1];
+                }
+                if less.clicked() {
+                    settings.text_scale = SIZES[at - 1];
+                }
+            });
+            parts::divider(ui);
+            setting(ui, "Reduce motion", "Panels and switches change at once", |ui| {
+                parts::switch(ui, &mut settings.reduce_motion, "Reduce motion");
+            });
         });
-        ui.horizontal(|ui| {
-            let label = ui.label("Text size");
-            // Applied when the slider is let go; otherwise it would move away under the pointer.
-            let mut percent = ui.data(|d| d.get_temp(egui::Id::unique("scale"))).unwrap_or(settings.text_scale * 100.0);
-            let slider =
-                ui.add(Slider::new(&mut percent, 80.0..=200.0).step_by(10.0).suffix("%")).labelled_by(label.id);
-            ui.data_mut(|d| d.insert_temp(egui::Id::unique("scale"), percent));
-            if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
-                settings.text_scale = percent / 100.0;
-            }
-        });
-        ui.checkbox(&mut settings.reduce_motion, "Reduce motion");
-        if settings != snap.metadata.settings {
+        if let Some(on) = login {
+            ui.add_space(space::L);
+            parts::heading(ui, "Startup");
+            parts::group(ui, |ui| {
+                setting(
+                    ui,
+                    "Open RunApart when you sign in to this computer",
+                    "It opens no profiles by itself",
+                    |ui| {
+                        let mut wanted = on;
+                        if parts::switch(ui, &mut wanted, "Open RunApart at login").changed() {
+                            self.actions.push_back(Action::OpenAtLogin(wanted));
+                        }
+                    },
+                );
+            });
+        }
+        if settings != before {
             self.actions.push_back(Action::Settings(settings));
         }
 
-        ui.add_space(12.0);
-        ui.label(theme::text("Your data", egui::TextStyle::Heading));
-        ui.label("Everything stays on this computer. RunApart has no account and sends nothing.");
-        ui.label("Profiles separate accounts from each other. They are not a security barrier: any program you run can read files that belong to you.");
-        if let Some(jobs) = &self.jobs {
-            theme::small(ui, format!("Data folder: {}", jobs.engine.data().root().display()));
-        }
-
-        ui.add_space(12.0);
-        ui.label(theme::text("Support", egui::TextStyle::Heading));
-        ui.horizontal_wrapped(|ui| {
-            if theme::secondary(ui, true, "Copy support summary").clicked() {
-                self.actions.push_back(Action::CopyReport);
+        ui.add_space(space::L);
+        parts::heading(ui, "Keyboard");
+        parts::group(ui, |ui| {
+            let key = |k: &str| parts::keys(ui, k);
+            let rows = [
+                (key("K"), "Search"),
+                (key("N"), "Add app or website"),
+                (key("I"), "Show or hide details"),
+                (format!("{} {}", ph::ARROW_UP, ph::ARROW_DOWN), "Move through the list"),
+                ("Enter".to_owned(), "Open or focus the selected profile"),
+                ("Space".to_owned(), "Details of the selected profile"),
+                ("F2".to_owned(), "Rename"),
+                ("Esc".to_owned(), "Close what is in front"),
+            ];
+            for (keys, what) in rows {
+                ui.horizontal(|ui| {
+                    ui.set_height(28.0);
+                    ui.label(what);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| parts::small(ui, keys));
+                });
             }
-            ui.hyperlink_to("Request an app", super::compatibility::REQUEST_LINK);
-            ui.hyperlink_to("Project page", "https://github.com/Shahrukhalid/RunApart");
         });
-        theme::small(ui, format!("RunApart {} by Shahrukh Khalid, Nexonic Technologies", runapart_core::VERSION));
+
+        ui.add_space(space::L);
+        parts::heading(ui, "Privacy and support");
+        parts::group(ui, |ui| {
+            ui.add_space(space::XS);
+            parts::muted(ui, "Everything stays on this computer. RunApart has no account and sends nothing.");
+            parts::muted(
+                ui,
+                "Profiles keep accounts from getting mixed up. They are not a security barrier: any program you run can read files that belong to you.",
+            );
+            if let Some(jobs) = &self.jobs {
+                parts::small(ui, format!("Data folder: {}", jobs.engine.data().root().display()));
+            }
+            ui.add_space(space::XS);
+            ui.horizontal_wrapped(|ui| {
+                if parts::secondary(ui, true, "Copy support summary").clicked() {
+                    self.actions.push_back(Action::CopyReport);
+                }
+                ui.hyperlink_to("Request an app", super::compatibility::REQUEST_LINK);
+                ui.hyperlink_to("Project page", "https://github.com/Shahrukhalid/RunApart");
+            });
+            ui.add_space(space::XS);
+        });
+        ui.add_space(space::M);
+        parts::small(ui, format!("RunApart {} by Shahrukh Khalid, Nexonic Technologies", runapart_core::VERSION));
     }
+}
+
+/// A line with words on the left and one control on the right.
+fn setting(ui: &mut Ui, name: &str, detail: &str, control: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.set_height(if detail.is_empty() { 44.0 } else { 52.0 });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            control(ui);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.add_space(if detail.is_empty() { 13.0 } else { 7.0 });
+                    ui.add(egui::Label::new(name).wrap());
+                    if !detail.is_empty() {
+                        parts::small(ui, detail);
+                    }
+                });
+            });
+        });
+    });
 }

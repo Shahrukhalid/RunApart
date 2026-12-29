@@ -179,8 +179,7 @@ const UNTESTED_AREAS: [(Boundary, &str); 8] = [
     (Unknown, "Not tested."),
 ];
 
-const SHARED_LOGIN: &str = "Its maker says the sign-in is shared by every copy on this computer. \
-Separate windows would still use one account, so RunApart does not open copies of it.";
+const SHARED_LOGIN: &str = "This version shares sign-in across local apps. Separate accounts are unavailable.";
 
 pub const ADAPTERS: &[Adapter] = &[
     Adapter {

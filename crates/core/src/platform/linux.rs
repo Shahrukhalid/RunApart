@@ -96,3 +96,16 @@ pub fn reduce_motion() -> bool {
 pub fn create_shortcut(_name: &str, _program: &Path, _profile: Uuid) -> Result<PathBuf> {
     Err(Error::blocked("Shortcuts are available on macOS and Windows."))
 }
+
+pub fn app_icon(_path: &Path) -> Option<crate::icon_file::Picture> {
+    None
+}
+
+/// `None` means that this system has no such setting here.
+pub fn opens_at_login() -> Option<bool> {
+    None
+}
+
+pub fn set_open_at_login(_program: &Path, _on: bool) -> Result<()> {
+    Err(Error::blocked("Opening at login is available on macOS and Windows."))
+}

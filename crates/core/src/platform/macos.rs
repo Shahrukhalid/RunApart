@@ -186,12 +186,7 @@ pub fn reduce_motion() -> bool {
 /// A tiny app in ~/Applications/RunApart that asks RunApart to open one profile.
 pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
-    let program =
-        program.to_str().ok_or_else(|| Error::invalid("RunApart is in a folder with unreadable characters."))?;
-    // Started from the disk image or a download, macOS runs apps from a place that disappears.
-    if program.contains("/AppTranslocation/") || program.starts_with("/Volumes/") {
-        return Err(Error::invalid("Move RunApart to your Applications folder first, then create the shortcut."));
-    }
+    let program = steady_path(program)?;
     let home = home().ok_or_else(|| Error::invalid("Your home folder was not found."))?;
     let app = home.join("Applications/RunApart").join(format!("{}.app", super::safe_file_name(name)));
     if super::exists(&app) {
@@ -217,4 +212,56 @@ pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<Path
     std::fs::write(&script, format!("#!/bin/sh\nexec '{quoted}' --open {profile}\n")).map_err(Error::io(&script))?;
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).map_err(Error::io(&script))?;
     Ok(app)
+}
+
+/// The app's own icon file, read as data. Nothing is started.
+pub fn app_icon(app: &Path) -> Option<crate::icon_file::Picture> {
+    let value = plist::Value::from_file(app.join("Contents/Info.plist")).ok()?;
+    let name = value.as_dictionary()?.get("CFBundleIconFile")?.as_string()?;
+    if name.contains('/') {
+        return None;
+    }
+    let name = if name.ends_with(".icns") { name.to_owned() } else { format!("{name}.icns") };
+    crate::icon_file::from_icns(&app.join("Contents/Resources").join(name))
+}
+
+const LOGIN_ITEM: &str = "com.nexonictechnologies.runapart";
+
+fn login_file() -> Option<PathBuf> {
+    Some(home()?.join("Library/LaunchAgents").join(format!("{LOGIN_ITEM}.plist")))
+}
+
+pub fn opens_at_login() -> Option<bool> {
+    Some(login_file()?.is_file())
+}
+
+/// A login item for this user only. macOS lists it under General, Login Items.
+pub fn set_open_at_login(program: &Path, on: bool) -> Result<()> {
+    let file = login_file().ok_or_else(|| Error::invalid("Your home folder was not found."))?;
+    if !on {
+        return match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Error::io(&file)(e)),
+            _ => Ok(()),
+        };
+    }
+    let program = steady_path(program)?;
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder).map_err(Error::io(folder))?;
+    }
+    let mut info = plist::Dictionary::new();
+    info.insert("Label".to_owned(), LOGIN_ITEM.into());
+    info.insert("ProgramArguments".to_owned(), plist::Value::Array(vec![program.into()]));
+    info.insert("RunAtLoad".to_owned(), true.into());
+    info.insert("ProcessType".to_owned(), "Interactive".into());
+    plist::Value::Dictionary(info).to_file_xml(&file).map_err(|e| Error::launch(e.to_string()))
+}
+
+/// Started from the disk image or a download, macOS runs apps from a place that disappears.
+fn steady_path(program: &Path) -> Result<&str> {
+    let program =
+        program.to_str().ok_or_else(|| Error::invalid("RunApart is in a folder with unreadable characters."))?;
+    if program.contains("/AppTranslocation/") || program.starts_with("/Volumes/") {
+        return Err(Error::invalid("Move RunApart to your Applications folder first, then try again."));
+    }
+    Ok(program)
 }

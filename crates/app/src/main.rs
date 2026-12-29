@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use eframe::egui::{self, ViewportBuilder, vec2};
+use eframe::egui::{ViewportBuilder, vec2};
 use runapart_app::{App, icon, theme};
 use runapart_core::{Engine, Error};
 use uuid::Uuid;
@@ -32,8 +32,8 @@ fn main() -> eframe::Result {
         viewport: ViewportBuilder::default()
             .with_title("RunApart")
             .with_app_id("com.nexonictechnologies.runapart")
-            .with_inner_size(vec2(1000.0, 700.0))
-            .with_min_inner_size(vec2(560.0, 420.0))
+            .with_inner_size(vec2(1120.0, 740.0))
+            .with_min_inner_size(vec2(560.0, 440.0))
             .with_icon(icon::window_icon()),
         ..Default::default()
     };
@@ -42,7 +42,6 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::install(&cc.egui_ctx);
-            cc.egui_ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::System);
             Ok(Box::new(App::new(&cc.egui_ctx, engine, problem)))
         }),
     )

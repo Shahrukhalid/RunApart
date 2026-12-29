@@ -21,8 +21,8 @@ mod linux;
 use linux as imp;
 
 pub use imp::{
-    ask_to_close, create_shortcut, find_installed, focus, inspect, installed_apps, local_data_dir, managed_data_folder,
-    normal_data_dir, reduce_motion, spawn,
+    app_icon, ask_to_close, create_shortcut, find_installed, focus, inspect, installed_apps, local_data_dir,
+    managed_data_folder, normal_data_dir, opens_at_login, reduce_motion, set_open_at_login, spawn,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]

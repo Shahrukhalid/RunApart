@@ -25,9 +25,9 @@ Not available: ChatGPT Desktop and Google Antigravity, because their copies shar
 
 Before a browser or app is used the first time, RunApart checks it on your computer. It opens temporary copies, looks for any mix-up, and closes them again. Only then can profiles open. After an update, the check runs again.
 
-Every profile has a **What stays separate?** panel. It says plainly what is separate, what is shared, and what nobody has tested.
+Select a profile and open its details to see **What stays separate?** It says plainly what is separate, what is shared, and what nobody has tested.
 
-![The panel lists sign-in as unknown, settings as separate and project files as shared.](docs/details.png)
+![Details beside the list: sign-in is marked unknown, settings separate and project files shared.](docs/details.png)
 
 RunApart does not read your passwords or accounts, change installed apps, or send anything. It is not a security barrier between profiles. More in [Privacy](docs/PRIVACY.md) and [Security](SECURITY.md).
 
@@ -45,9 +45,11 @@ Tests run on macOS 15 and Windows Server 2025. Intel Macs and Windows on ARM are
 
 ## First steps
 
-1. Choose **Add**, then a website or an app. You can also drop an app on the window.
+1. Choose **Add app**, then a website or an app. You can also drop an app on the window.
 2. Pick how it opens, and name your profiles.
 3. Open them one at a time and sign in.
+
+Everything works from the keyboard: Command or Ctrl with K finds a profile, the arrow keys choose, Enter opens it. Choosing a row never opens it by accident. The full list is in Settings.
 
 If a service emails you a sign-in link, copy it into the profile's address bar. Clicking it opens your normal browser.
 
@@ -66,7 +68,7 @@ runapart-cli --help
 
 ## Build it yourself
 
-With a current stable Rust: `cargo run --release -p runapart`. See [Contributing](CONTRIBUTING.md) and [How it works](docs/ARCHITECTURE.md).
+With a current stable Rust: `cargo run --release -p runapart`. See [Contributing](CONTRIBUTING.md), [How it works](docs/ARCHITECTURE.md) and [Design](docs/DESIGN.md).
 
 ## Licence
 

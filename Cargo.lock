@@ -3168,7 +3168,7 @@ dependencies = [
 
 [[package]]
 name = "runapart"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "egui-phosphor",
@@ -3184,7 +3184,7 @@ dependencies = [
 
 [[package]]
 name = "runapart-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "block2 0.6.2",
  "clap",
@@ -3194,6 +3194,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "plist",
+ "png",
  "serde",
  "serde_json",
  "sysinfo",
@@ -3207,7 +3208,7 @@ dependencies = [
 
 [[package]]
 name = "runapart-testkit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",

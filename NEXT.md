@@ -7,3 +7,5 @@
 5. DeepSeek Harness, Kimi Work and Kimi Code Desktop: find out how each stores its data before writing a recipe.
 6. Intel Macs and Windows on ARM: build and test separately.
 7. Try it with five people who have not seen it: can they create three profiles and reopen the right one without help?
+8. Screen readers: listen through one full journey with VoiceOver and with Narrator. The names are tested automatically, the experience is not.
+9. A name that mixes left-to-right and right-to-left words is still drawn in simple left-to-right order.

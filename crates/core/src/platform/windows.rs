@@ -6,6 +6,9 @@ use std::process::{Command, Stdio};
 
 use uuid::Uuid;
 use windows::Win32::Foundation::{HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, ReleaseDC,
+};
 use windows::Win32::Security::Cryptography::CertGetNameStringW;
 use windows::Win32::Security::WinTrust::{
     WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
@@ -13,20 +16,26 @@ use windows::Win32::Security::WinTrust::{
     WTD_UI_NONE, WTHelperGetProvCertFromChain, WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData,
     WinVerifyTrust,
 };
-use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+use windows::Win32::Storage::FileSystem::{
+    FILE_FLAGS_AND_ATTRIBUTES, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
     IPersistFile, STGM_READ,
 };
-use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
+    RegSetKeyValueW,
+};
 use windows::Win32::UI::Shell::{
     FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86,
-    FOLDERID_Programs, FOLDERID_RoamingAppData, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SLGP_RAWPATH,
-    ShellLink,
+    FOLDERID_Programs, FOLDERID_RoamingAppData, IShellLinkW, KF_FLAG_DEFAULT, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
+    SHGetFileInfoW, SHGetKnownFolderPath, SLGP_RAWPATH, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SPI_GETCLIENTAREAANIMATION,
-    SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, ShowWindow, SystemParametersInfoW, WM_CLOSE,
+    DestroyIcon, EnumWindows, GetIconInfo, GetWindowThreadProcessId, HICON, ICONINFO, IsIconic, IsWindowVisible,
+    PostMessageW, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow,
+    ShowWindow, SystemParametersInfoW, WM_CLOSE,
 };
 use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, w};
 
@@ -482,6 +491,100 @@ pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<Path
     Ok(link)
 }
 
+/// The icon Windows shows for a program, read without starting it.
+pub fn app_icon(path: &Path) -> Option<crate::icon_file::Picture> {
+    let mut info = SHFILEINFOW::default();
+    let _com = Com::start();
+    // SAFETY: every handle that is received is released once, and buffers have the sizes given.
+    unsafe {
+        SHGetFileInfoW(
+            &HSTRING::from(path),
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            Some(&mut info),
+            size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        );
+        if info.hIcon.is_invalid() {
+            return None;
+        }
+        let picture = icon_pixels(info.hIcon);
+        let _ = DestroyIcon(info.hIcon);
+        picture
+    }
+}
+
+/// # Safety
+/// `icon` must be a valid icon handle.
+unsafe fn icon_pixels(icon: HICON) -> Option<crate::icon_file::Picture> {
+    // SAFETY: guaranteed by the caller; bitmaps and the device context are released below.
+    unsafe {
+        let mut parts = ICONINFO::default();
+        GetIconInfo(icon, &mut parts).ok()?;
+        let screen = GetDC(None);
+        let mut header = BITMAPINFO::default();
+        header.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        let known = GetDIBits(screen, parts.hbmColor, 0, 0, None, &mut header, DIB_RGB_COLORS) != 0;
+        let (width, height) = (header.bmiHeader.biWidth, header.bmiHeader.biHeight.abs());
+        let mut pixels = Vec::new();
+        if known && (1..=512).contains(&width) && (1..=512).contains(&height) {
+            pixels = vec![0u8; (width * height * 4) as usize];
+            header.bmiHeader.biHeight = -height; // Top row first.
+            header.bmiHeader.biBitCount = 32;
+            header.bmiHeader.biCompression = BI_RGB.0;
+            let rows = GetDIBits(
+                screen,
+                parts.hbmColor,
+                0,
+                height as u32,
+                Some(pixels.as_mut_ptr().cast()),
+                &mut header,
+                DIB_RGB_COLORS,
+            );
+            if rows != height {
+                pixels.clear();
+            }
+        }
+        ReleaseDC(None, screen);
+        let _ = DeleteObject(parts.hbmColor.into());
+        let _ = DeleteObject(parts.hbmMask.into());
+        let (dots, _) = pixels.as_chunks_mut::<4>();
+        // Very old icons have no transparency values; a neutral letter looks better than a black box.
+        if dots.iter().all(|p| p[3] == 0) {
+            return None;
+        }
+        dots.iter_mut().for_each(|p| p.swap(0, 2));
+        Some(crate::icon_file::Picture { width: width as usize, height: height as usize, rgba: pixels })
+    }
+}
+
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+pub fn opens_at_login() -> Option<bool> {
+    Some(registry_text(HKEY_CURRENT_USER, RUN_KEY, "RunApart").is_some())
+}
+
+/// The per-user list of programs that Windows starts after signing in.
+pub fn set_open_at_login(program: &Path, on: bool) -> Result<()> {
+    let (key, name) = (HSTRING::from(RUN_KEY), HSTRING::from("RunApart"));
+    if !on && opens_at_login() != Some(true) {
+        return Ok(());
+    }
+    // SAFETY: the text buffer lives through the call and its size is given in bytes.
+    let status = unsafe {
+        if on {
+            let mut quoted = OsString::from("\"");
+            quoted.push(program);
+            quoted.push("\"");
+            let value = wide(&quoted);
+            let bytes = size_of_val(value.as_slice()) as u32;
+            RegSetKeyValueW(HKEY_CURRENT_USER, &key, &name, REG_SZ.0, Some(value.as_ptr().cast()), bytes)
+        } else {
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, &name)
+        }
+    };
+    if status.is_ok() { Ok(()) } else { Err(Error::launch("Windows did not save the setting.")) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -521,6 +624,13 @@ mod tests {
         let app = inspect(&edge).unwrap();
         assert_eq!(app.signer.as_deref(), Some("Microsoft Corporation"));
         assert!(app.version.starts_with(|c: char| c.is_ascii_digit()));
+    }
+
+    #[test]
+    fn reads_a_program_icon() {
+        let picture = app_icon(Path::new(r"C:\Windows\explorer.exe")).unwrap();
+        assert_eq!(picture.rgba.len(), picture.width * picture.height * 4);
+        assert!(picture.rgba.as_chunks::<4>().0.iter().any(|p| p[3] > 200));
     }
 
     #[test]

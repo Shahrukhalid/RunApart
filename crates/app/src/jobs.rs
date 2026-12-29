@@ -1,7 +1,7 @@
 //! Everything slow happens on worker threads, so the window never freezes. Results come back as
 //! events that the window handles in order.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
@@ -9,6 +9,7 @@ use std::time::Duration;
 use eframe::egui::Context;
 use runapart_core::adapter::ADAPTERS;
 use runapart_core::engine::{BrowserOption, Draft, Engine, Inspection, Opened, Preview, Readiness, Source};
+use runapart_core::icon_file::Picture;
 use runapart_core::model::{Evidence, Metadata, Profile, SignIn, WorkspaceItem};
 use runapart_core::platform::InstalledApp;
 use runapart_core::process::RunState;
@@ -21,13 +22,23 @@ pub struct Snapshot {
     pub metadata: Metadata,
     pub browsers: Vec<BrowserOption>,
     pub readiness: HashMap<String, Readiness>,
+    /// Where the installed app of a product is, for its icon.
+    pub app_paths: HashMap<String, PathBuf>,
+    /// `None` where the system has no such setting.
+    pub opens_at_login: Option<bool>,
 }
 
 pub enum Event {
     Loaded(Result<Box<Snapshot>>),
-    States(Result<HashMap<Uuid, RunState>>),
+    States {
+        states: Result<HashMap<Uuid, RunState>>,
+        originals: HashSet<String>,
+    },
     Installed(Vec<InstalledApp>),
-    Inspected(Result<Box<Inspection>>),
+    /// The number tells a late answer from the one that was asked for last.
+    Inspected(u64, Result<Box<Inspection>>),
+    Icon(PathBuf, Option<Picture>),
+    Archived(Uuid, Result<()>),
     Created(Result<Vec<Profile>>),
     Opened {
         id: Uuid,
@@ -42,7 +53,7 @@ pub enum Event {
     Removed(Result<()>, Uuid),
     Preview(Uuid, Result<Preview>),
     WorkspaceItem {
-        label: String,
+        id: Uuid,
         result: Result<Opened>,
     },
     WorkspaceDone,
@@ -83,7 +94,7 @@ impl Jobs {
         let ctx = self.ctx.clone();
         self.run(move |engine, emit| {
             loop {
-                emit(Event::States(engine.states()));
+                emit(states(engine));
                 let focused = ctx.input(|i| i.focused);
                 std::thread::sleep(Duration::from_secs(if focused { 3 } else { 12 }));
             }
@@ -91,15 +102,25 @@ impl Jobs {
     }
 
     pub fn states(&self) {
-        self.run(|engine, emit| emit(Event::States(engine.states())));
+        self.run(|engine, emit| emit(states(engine)));
     }
 
     pub fn list_installed(&self) {
         self.run(|_, emit| emit(Event::Installed(runapart_core::platform::installed_apps())));
     }
 
-    pub fn inspect(&self, path: PathBuf) {
-        self.run(move |engine, emit| emit(Event::Inspected(engine.inspect(&path).map(Box::new))));
+    pub fn inspect(&self, asked: u64, path: PathBuf) {
+        self.run(move |engine, emit| emit(Event::Inspected(asked, engine.inspect(&path).map(Box::new))));
+    }
+
+    /// Icons are read one after another in the background; the letter shows until then.
+    pub fn icons(&self, paths: Vec<PathBuf>) {
+        self.run(move |_, emit| {
+            for path in paths {
+                let picture = runapart_core::platform::app_icon(&path);
+                emit(Event::Icon(path, picture));
+            }
+        });
     }
 
     pub fn create(&self, source: Source, drafts: Vec<Draft>) {
@@ -114,7 +135,7 @@ impl Jobs {
         self.run(move |engine, emit| {
             let result = engine.open(id, None);
             emit(Event::Opened { id, result });
-            emit(Event::States(engine.states()));
+            emit(states(engine));
         });
     }
 
@@ -154,15 +175,15 @@ impl Jobs {
         self.run(move |engine, emit| emit(Event::Preview(id, engine.preview_workspace(id))));
     }
 
-    pub fn open_workspace(&self, id: Uuid) {
+    pub fn open_workspace(&self, id: Uuid, only: Option<Vec<Uuid>>) {
         self.run(move |engine, emit| {
-            let outcome = engine.open_workspace(id, |item, result| {
+            let outcome = engine.open_workspace(id, only.as_deref(), |item, result| {
                 let result = match result {
                     Ok(opened) => Ok(opened.clone()),
                     Err(e) => Err(Error::Launch(e.to_string())),
                 };
-                emit(Event::WorkspaceItem { label: format!("{} {}", item.app_name, item.profile.label), result });
-                emit(Event::States(engine.states()));
+                emit(Event::WorkspaceItem { id: item.profile.id, result });
+                emit(states(engine));
             });
             if let Err(e) = outcome {
                 emit(Event::Done(Err(e)));
@@ -187,8 +208,18 @@ impl Jobs {
     pub fn edit(&self, id: Uuid, draft: Draft) {
         self.change(format!("Saved {}.", draft.label.trim()), move |e| e.edit(id, &draft));
     }
-    pub fn archive(&self, id: Uuid, label: &str) {
-        self.change(format!("Archived {label}. Its data is kept."), move |e| e.archive(id));
+    pub fn archive(&self, id: Uuid) {
+        self.run(move |engine, emit| {
+            let result = engine.archive(id);
+            emit(Event::Loaded(snapshot(engine).map(Box::new)));
+            emit(Event::Archived(id, result));
+        });
+    }
+    pub fn favorite(&self, id: Uuid, on: bool) {
+        self.change(String::new(), move |e| e.set_favorite(id, on));
+    }
+    pub fn open_at_login(&self, program: PathBuf, on: bool) {
+        self.change(String::new(), move |_| runapart_core::platform::set_open_at_login(&program, on));
     }
     pub fn restore(&self, id: Uuid, label: &str) {
         self.change(format!("Restored {label}."), move |e| e.restore(id));
@@ -214,7 +245,7 @@ impl Jobs {
     }
 
     /// Native dialogs run beside the window, not inside its drawing code.
-    pub fn choose_app(&self) {
+    pub fn choose_app(&self, asked: u64) {
         let (engine, send, ctx) = (self.engine.clone(), self.send.clone(), self.ctx.clone());
         let mut dialog = rfd::AsyncFileDialog::new().set_title("Choose an app");
         if cfg!(target_os = "macos") {
@@ -225,7 +256,7 @@ impl Jobs {
         let picked = dialog.pick_file();
         std::thread::spawn(move || {
             if let Some(file) = block_on(picked) {
-                let _ = send.send(Event::Inspected(engine.inspect(file.path()).map(Box::new)));
+                let _ = send.send(Event::Inspected(asked, engine.inspect(file.path()).map(Box::new)));
                 ctx.request_repaint();
             }
         });
@@ -243,10 +274,19 @@ impl Jobs {
     }
 }
 
+fn states(engine: &Engine) -> Event {
+    Event::States { states: engine.states(), originals: engine.originals_running().unwrap_or_default() }
+}
+
 pub fn snapshot(engine: &Engine) -> Result<Snapshot> {
     Ok(Snapshot {
         metadata: engine.metadata()?,
         browsers: engine.browsers()?,
+        app_paths: ADAPTERS
+            .iter()
+            .filter_map(|a| Some((a.product.to_owned(), runapart_core::platform::find_installed(a)?)))
+            .collect(),
+        opens_at_login: runapart_core::platform::opens_at_login(),
         readiness: ADAPTERS.iter().map(|a| Ok((a.id.to_owned(), engine.readiness_of(a)?))).collect::<Result<_>>()?,
     })
 }

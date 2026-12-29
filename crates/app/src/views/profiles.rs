@@ -1,341 +1,559 @@
-use eframe::egui::{self, Align, Layout, Margin, RichText, Sense, Stroke, Ui, vec2};
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, Frame, Id, Key, Layout, Margin, Rect, RichText, Role, Sense, Stroke,
+    StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
+};
 use egui_phosphor::regular as ph;
-use runapart_core::engine::Readiness;
-use runapart_core::model::{Profile, RouteKind, SignIn, date_text};
-use runapart_core::process::RunState;
+use runapart_core::engine::Draft;
+use runapart_core::model::{Profile, ProfileColor, ProfileIcon, Route, RouteKind};
+use uuid::Uuid;
 
-use crate::app::{Action, App, Page, Subject, count, route_text};
-use crate::theme::{self, Note, palette};
+use super::chrome::centered;
+use crate::app::{Action, AddFilter, App, route_words, short_route_words};
+use crate::parts::{self, Tone, count};
+use crate::row::{RowAction, Status};
+use crate::theme::{self, palette, space};
+
+pub(crate) fn look(profile: &Profile) -> Draft {
+    Draft { label: profile.label.clone(), color: profile.color, icon: profile.icon }
+}
+
+pub(crate) fn row_id(id: Uuid) -> Id {
+    Id::unique(("profile-row", id))
+}
 
 impl App {
-    pub(crate) fn profiles_page(&mut self, ui: &mut Ui) {
-        let Some(snap) = &self.snap else { return };
-        let query = self.query.trim().to_lowercase();
-        let all: Vec<Profile> = snap.metadata.profiles.clone();
-        let active: Vec<&Profile> = all.iter().filter(|p| p.archived_at.is_none()).collect();
-        let archived: Vec<&Profile> = all.iter().filter(|p| p.archived_at.is_some()).collect();
-
-        if active.is_empty() && query.is_empty() {
-            self.empty_state(ui);
-            self.archived_list(ui, &archived);
-            return;
-        }
-
-        let mut groups: Vec<(String, Vec<&Profile>)> = Vec::new();
-        for profile in &active {
-            let app = snap.metadata.app_name(&profile.app).to_owned();
-            let hit = query.is_empty()
-                || profile.label.to_lowercase().contains(&query)
-                || app.to_lowercase().contains(&query);
-            if !hit {
+    /// Groups in the order apps were added; favourites first inside each group.
+    fn groups(&self) -> Vec<(String, String, Vec<Profile>)> {
+        let Some(snap) = &self.snap else { return Vec::new() };
+        let words: Vec<String> = self.query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+        let mut groups: Vec<(String, String, Vec<Profile>)> = Vec::new();
+        for profile in snap.metadata.profiles.iter().filter(|p| p.archived_at.is_none()) {
+            let app = snap.metadata.app_name(&profile.app);
+            let text = format!("{} {}", profile.label, route_words(app, profile)).to_lowercase();
+            if !words.iter().all(|w| text.contains(w)) {
                 continue;
             }
-            match groups.iter_mut().find(|(name, _)| *name == app) {
-                Some((_, list)) => list.push(profile),
-                None => groups.push((app, vec![profile])),
+            match groups.iter_mut().find(|(key, ..)| *key == profile.app) {
+                Some((.., list)) => list.push(profile.clone()),
+                None => groups.push((profile.app.clone(), app.to_owned(), vec![profile.clone()])),
             }
         }
-        for (app, list) in &groups {
-            ui.add_space(4.0);
-            ui.label(theme::text(app, egui::TextStyle::Heading));
-            theme::sheet(ui).inner_margin(Margin::symmetric(6, 4)).show(ui, |ui| {
-                for (i, profile) in list.iter().enumerate() {
-                    if i > 0 {
-                        let p = palette(ui);
-                        let y = ui.cursor().top() - 2.0;
-                        let x = ui.max_rect().x_range();
-                        ui.painter().hline((x.min + 56.0)..=(x.max - 8.0), y, Stroke::new(1.0, p.line));
-                    }
-                    self.profile_row(ui, profile);
+        for (.., list) in &mut groups {
+            list.sort_by_key(|p| !p.favorite);
+        }
+        groups
+    }
+
+    pub(crate) fn visible_profiles(&self) -> Vec<Uuid> {
+        self.groups().into_iter().flat_map(|(.., list)| list.into_iter().map(|p| p.id)).collect()
+    }
+
+    pub(crate) fn profiles_page(&mut self, ui: &mut Ui) {
+        let Some(snap) = &self.snap else { return };
+        let archived: Vec<Profile> =
+            snap.metadata.profiles.iter().filter(|p| p.archived_at.is_some()).cloned().collect();
+        let none_at_all = snap.metadata.profiles.iter().all(|p| p.archived_at.is_some());
+        if none_at_all {
+            self.first_use(ui);
+            self.archived_list(ui, &archived);
+            return;
+        }
+        let groups = self.groups();
+        if groups.is_empty() {
+            ui.add_space(72.0);
+            ui.vertical_centered(|ui| {
+                parts::heading(ui, "No matching profiles");
+                parts::muted(ui, format!("Nothing here matches “{}”.", self.query.trim()));
+                ui.add_space(space::S);
+                if parts::secondary(ui, true, "Clear search").clicked() {
+                    self.actions.push_back(Action::ClearSearch);
                 }
             });
-            if let Some(p) = list.iter().find(|p| p.route.kind() == RouteKind::Desktop) {
-                let name = runapart_core::adapter::get(p.route.adapter()).map_or(app.as_str(), |a| a.name);
-                theme::small(ui, format!("Your normal {name} is not in this list. Open it as you always do."));
-            }
-            ui.add_space(8.0);
+            return;
         }
-        if !query.is_empty() {
-            self.search_results(ui, &query, groups.is_empty());
-        } else {
+        self.list_keys(ui, &groups);
+        for (i, (key, app, list)) in groups.iter().enumerate() {
+            if i > 0 {
+                ui.add_space(space::L);
+            }
+            self.group_heading(ui, key, app);
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for profile in list {
+                    self.profile_row(ui, app, profile);
+                }
+                self.original_row(ui, app, list);
+            });
+        }
+        if self.query.is_empty() {
             self.archived_list(ui, &archived);
         }
     }
 
-    fn profile_row(&mut self, ui: &mut Ui, profile: &Profile) {
-        let state = self.states.get(&profile.id).cloned().unwrap_or(RunState::Stopped);
-        let open = matches!(state, RunState::Running(_));
-        let opening = self.opening.contains(&profile.id);
-        let selected = self.selected == Some(profile.id);
-        let p = palette(ui);
-        let ready = self.snap.as_ref().and_then(|s| s.readiness.get(profile.route.adapter())).cloned();
-
-        egui::Frame::new()
-            .fill(if selected { p.raised } else { egui::Color32::TRANSPARENT })
-            .corner_radius(7)
-            .inner_margin(Margin::symmetric(8, 9))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    theme::mark(ui, profile.color, profile.icon, open, 36.0);
-                    ui.add_space(4.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        self.row_menu(ui, profile, open);
-                        let label = &profile.label;
-                        if opening {
-                            ui.add_enabled(false, egui::Button::new("Opening").min_size(vec2(72.0, 32.0)));
-                        } else if profile.route.kind() == RouteKind::Terminal {
-                            if theme::secondary(ui, true, "Copy command").clicked() {
-                                self.actions.push_back(Action::CopyCommand(profile.id));
-                            }
-                        } else if theme::secondary(
-                            ui,
-                            !matches!(state, RunState::Unknown(_)),
-                            if open { "Show" } else { "Open" },
-                        )
-                        .on_hover_text(if open {
-                            format!("Bring {label} to the front")
-                        } else {
-                            format!("Open {label}")
-                        })
-                        .clicked()
-                        {
-                            self.actions.push_back(Action::Open(profile.id));
-                        }
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 1.0;
-                                let title = ui.add(
-                                    egui::Label::new(theme::text(label, theme::strong()))
-                                        .truncate()
-                                        .selectable(false)
-                                        .sense(Sense::click()),
-                                );
-                                if title.clicked() {
-                                    self.actions.push_back(Action::Select((!selected).then_some(profile.id)));
-                                }
-                                let words = match &state {
-                                    _ if opening => "Opening".to_owned(),
-                                    RunState::Running(_) => "Open".to_owned(),
-                                    RunState::Stopped if profile.route.kind() == RouteKind::Terminal => {
-                                        "Not in use".to_owned()
-                                    }
-                                    RunState::Stopped => "Closed".to_owned(),
-                                    RunState::Unknown(_) => "Can't tell if it is open".to_owned(),
-                                };
-                                ui.spacing_mut().interact_size.y = 17.0;
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 10.0;
-                                    // Each fact moves to the next line as a whole.
-                                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                                    let tint = if open { p.good } else { p.muted };
-                                    ui.label(RichText::new(words).small().color(tint));
-                                    theme::small(ui, route_text(profile));
-                                    let (glyph, text, tint) = verification(ready.as_ref(), profile, p);
-                                    ui.label(RichText::new(format!("{glyph} {text}")).small().color(tint));
-                                });
-                            });
-                        });
-                    });
-                });
-            });
-    }
-
-    fn row_menu(&mut self, ui: &mut Ui, profile: &Profile, open: bool) {
-        let button = egui::Button::new(RichText::new(ph::DOTS_THREE).size(19.0))
-            .fill(egui::Color32::TRANSPARENT)
-            .stroke(Stroke::NONE)
-            .min_size(vec2(32.0, 32.0));
-        let (response, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
-            ui.set_min_width(190.0);
-            let mut item = |ui: &mut Ui, enabled: bool, text: &str, action: Action| {
-                let row = theme::row_button(theme::text(text, egui::TextStyle::Body), "", 30.0, ui.available_width());
-                if ui.add_enabled(enabled, row.fill(egui::Color32::TRANSPARENT)).clicked() {
-                    self.actions.push_back(action);
-                    ui.close();
-                }
-            };
-            item(ui, true, "What stays separate?", Action::Select(Some(profile.id)));
-            item(ui, true, "Rename and style", Action::Edit(profile.id));
-            if profile.route.kind() != RouteKind::Terminal {
-                item(ui, true, "Sign-in help", Action::Guide(vec![profile.id]));
-                item(
-                    ui,
-                    profile.shortcut.as_ref().is_none_or(|p| !p.exists()),
-                    "Create shortcut",
-                    Action::Shortcut(profile.id),
-                );
-            }
-            ui.separator();
-            item(ui, !open, if open { "Archive (close it first)" } else { "Archive" }, Action::Archive(profile.id));
-        });
-        crate::app::name(&response, egui::Role::Button, &format!("More actions for {}", profile.label));
-    }
-
-    fn empty_state(&mut self, ui: &mut Ui) {
-        let p = palette(ui);
-        let hovering = ui.input(|i| !i.raw.hovered_files.is_empty());
-        ui.add_space(12.0);
-        ui.label(theme::text("Keep every account open", theme::title()));
-        theme::muted(ui, "Give each account its own named profile. Your existing apps and sign-ins stay as they are.");
-        ui.add_space(8.0);
-        egui::Frame::new()
-            .fill(if hovering { p.focus.gamma_multiply(0.14) } else { p.surface })
-            .stroke(Stroke::new(if hovering { 2.0 } else { 1.0 }, if hovering { p.focus } else { p.line }))
-            .corner_radius(12)
-            .inner_margin(Margin::symmetric(24, 26))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    // The idea in one picture: the same window three times, clearly apart.
-                    use runapart_core::model::{ProfileColor as C, ProfileIcon as I};
-                    for (c, i, open) in
-                        [(C::Blue, I::Person, true), (C::Green, I::Briefcase, true), (C::Amber, I::Handshake, false)]
-                    {
-                        theme::mark(ui, c, i, open, 44.0);
-                    }
-                    ui.add_space(12.0);
-                    ui.vertical(|ui| {
-                        ui.label(theme::text("Drop an app here", theme::strong()));
-                        theme::muted(ui, "RunApart shows what it is before anything is created.");
-                    });
-                });
-                ui.add_space(14.0);
-                ui.horizontal_wrapped(|ui| {
-                    if theme::primary(ui, true, "Choose installed app").clicked() {
-                        self.actions.push_back(Action::Go(Page::Add));
-                    }
-                    if theme::secondary(ui, true, "Add website").clicked() {
-                        self.actions.push_back(Action::AddWebsite);
-                    }
-                });
-            });
-        if self.looking {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label("Looking at the app");
-            });
-        }
-    }
-
-    fn search_results(&mut self, ui: &mut Ui, query: &str, none_yet: bool) {
-        let hits: Vec<_> = runapart_core::catalog::Catalog::built_in().search(query).into_iter().take(6).collect();
-        ui.add_space(4.0);
-        if hits.is_empty() {
-            if none_yet {
-                theme::muted(ui, format!("Nothing is called “{query}”. If it is a website, add its address."));
-                if theme::secondary(ui, true, "Add website").clicked() {
-                    self.actions.push_back(Action::AddWebsite);
-                }
-            }
+    /// Arrow keys move, Enter acts, Space shows details. Only while the list itself has focus.
+    fn list_keys(&mut self, ui: &mut Ui, groups: &[(String, String, Vec<Profile>)]) {
+        if self.covered() || self.rename.is_some() || ui.ctx().text_edit_focused() || ui.ctx().any_popup_open() {
             return;
         }
-        ui.label(theme::text("Add from the catalog", egui::TextStyle::Heading));
-        for entry in hits {
-            self.catalog_row(ui, entry);
+        let order: Vec<Uuid> = groups.iter().flat_map(|(.., list)| list.iter().map(|p| p.id)).collect();
+        let focused = ui.memory(|m| m.focused());
+        let at = order.iter().position(|id| Some(row_id(*id)) == focused);
+        if focused.is_some() && at.is_none() {
+            return;
+        }
+        let step = ui.input(|i| {
+            i32::from(i.key_pressed(Key::ArrowDown)) - i32::from(i.key_pressed(Key::ArrowUp))
+                + if i.key_pressed(Key::End) { 1_000_000 } else { 0 }
+                - if i.key_pressed(Key::Home) { 1_000_000 } else { 0 }
+        });
+        if step != 0 {
+            let current = at.or_else(|| order.iter().position(|id| Some(*id) == self.selected));
+            let next = current.map_or(0, |c| (c as i64 + i64::from(step)).clamp(0, order.len() as i64 - 1) as usize);
+            self.selected = Some(order[next]);
+            self.focus_row = true;
+        }
+        let Some(id) = at.map(|i| order[i]) else { return };
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter)) {
+            self.actions.push_back(Action::Activate(id));
+        } else if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Space)) {
+            self.selected = Some(id);
+            self.actions.push_back(Action::Details(!self.details));
+        } else if ui.input(|i| i.key_pressed(Key::F2)) {
+            self.actions.push_back(Action::Rename(id));
         }
     }
 
-    pub(crate) fn catalog_row(&mut self, ui: &mut Ui, entry: &'static runapart_core::catalog::Entry) {
-        use runapart_core::catalog::{REVIEWED_WEB, Surface};
-        let web = entry.surface == Surface::Web;
-        let reviewed = REVIEWED_WEB.contains(&entry.id.as_str());
-        egui::Frame::new().inner_margin(Margin::symmetric(0, 6)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let label = if web && !reviewed { "Review address" } else { "Choose" };
-                    let button = theme::secondary(ui, true, label);
-                    crate::app::name(
-                        &button,
-                        egui::Role::Button,
-                        &format!("{label}: {} {}", entry.name, entry.surface.label()),
-                    );
-                    if button.clicked() {
-                        if web && !reviewed {
-                            self.actions.push_back(Action::Go(Page::Add));
-                            self.actions.push_back(Action::Say(
-                                Note::Info,
-                                format!("Check that this is the address you use for {}, then continue.", entry.name),
-                            ));
-                            self.pending_address(entry);
-                        } else {
-                            self.actions.push_back(Action::Choose(Subject::Record(entry)));
+    fn group_heading(&mut self, ui: &mut Ui, key: &str, app: &str) {
+        let p = palette(ui);
+        let picture = self.product_icon(key);
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
+        ui.painter().rect_filled(rect, 10, p.canvas);
+        let inside = Rect::from_min_max(rect.min + vec2(12.0, 0.0), rect.max - vec2(8.0, 0.0));
+        parts::inside(ui, inside, Layout::right_to_left(Align::Center), |ui| {
+            if parts::icon_button(ui, ph::PLUS, &format!("Add another {app} profile")).clicked() {
+                self.actions.push_back(Action::AddTo(key.to_owned()));
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                parts::app_icon(ui, picture, app, 22.0);
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(theme::text(app, egui::TextStyle::Heading)).truncate());
+            });
+        });
+        ui.add_space(-2.0);
+    }
+
+    fn profile_row(&mut self, ui: &mut Ui, app: &str, profile: &Profile) {
+        if self.rename.as_ref().is_some_and(|r| r.id == profile.id) {
+            self.rename_row(ui, app);
+            return;
+        }
+        let p = palette(ui);
+        let view = self.row_view(profile);
+        let words = route_words(app, profile);
+        // The state gets its own column only when names still have room.
+        let column = ui.available_width() >= 620.0;
+        let tight = ui.available_width() < 500.0;
+        let height = theme::ROW + if column { 0.0 } else { 14.0 };
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let response = ui.interact(rect, row_id(profile.id), Sense::click());
+        // Enter acts on the row with the keyboard, so that row is always the highlighted one.
+        if response.has_focus() && !self.focus_row {
+            self.selected = Some(profile.id);
+        }
+        let selected = self.selected == Some(profile.id);
+
+        let fill = if selected {
+            p.selected
+        } else if response.hovered() || ui.rect_contains_pointer(rect) {
+            p.hover
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter().rect_filled(rect, 10, fill);
+        if response.has_focus() {
+            // Drawn inside the row, so neighbours and scrolling never clip it.
+            let ring = CornerRadius::same(9);
+            ui.painter().rect_stroke(rect.shrink(1.0), ring, Stroke::new(2.0, p.focus), StrokeKind::Inside);
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(response.id, egui::EventFilter { vertical_arrows: true, ..Default::default() });
+            });
+        }
+        if selected && self.focus_row && !self.covered() {
+            self.focus_row = false;
+            // An arrow key would otherwise also move the focus on to the next control.
+            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            response.request_focus();
+            ui.scroll_to_rect(rect.expand(8.0), None);
+        }
+        response.widget_info(|| {
+            let extra = view.caution.as_deref().map(|c| format!(", {c}")).unwrap_or_default();
+            let label = format!("{app}, {}, {words}, {}{extra}", profile.label, view.status.label());
+            WidgetInfo::selected(Role::ListBoxOption, true, selected, label)
+        });
+        parts::chosen(&response, selected);
+        // Choosing a row only selects it. Opening always takes the button or Enter.
+        if response.clicked() {
+            self.selected = Some(profile.id);
+            response.request_focus();
+        }
+        response.context_menu(|ui| self.row_menu(ui, profile, view.status));
+
+        let inside = Rect::from_min_max(rect.min + vec2(12.0, 0.0), rect.max - vec2(8.0, 0.0));
+        parts::inside(ui, inside, Layout::right_to_left(Align::Center), |ui| {
+            self.more_button(ui, app, profile, view.status);
+            self.action_button(ui, app, profile, view.action, selected, tight);
+            if column {
+                ui.add_space(space::S);
+                let (state, _) = ui.allocate_exact_size(vec2(116.0, 20.0), Sense::hover());
+                paint_status(ui, state, view.status);
+            }
+            ui.add_space(space::S);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                parts::mark(ui, &look(profile), 34.0);
+                ui.add_space(space::XS);
+                ui.vertical(|ui| {
+                    let lines = if column { 36.0 } else { 54.0 };
+                    ui.add_space(((height - lines) / 2.0).max(0.0));
+                    ui.spacing_mut().item_spacing = vec2(6.0, 1.0);
+                    ui.spacing_mut().interact_size.y = 18.0;
+                    ui.horizontal(|ui| {
+                        if profile.favorite {
+                            // Placed first, so a long name can still be cut at the end.
+                            ui.label(RichText::new(ph::STAR).size(14.0).color(p.muted));
                         }
-                    }
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.horizontal(|ui| {
-                                ui.label(theme::text(&entry.name, theme::strong()));
-                                theme::small(ui, entry.surface.label());
-                            });
-                            let text = runapart_core::adapter::get(&entry.id)
-                                .filter(|_| !web)
-                                .and_then(|a| self.snap.as_ref()?.readiness.get(a.id))
-                                .map_or_else(|| entry.review.summary().to_owned(), Readiness::summary);
-                            ui.add(egui::Label::new(RichText::new(text).small().color(palette(ui).muted)).wrap());
-                        });
+                        ui.add(egui::Label::new(theme::text(&profile.label, theme::identity())).truncate());
                     });
+                    let quiet = match &view.caution {
+                        Some(caution) => RichText::new(format!("{} {caution}", ph::WARNING)).color(p.warning),
+                        None => RichText::new(format!(
+                            "{} {}",
+                            route_glyph(profile),
+                            if tight { short_route_words(profile) } else { words.clone() }
+                        ))
+                        .color(p.muted),
+                    };
+                    ui.add(egui::Label::new(quiet.small()).truncate());
+                    if !column {
+                        let (state, _) = ui.allocate_exact_size(vec2(150.0, 17.0), Sense::hover());
+                        paint_status(ui, state, view.status);
+                    }
                 });
             });
         });
-        ui.separator();
+        if let Some(problem) = self.problems.get(&profile.id).cloned() {
+            self.row_problem(ui, profile.id, &problem);
+        }
     }
 
-    fn archived_list(&mut self, ui: &mut Ui, archived: &[&Profile]) {
+    fn row_problem(&mut self, ui: &mut Ui, id: Uuid, problem: &str) {
+        Frame::new().inner_margin(Margin { left: 58, right: 8, top: 2, bottom: 8 }).show(ui, |ui| {
+            parts::note_with(ui, Tone::Bad, problem, |ui| {
+                if parts::secondary(ui, true, "Try again").clicked() {
+                    self.actions.push_back(Action::Open(id));
+                }
+                if parts::quiet(ui, "Dismiss").clicked() {
+                    self.actions.push_back(Action::DismissProblem(id));
+                }
+            });
+        });
+    }
+
+    fn action_button(
+        &mut self,
+        ui: &mut Ui,
+        app: &str,
+        profile: &Profile,
+        action: RowAction,
+        selected: bool,
+        tight: bool,
+    ) {
+        let size = vec2(if tight { 84.0 } else { 124.0 }, 32.0);
+        let enabled = action != RowAction::Opening;
+        // Only the selected row carries the accent, so there is one obvious next step.
+        let strong =
+            selected && !self.details && matches!(action, RowAction::Open | RowAction::SetUp | RowAction::Focus);
+        let button = if strong {
+            parts::filled(ui, enabled, action.label(), size)
+        } else {
+            parts::sized(ui, enabled, action.label(), size)
+        };
+        parts::name(&button, Role::Button, &format!("{} {app}, {}", action.label(), profile.label));
+        if button.clicked() {
+            self.actions.push_back(Action::Activate(profile.id));
+        }
+    }
+
+    fn more_button(&mut self, ui: &mut Ui, app: &str, profile: &Profile, status: Status) {
+        let label = format!("More for {app}, {}", profile.label);
+        let button = parts::icon_button(ui, ph::DOTS_THREE, &label);
+        egui::Popup::menu(&button).accessible_name(label).show(|ui| self.row_menu(ui, profile, status));
+    }
+
+    fn row_menu(&mut self, ui: &mut Ui, profile: &Profile, status: Status) {
+        ui.set_width(228.0);
+        ui.spacing_mut().item_spacing.y = 1.0;
+        let id = profile.id;
+        let terminal = profile.route.kind() == RouteKind::Terminal;
+        let closed = matches!(status, Status::Closed);
+        let mut chosen = None;
+        let mut item = |ui: &mut Ui, on: bool, glyph: &str, label: &str, action: Action| {
+            if parts::menu_item(ui, on, glyph, label, false).clicked() {
+                chosen = Some(action);
+            }
+        };
+        item(ui, true, ph::PENCIL_SIMPLE, "Rename", Action::Rename(id));
+        let star = if profile.favorite { "Remove from favourites" } else { "Add to favourites" };
+        item(ui, true, ph::STAR, star, Action::Favorite(id, !profile.favorite));
+        if parts::menu_item(ui, true, ph::INFO, "Details", false).clicked() {
+            self.selected = Some(id);
+            self.actions.push_back(Action::Details(true));
+            ui.close();
+        }
+        let mut item = |ui: &mut Ui, on: bool, glyph: &str, label: &str, action: Action| {
+            if parts::menu_item(ui, on, glyph, label, false).clicked() {
+                chosen = Some(action);
+            }
+        };
+        if !terminal {
+            item(ui, true, ph::SIGN_IN, "Sign-in help", Action::Guide(vec![id]));
+            let has = profile.shortcut.as_ref().is_some_and(|p| p.exists());
+            let label = if has { "Shortcut exists" } else { "Create shortcut" };
+            item(ui, !has, ph::ARROW_SQUARE_OUT, label, Action::Shortcut(id));
+        }
+        ui.separator();
+        let label = if closed { "Archive" } else { "Archive (close it first)" };
+        item(ui, closed, ph::ARCHIVE, label, Action::Archive(id));
+        if let Some(action) = chosen {
+            self.actions.push_back(action);
+            ui.close();
+        }
+    }
+
+    fn rename_row(&mut self, ui: &mut Ui, app: &str) {
+        let p = palette(ui);
+        let Some(rename) = &mut self.rename else { return };
+        let mut save = false;
+        let mut cancel = false;
+        Frame::new().fill(p.selected).corner_radius(10).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.set_height(36.0);
+                parts::mark_picker(ui, &mut rename.draft, 34.0);
+                ui.add_space(space::XS);
+                let width = (ui.available_width() - 190.0).clamp(80.0, 360.0);
+                let font = theme::field_font(&rename.draft.label);
+                let field = ui.add(
+                    TextEdit::singleline(&mut rename.draft.label)
+                        .font(font)
+                        .char_limit(runapart_core::text::MAX_LABEL_CHARS)
+                        .desired_width(width)
+                        .margin(Margin::symmetric(10, 8)),
+                );
+                parts::name(&field, Role::TextInput, &format!("Name of this {app} profile"));
+                if std::mem::take(&mut rename.fresh) {
+                    field.request_focus();
+                }
+                let good = !rename.draft.label.trim().is_empty();
+                save = good
+                    && (parts::filled(ui, good, "Save", vec2(72.0, 32.0)).clicked()
+                        || (field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))));
+                cancel = parts::quiet(ui, "Cancel").clicked();
+            });
+        });
+        if save {
+            self.actions.push_back(Action::SaveRename);
+        } else if cancel {
+            self.rename = None;
+            self.focus_row = true;
+        }
+    }
+
+    /// The copy of the app that RunApart does not manage. Shown so nobody mistakes it for a profile.
+    fn original_row(&mut self, ui: &mut Ui, app: &str, list: &[Profile]) {
+        let Some(adapter) = list.iter().find_map(|p| match &p.route {
+            Route::Desktop { adapter } => Some(adapter.clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        let p = palette(ui);
+        let running = self.originals.contains(&adapter);
+        let path = self.snap.as_ref().and_then(|s| s.metadata.installs.get(&adapter).map(|a| a.path.clone()));
+        let picture = self.icon(path.as_deref());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
+        let inside = Rect::from_min_max(rect.min + vec2(12.0, 0.0), rect.max - vec2(8.0, 0.0));
+        parts::inside(ui, inside, Layout::left_to_right(Align::Center), |ui| {
+            parts::app_icon(ui, picture, app, 34.0);
+            ui.add_space(space::XS);
+            ui.vertical(|ui| {
+                ui.add_space(6.0);
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.label(RichText::new(format!("Your normal {app}")).color(p.ink));
+                let state = if running { "Open now. " } else { "" };
+                let text = format!("{state}Not managed here. Open it as you always do.");
+                ui.add(egui::Label::new(RichText::new(text).small().color(p.muted)).truncate());
+            });
+        });
+    }
+
+    fn first_use(&mut self, ui: &mut Ui) {
+        // A little above the middle, where the eye rests.
+        ui.add_space(((ui.clip_rect().height() - 260.0) * 0.36).clamp(8.0, 260.0));
+        let p = palette(ui);
+        let over = Self::dropping(ui);
+        centered(ui, 520.0, |ui| {
+            Frame::new()
+                .fill(if over { p.selected } else { p.panel })
+                .corner_radius(16)
+                .inner_margin(Margin::symmetric(24, 32))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let rect = ui.max_rect();
+                    ui.vertical_centered(|ui| {
+                        three_marks(ui);
+                        ui.add_space(space::L);
+                        ui.label(theme::text(
+                            if over { "Drop it to have a look" } else { "Drop an app here" },
+                            theme::title(),
+                        ));
+                        parts::muted(ui, "Your original app stays where it is. Each new profile starts signed out.");
+                        ui.add_space(space::L);
+                        parts::centered_row(ui, "first-actions", |ui| {
+                            if parts::primary(ui, true, "Choose installed app").clicked() {
+                                self.actions.push_back(Action::Add(AddFilter::Apps));
+                            }
+                            if parts::sized(ui, true, "Add website", vec2(0.0, 36.0)).clicked() {
+                                self.actions.push_back(Action::Add(AddFilter::Websites));
+                            }
+                        });
+                    });
+                    // The outline is the drop target, so it is drawn as a visible control.
+                    let area = Rect::from_min_max(
+                        rect.min - vec2(24.0, 32.0),
+                        pos2(rect.right() + 24.0, ui.min_rect().bottom() + 32.0),
+                    );
+                    dashed(ui, area, if over { p.focus } else { p.control });
+                });
+        });
+    }
+
+    fn archived_list(&mut self, ui: &mut Ui, archived: &[Profile]) {
         if archived.is_empty() {
             return;
         }
-        ui.add_space(8.0);
+        ui.add_space(space::L);
         let glyph = if self.show_archived { ph::CARET_DOWN } else { ph::CARET_RIGHT };
-        if theme::quiet(ui, &format!("{glyph}  {}", count(archived.len(), "archived profile"))).clicked() {
+        let color = palette(ui).muted;
+        let label = format!("{glyph}  {}", count(archived.len(), "archived profile"));
+        if parts::quiet(ui, RichText::new(label).color(color)).clicked() {
             self.show_archived = !self.show_archived;
         }
         if !self.show_archived {
             return;
         }
-        theme::sheet(ui).inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| {
-            for profile in archived {
-                ui.horizontal(|ui| {
-                    theme::mark(ui, profile.color, profile.icon, false, 28.0);
-                    ui.label(theme::text(&profile.label, theme::strong()));
-                    if let Some(snap) = &self.snap {
-                        theme::small(ui, snap.metadata.app_name(&profile.app));
+        for profile in archived {
+            let app = self.app_name(profile);
+            ui.horizontal(|ui| {
+                ui.set_height(48.0);
+                ui.add_space(space::M);
+                parts::mark(ui, &look(profile), 28.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(space::S);
+                    let remove = parts::quiet(ui, "Remove…");
+                    parts::name(&remove, Role::Button, &format!("Remove {app}, {}", profile.label));
+                    if remove.clicked() {
+                        self.actions.push_back(Action::AskRemove(profile.id));
                     }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if theme::secondary(ui, true, "Remove").clicked() {
-                            self.actions.push_back(Action::AskRemove(profile.id));
-                        }
-                        if theme::secondary(ui, true, "Restore").clicked() {
-                            self.actions.push_back(Action::Restore(profile.id));
-                        }
+                    let restore = parts::secondary(ui, true, "Restore");
+                    parts::name(&restore, Role::Button, &format!("Restore {app}, {}", profile.label));
+                    if restore.clicked() {
+                        self.actions.push_back(Action::Restore(profile.id));
+                    }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.add(egui::Label::new(theme::text(&profile.label, theme::identity())).truncate());
+                        ui.add(egui::Label::new(RichText::new(&app).small().color(color)).truncate());
                     });
                 });
-            }
-        });
+            });
+        }
     }
 }
 
-/// The short trust line on a row: what is known, never more than was tested.
-fn verification(
-    ready: Option<&Readiness>,
-    profile: &Profile,
-    p: theme::Palette,
-) -> (&'static str, String, egui::Color32) {
-    if profile.sign_in == SignIn::WrongWindow {
-        return (ph::WARNING, "A sign-in arrived in another window".into(), p.warn);
+fn route_glyph(profile: &Profile) -> &'static str {
+    match profile.route.kind() {
+        RouteKind::Web => ph::GLOBE_SIMPLE,
+        RouteKind::Desktop => ph::APP_WINDOW,
+        RouteKind::Terminal => ph::TERMINAL_WINDOW,
     }
-    match ready {
-        Some(Readiness::Ready(e)) if profile.route.kind() == RouteKind::Desktop => {
-            (ph::CHECK, format!("Storage checked {}, sign-in not tested", date_text(e.at)), p.muted)
+}
+
+/// A dot and a word. The dot's shape differs too, so colour is never the only sign.
+fn paint_status(ui: &Ui, rect: Rect, status: Status) {
+    let p = palette(ui);
+    let at = rect.left_center() + vec2(6.0, 0.0);
+    let painter = ui.painter();
+    let ink = match status {
+        Status::Running | Status::InTerminal => {
+            painter.circle_filled(at, 4.0, p.success);
+            p.ink
         }
-        Some(Readiness::Ready(e)) => (ph::CHECK, format!("Checked {}", date_text(e.at)), p.muted),
-        Some(Readiness::NeedsCheck { previous: Some(_) }) => {
-            (ph::ARROWS_CLOCKWISE, "Updated, needs a new check".into(), p.warn)
+        Status::Opening => {
+            painter.circle_stroke(at, 3.5, Stroke::new(2.0, p.accent));
+            p.ink
         }
-        Some(Readiness::NeedsCheck { previous: None }) => (ph::CIRCLE_DASHED, "Not checked yet".into(), p.muted),
-        Some(Readiness::Documented) => (ph::INFO, "Sign-in not tested".into(), p.muted),
-        Some(Readiness::Failed(_)) => (ph::PROHIBIT, "The check failed".into(), p.bad),
-        Some(Readiness::Held(_)) => (ph::PROHIBIT, "Not available".into(), p.bad),
-        Some(Readiness::NotInstalled) | None => (ph::PROHIBIT, "App not found".into(), p.bad),
+        Status::Unknown => {
+            painter.text(
+                at,
+                Align2::CENTER_CENTER,
+                ph::QUESTION,
+                theme::font(14.0, egui::FontFamily::Proportional),
+                p.warning,
+            );
+            p.ink
+        }
+        Status::Closed => {
+            painter.circle_stroke(at, 3.5, Stroke::new(1.0, p.control));
+            p.muted
+        }
+    };
+    painter.text(
+        rect.left_center() + vec2(18.0, 0.0),
+        Align2::LEFT_CENTER,
+        status.label(),
+        theme::font(13.0, egui::FontFamily::Proportional),
+        ink,
+    );
+}
+
+fn three_marks(ui: &mut Ui) {
+    let marks = [
+        ("Personal", ProfileColor::Blue, ProfileIcon::Person),
+        ("Work", ProfileColor::Green, ProfileIcon::Briefcase),
+        ("Client", ProfileColor::Amber, ProfileIcon::Handshake),
+    ];
+    let (rect, _) = ui.allocate_exact_size(vec2(48.0 * 3.0 + 24.0, 48.0), Sense::hover());
+    for (i, (label, color, icon)) in marks.into_iter().enumerate() {
+        let at = rect.min + vec2(i as f32 * 60.0, 0.0);
+        parts::paint_mark(ui, Rect::from_min_size(at, vec2(48.0, 48.0)), &Draft { label: label.into(), color, icon });
     }
+}
+
+pub(crate) fn dashed(ui: &Ui, rect: Rect, color: Color32) {
+    let radius = 16.0;
+    let r = rect.shrink(1.0);
+    let mut path = Vec::new();
+    let corners = [
+        (pos2(r.right() - radius, r.top() + radius), -90.0),
+        (pos2(r.right() - radius, r.bottom() - radius), 0.0),
+        (pos2(r.left() + radius, r.bottom() - radius), 90.0),
+        (pos2(r.left() + radius, r.top() + radius), 180.0),
+    ];
+    for (center, from) in corners {
+        for step in 0..=8 {
+            let angle = f32::to_radians(from + step as f32 * 90.0 / 8.0);
+            path.push(center + radius * vec2(angle.cos(), angle.sin()));
+        }
+    }
+    path.push(path[0]);
+    ui.painter().extend(egui::Shape::dashed_line(&path, Stroke::new(1.5, color), 6.0, 5.0));
 }

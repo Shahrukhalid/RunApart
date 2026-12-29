@@ -7,11 +7,11 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 macro_rules! choices {
-    ($(#[$m:meta])* $name:ident { $($variant:ident => $label:literal),+ $(,)? }) => {
+    ($(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $variant:ident => $label:literal),+ $(,)? }) => {
         $(#[$m])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
         #[serde(rename_all = "kebab-case")]
-        pub enum $name { $($variant),+ }
+        pub enum $name { $($(#[$vm])* $variant),+ }
         impl $name {
             pub const ALL: &'static [Self] = &[$(Self::$variant),+];
             pub fn label(self) -> &'static str { match self { $(Self::$variant => $label),+ } }
@@ -25,6 +25,8 @@ choices!(ProfileColor {
 });
 
 choices!(ProfileIcon {
+    /// The first letter of the profile's own name.
+    Letter => "First letter",
     Person => "Person", Briefcase => "Briefcase", Handshake => "Handshake", House => "House",
     Star => "Star", Flask => "Flask", Student => "Student", Storefront => "Storefront",
     Code => "Code", Camera => "Camera", Globe => "Globe", Heart => "Heart",
@@ -46,6 +48,11 @@ impl RouteKind {
             Self::Terminal => "Terminal",
         }
     }
+}
+
+/// The letter shown on a profile that uses its initial.
+pub fn initial(label: &str) -> String {
+    label.chars().find(|c| c.is_alphanumeric()).map_or_else(|| "?".into(), |c| c.to_uppercase().collect())
 }
 
 /// How a profile opens. The adapter always names a reviewed, built-in recipe.
@@ -100,6 +107,8 @@ pub struct Profile {
     pub last_opened: Option<i64>,
     #[serde(default)]
     pub sign_in: SignIn,
+    #[serde(default)]
+    pub favorite: bool,
     /// Where a shortcut was put, so it can be removed together with the profile.
     #[serde(default)]
     pub shortcut: Option<PathBuf>,
@@ -204,8 +213,8 @@ pub struct Workspace {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemeChoice {
-    #[default]
     System,
+    #[default]
     Light,
     Dark,
 }
@@ -221,7 +230,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: ThemeChoice::System, text_scale: 1.0, reduce_motion: false, preferred_browser: None }
+        Self { theme: ThemeChoice::Light, text_scale: 1.0, reduce_motion: false, preferred_browser: None }
     }
 }
 

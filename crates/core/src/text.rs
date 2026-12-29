@@ -36,6 +36,28 @@ pub fn same_label(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
+/// Names that are different but easy to mistake for each other, such as "Client 1" and "Client l".
+pub fn looks_alike(a: &str, b: &str) -> bool {
+    let shape = |text: &str| {
+        text.to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .map(|c| match c {
+                'l' | 'i' | '|' | 'ı' | 'і' => '1',
+                'o' | 'о' | 'ο' => '0',
+                'а' | 'α' => 'a',
+                'е' => 'e',
+                'с' => 'c',
+                'р' => 'p',
+                'х' => 'x',
+                other => other,
+            })
+            .collect::<String>()
+    };
+    let (a, b) = (shape(a), shape(b));
+    a == b && !a.is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -46,6 +68,16 @@ mod tests {
         assert_eq!(clean_label("ذاتی").unwrap(), "ذاتی");
         assert_eq!(clean_label("می\u{200C}خواهم").unwrap(), "می\u{200C}خواهم");
         assert_eq!(clean_label("👩\u{200D}💻 Dev").unwrap(), "👩\u{200D}💻 Dev");
+    }
+
+    #[test]
+    fn finds_names_that_are_easy_to_confuse() {
+        for (a, b) in [("Client 1", "Client l"), ("Work", "W0RK"), ("Client A", "Client-A"), ("Acme", "Аcme")] {
+            assert!(looks_alike(a, b), "{a} {b}");
+        }
+        for (a, b) in [("Client A", "Client B"), ("Work", "Works"), ("中文", "日本"), ("!", "?")] {
+            assert!(!looks_alike(a, b), "{a} {b}");
+        }
     }
 
     #[test]

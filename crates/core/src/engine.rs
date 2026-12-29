@@ -95,7 +95,7 @@ impl Draft {
         (0..count)
             .map(|i| {
                 let (label, icon) = NAMES.get(i).map_or_else(
-                    || (format!("Profile {}", i + 1), ProfileIcon::ALL[i % ProfileIcon::ALL.len()]),
+                    || (format!("Profile {}", i + 1), ProfileIcon::Letter),
                     |(name, icon)| ((*name).to_owned(), *icon),
                 );
                 Self { label, icon, color: ProfileColor::ALL[i % ProfileColor::ALL.len()] }
@@ -346,6 +346,7 @@ impl Engine {
                     archived_at: None,
                     last_opened: None,
                     sign_in: SignIn::NotConfirmed,
+                    favorite: false,
                     shortcut: None,
                 });
             }
@@ -434,6 +435,29 @@ impl Engine {
                 p.icon = draft.icon;
             })
         })
+    }
+
+    pub fn set_favorite(&self, id: Uuid, favorite: bool) -> Result<()> {
+        self.store.update(|m| with(m, id, |p| p.favorite = favorite))
+    }
+
+    /// Desktop apps whose normal copy is open right now, outside RunApart. Only for display.
+    pub fn originals_running(&self) -> Result<std::collections::HashSet<String>> {
+        let metadata = self.metadata()?;
+        let table = Table::scan()?;
+        let root = self.data().root().to_string_lossy().into_owned();
+        Ok(metadata
+            .installs
+            .iter()
+            .filter(|(id, app)| {
+                adapter::get(id).is_some_and(|a| a.route == RouteKind::Desktop)
+                    && table
+                        .of_app(&app.executable)
+                        .iter()
+                        .any(|p| !p.args.iter().any(|a| a.to_string_lossy().contains(&root)))
+            })
+            .map(|(id, _)| id.clone())
+            .collect())
     }
 
     pub fn states(&self) -> Result<HashMap<Uuid, RunState>> {
@@ -750,8 +774,17 @@ impl Engine {
     }
 
     /// Opens the items one after another. One failure does not stop the rest.
-    pub fn open_workspace(&self, id: Uuid, mut each: impl FnMut(&PreviewItem, &Result<Opened>)) -> Result<()> {
+    /// `only` limits it to some items, for trying again after a problem.
+    pub fn open_workspace(
+        &self,
+        id: Uuid,
+        only: Option<&[Uuid]>,
+        mut each: impl FnMut(&PreviewItem, &Result<Opened>),
+    ) -> Result<()> {
         for item in self.preview_workspace(id)?.items {
+            if only.is_some_and(|list| !list.contains(&item.profile.id)) {
+                continue;
+            }
             let result = match &item.problem {
                 Some(problem) => Err(Error::blocked(problem.clone())),
                 None if !item.running && process::available_memory().is_some_and(|free| free < LOW_MEMORY / 3) => {

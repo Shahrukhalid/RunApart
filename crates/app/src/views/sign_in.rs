@@ -1,124 +1,153 @@
-use eframe::egui::{RichText, Ui};
+use eframe::egui::{self, Align, Layout, RichText, Ui, vec2};
 use egui_phosphor::regular as ph;
-use runapart_core::model::{Route, RouteKind, SignIn};
+use runapart_core::model::{RouteKind, SignIn};
 use runapart_core::process::RunState;
 
-use crate::app::{Action, App, Page, route_text};
-use crate::theme::{self, Note, palette};
+use super::profiles::look;
+use crate::app::{Action, App, Page, route_words};
+use crate::parts::{self, Tone};
+use crate::theme::{self, palette, space};
 
 impl App {
-    /// One profile at a time, always in the vendor's own window.
+    /// One profile at a time, always in the maker's own window.
     pub(crate) fn sign_in_page(&mut self, ui: &mut Ui) {
         let Some(id) = self.guide.queue.get(self.guide.at).copied() else {
-            self.actions.push_back(Action::Go(Page::Profiles));
+            self.page = Page::Profiles;
             return;
         };
-        let Some(profile) = self.profile(id).cloned() else {
-            return;
-        };
-        let app = self.snap.as_ref().map_or_else(String::new, |s| s.metadata.app_name(&profile.app).to_owned());
+        let Some(profile) = self.profile(id).cloned() else { return };
+        let p = palette(ui);
+        let app = self.app_name(&profile);
         let total = self.guide.queue.len();
+        let desktop = profile.route.kind() == RouteKind::Desktop;
 
         if total > 1 {
-            ui.horizontal(|ui| {
-                for (i, other) in self.guide.queue.clone().into_iter().enumerate() {
-                    if let Some(other) = self.profile(other) {
-                        let current = i == self.guide.at;
-                        theme::mark(ui, other.color, other.icon, i < self.guide.at, 26.0);
-                        let text = RichText::new(&other.label);
-                        ui.label(if current { text.family(theme::semibold()) } else { text.color(palette(ui).muted) });
-                        ui.add_space(8.0);
-                    }
-                }
-            });
-            ui.add_space(6.0);
+            self.steps(ui, total);
+            ui.add_space(space::L);
         }
         ui.horizontal(|ui| {
-            theme::mark(ui, profile.color, profile.icon, true, 44.0);
+            parts::mark(ui, &look(&profile), 52.0);
+            ui.add_space(space::S);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(theme::text(format!("Sign in to {}", profile.label), theme::title()));
-                theme::muted(ui, format!("{app}. {}.", route_text(&profile)));
+                if total > 1 {
+                    parts::small(ui, format!("Step {} of {total}", self.guide.at + 1));
+                } else {
+                    ui.add_space(6.0);
+                }
+                ui.label(theme::text(format!("{app}, {}", profile.label), egui::TextStyle::Heading).size(18.0));
+                parts::small(ui, route_words(&app, &profile));
             });
         });
-        ui.add_space(6.0);
+        ui.add_space(space::L);
 
         let state = self.states.get(&id).cloned().unwrap_or(RunState::Stopped);
         let running = matches!(state, RunState::Running(_));
         let opening = self.opening.contains(&id);
 
-        theme::sheet(ui).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            if !running {
-                ui.label(format!("Open {} and sign in there with the account you want to keep in it.", profile.label));
-                match profile.route.kind() {
-                    RouteKind::Desktop => theme::note(
-                        ui,
-                        Note::Warn,
-                        "Close the other windows of this app first. When the browser sends you back after signing in, the system may pick any open window.",
-                    ),
-                    _ => theme::note(
-                        ui,
-                        Note::Info,
-                        "If the service emails you a sign-in link, copy it and paste it into this profile's address bar. Clicking it opens your normal browser instead.",
-                    ),
-                }
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    let label = if opening { "Opening".to_owned() } else { format!("Open {}", profile.label) };
-                    if theme::primary(ui, !opening, &label).clicked() {
-                        self.actions.push_back(Action::Open(id));
-                    }
-                    if opening {
-                        ui.spinner();
-                    }
-                });
-                return;
-            }
-            let title = match &profile.route {
-                Route::Web { .. } => format!("The window named “{} ({app})” is open. Sign in there.", profile.label),
-                _ => format!("{} is open. Sign in there.", profile.label),
+        if self.guide.wrong_window {
+            let text = if desktop {
+                "Setup is paused. This app sent the sign-in to another window, so accounts could be mixed up. Look at each window and check which account it shows. RunApart opens no more copies of this app until you run the check again."
+            } else {
+                "The account is now signed in to the other window. Sign out there if it does not belong. Then come back and sign in to this profile. If you got a link by email, paste it into this window's address bar."
             };
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(ph::CHECK_CIRCLE).color(palette(ui).good).size(17.0));
-                ui.label(title);
-                if theme::quiet(ui, "Show window").clicked() {
+            parts::note_with(ui, Tone::Bad, text, |ui| {
+                if !desktop && parts::secondary(ui, true, "Try this profile again").clicked() {
+                    self.guide.wrong_window = false;
+                }
+                if parts::secondary(ui, true, "Finish later").clicked() {
+                    self.actions.push_back(Action::Go(Page::Profiles));
+                }
+            });
+            return;
+        }
+
+        if !running {
+            ui.label(format!("Open {} and sign in there with the account you want to keep in it.", profile.label));
+            ui.add_space(space::XS);
+            if desktop {
+                parts::note(
+                    ui,
+                    Tone::Warn,
+                    &format!(
+                        "Close other {app} windows first. When your browser sends you back after signing in, the system may pick any window that is open."
+                    ),
+                );
+            } else {
+                parts::note(
+                    ui,
+                    Tone::Info,
+                    "Did the service email you a link? Copy it into this profile's address bar. Clicking it opens your normal browser.",
+                );
+            }
+            if let Some(problem) = self.problems.get(&id) {
+                parts::note(ui, Tone::Bad, problem);
+            }
+            ui.add_space(space::M);
+            ui.horizontal(|ui| {
+                let label = if opening { "Opening…".to_owned() } else { format!("Open {}", profile.label) };
+                if parts::primary(ui, !opening, &label).clicked() {
                     self.actions.push_back(Action::Open(id));
                 }
+                self.leave(ui, total);
             });
-            ui.add_space(6.0);
-            ui.label(theme::text("Where did the sign-in arrive?", theme::strong()));
-            theme::small(ui, "RunApart does not read your account, so only you can see this.");
-            ui.horizontal_wrapped(|ui| {
-                if theme::primary(ui, true, &format!("In {}", profile.label)).clicked() {
-                    self.actions.push_back(Action::Answer(id, SignIn::Confirmed));
-                }
-                if theme::secondary(ui, true, "In another window").clicked() {
-                    self.actions.push_back(Action::Answer(id, SignIn::WrongWindow));
-                }
-            });
-        });
-
-        if self.guide.moved {
-            ui.add_space(4.0);
-            theme::note(
-                ui,
-                Note::Bad,
-                if profile.route.kind() == RouteKind::Desktop {
-                    "Setup stopped. This app sends sign-ins to the wrong window, so accounts could be mixed up. Check which account each window shows. RunApart will not open more copies of it until you run the check again."
-                } else {
-                    "That account is now signed in to the other window. Check it there and sign out if it does not belong. Then try again here, and paste any emailed link into this profile's address bar."
-                },
-            );
+            return;
         }
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            let last = self.guide.at + 1 >= total;
-            if theme::secondary(ui, true, if last { "Finish later" } else { "Skip for now" }).clicked() {
-                self.actions.push_back(Action::GuideNext);
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(ph::CHECK_CIRCLE).color(p.success).size(18.0));
+            ui.label(if desktop {
+                format!("{} is open. Sign in there.", profile.label)
+            } else {
+                format!("The window “{} ({app})” is open. Sign in there.", profile.label)
+            });
+            if parts::quiet(ui, "Show it").clicked() {
+                self.actions.push_back(Action::Open(id));
             }
-            if !last && theme::quiet(ui, "Finish later").clicked() {
-                self.actions.push_back(Action::Go(Page::Profiles));
+        });
+        ui.add_space(space::M);
+        parts::heading(ui, &format!("Confirm that {} opened in the intended window", profile.label));
+        parts::muted(ui, "RunApart does not read your account, so only you can see where the sign-in arrived.");
+        ui.add_space(space::S);
+        ui.horizontal_wrapped(|ui| {
+            if parts::primary(ui, true, "Confirm window").clicked() {
+                self.actions.push_back(Action::Answer(id, SignIn::Confirmed));
+            }
+            if parts::sized(ui, true, "Wrong window", vec2(0.0, 36.0)).clicked() {
+                self.actions.push_back(Action::Answer(id, SignIn::WrongWindow));
+            }
+            self.leave(ui, total);
+        });
+    }
+
+    fn leave(&mut self, ui: &mut Ui, total: usize) {
+        if self.guide.at + 1 < total && parts::quiet(ui, "Skip this one").clicked() {
+            self.actions.push_back(Action::GuideNext);
+        }
+        if parts::quiet(ui, "Finish later").clicked() {
+            self.actions.push_back(Action::Go(Page::Profiles));
+        }
+    }
+
+    fn steps(&mut self, ui: &mut Ui, total: usize) {
+        let p = palette(ui);
+        let queue = self.guide.queue.clone();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for (i, id) in queue.into_iter().enumerate() {
+                let Some(profile) = self.profile(id).cloned() else { continue };
+                ui.allocate_ui_with_layout(vec2(0.0, 28.0), Layout::left_to_right(Align::Center), |ui| {
+                    parts::mark(ui, &look(&profile), 22.0);
+                    let here = i == self.guide.at;
+                    let text = RichText::new(&profile.label);
+                    ui.label(if here { text.family(theme::semibold()).color(p.ink) } else { text.color(p.muted) });
+                    if profile.sign_in == SignIn::Confirmed {
+                        ui.label(RichText::new(ph::CHECK).size(14.0).color(p.success));
+                    }
+                });
+                if i + 1 < total {
+                    ui.label(RichText::new(ph::CARET_RIGHT).size(12.0).color(p.muted));
+                }
             }
         });
     }

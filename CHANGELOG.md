@@ -1,5 +1,22 @@
 # Changes
 
+## 0.2.0
+
+A new interface, built around one question: is this the right account?
+
+- Every row shows the app, the profile name, how it opens and whether it is open, next to one clear button
+- Choosing a row never opens it. Enter or the button does, and asking twice opens it once
+- Keyboard use throughout: search, move, open, rename, details
+- Add an app or website from one search field that also accepts an address, with a preview of what will be created
+- Details beside the list, with the reason behind every "Separate", "Shared" and "Unknown"
+- Workspaces report each profile on its own and can retry only what failed
+- Archive can be undone
+- Favourites, first-letter marks and a warning when two names are easy to mix up
+- The menu bar and notification area list open profiles first, then favourites
+- Light, dark and system themes, text from 80% to 200%, reduced motion, and opening at login
+- Names in Urdu, Arabic and Persian are drawn correctly
+- A new icon
+
 ## 0.1.0
 
 First version, for macOS on Apple silicon and 64-bit Windows.

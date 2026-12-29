@@ -23,8 +23,9 @@ while stack:
             stack.append(dep["pkg"])
 
 print("RunApart uses the software below. Each part belongs to its authors.\n")
-fonts = pathlib.Path("crates/app/assets/fonts/Figtree-OFL.txt")
-print("=" * 78 + "\nFigtree typeface\n" + "=" * 78 + "\n" + fonts.read_text(encoding="utf-8"))
+for title, name in [("Figtree typeface", "Figtree-OFL.txt"), ("Noto Sans Arabic typeface", "NotoSansArabic-OFL.txt")]:
+    text = pathlib.Path("crates/app/assets/fonts", name).read_text(encoding="utf-8")
+    print("=" * 78 + f"\n{title}\n" + "=" * 78 + "\n" + text)
 shipped = sorted((packages[i] for i in wanted if packages[i]["source"]), key=lambda p: p["name"])
 texts = {}
 for package in shipped:

@@ -35,7 +35,7 @@ fn explains_what_it_will_not_do() {
     let data = tmp.path().join("data");
     let shared = cli(&data, &["check", "google-antigravity-app"]);
     assert_eq!(shared.status.code(), Some(3));
-    assert!(text(&shared).contains("sign-in is shared"));
+    assert!(text(&shared).contains("shares sign-in"));
     assert_eq!(cli(&data, &["create", "http://example.com"]).status.code(), Some(2));
     assert_eq!(cli(&data, &["open", "nobody"]).status.code(), Some(2));
     let site = cli(&data, &["inspect", "https://example.com/?token=abc"]);

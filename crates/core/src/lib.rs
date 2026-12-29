@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod engine;
 pub mod error;
 pub mod fixture;
+pub mod icon_file;
 pub mod model;
 pub mod paths;
 pub mod platform;
