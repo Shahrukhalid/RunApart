@@ -1,0 +1,9 @@
+name: Problem
+description: Something does not work
+labels: [problem]
+body:
+  - type: markdown
+    attributes:
+      value: Please do not include account names, email addresses, sign-in links or tokens.
+  - { type: textarea, id: what, attributes: { label: What happened, and what did you expect }, validations: { required: true } }
+  - { type: textarea, id: summary, attributes: { label: Support summary, description: "RunApart, Settings, Copy support summary. It has no names or accounts.", render: text } }

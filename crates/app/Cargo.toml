@@ -1,0 +1,37 @@
+[package]
+name = "runapart"
+description = "Opens supported apps and websites in separate, named profiles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "runapart_app"
+
+[[bin]]
+name = "runapart"
+path = "src/main.rs"
+
+[dependencies]
+runapart-core.workspace = true
+uuid.workspace = true
+eframe = "0.38"
+egui-phosphor = { version = "0.15", features = ["regular"] }
+rfd = "0.18"
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+tray-icon = { version = "0.29", default-features = false }
+
+[build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+png = "0.18"
+egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
+tempfile = "3"
+
+[lints]
+workspace = true

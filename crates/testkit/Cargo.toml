@@ -1,0 +1,25 @@
+[package]
+name = "runapart-testkit"
+description = "Stand-in apps for RunApart's own tests. Not shipped."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "fake-app"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+
+[dev-dependencies]
+runapart-core.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -1,0 +1,16 @@
+name: App request
+description: Ask for an app or website to be looked at
+labels: [app request]
+body:
+  - type: markdown
+    attributes:
+      value: Please do not include account names, email addresses, sign-in links, tokens or log files.
+  - { type: input, id: name, attributes: { label: App or website }, validations: { required: true } }
+  - { type: input, id: link, attributes: { label: Official link }, validations: { required: true } }
+  - type: dropdown
+    id: system
+    attributes: { label: System, options: [macOS on Apple silicon, macOS on Intel, Windows 11, Windows 10] }
+    validations: { required: true }
+  - { type: input, id: version, attributes: { label: App version } }
+  - { type: input, id: from, attributes: { label: Where it was installed from, description: "For example the maker's website, Mac App Store or Microsoft Store" } }
+  - { type: textarea, id: what, attributes: { label: What happens now, description: In your own words } }
