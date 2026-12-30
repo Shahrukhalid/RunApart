@@ -6,7 +6,8 @@ use common::{data, install};
 use runapart_core::adapter;
 use runapart_core::model::Outcome;
 use runapart_core::process::Table;
-use runapart_core::separation::{Verdict, check_browser, check_desktop};
+use runapart_core::separation::{Verdict, check_browser, check_browser_within, check_desktop};
+use runapart_core::{Engine, Error};
 
 fn browser(mode: &str, count: usize) -> Verdict {
     let tmp = tempfile::tempdir().unwrap();
@@ -45,6 +46,20 @@ fn a_browser_that_ignores_its_folder_fails() {
 fn a_browser_that_hands_over_to_an_open_copy_fails() {
     let verdict = browser("single", 2);
     assert_eq!(verdict.outcome, Outcome::Fail, "{}", verdict.detail);
+}
+
+/// Slow is not the same as mixed up: there is no result, nothing is recorded and nothing opens.
+#[test]
+fn a_browser_that_does_not_answer_gives_no_result() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, _) = install(tmp.path(), "silent");
+    let data = data(tmp.path());
+    let chrome = adapter::get("google-chrome").unwrap();
+    let limit = std::time::Duration::from_secs(4);
+    let result = check_browser_within(chrome, &app, &data, 2, limit, &|_| {});
+    assert!(matches!(result, Err(Error::NoAnswer(_))), "{result:?}");
+    assert!(Table::scan().unwrap().of_app(&app.executable).is_empty(), "test copies must be closed");
+    assert!(Engine::new(data).metadata().unwrap().evidence.is_empty());
 }
 
 #[test]

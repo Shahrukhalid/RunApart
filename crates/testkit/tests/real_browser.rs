@@ -32,7 +32,16 @@ fn three_profiles_side_by_side() {
     );
 
     for count in [2, 3] {
-        let result = engine.check(&browser, count, &|step| eprintln!("  {step}")).unwrap();
+        let check = || engine.check(&browser, count, &|step| eprintln!("  {step}"));
+        // A busy test machine may give no result. That is asked again once; a failure never is.
+        let result = match check() {
+            Err(Error::NoAnswer(name)) => {
+                eprintln!("  {name} did not answer in time, trying once more");
+                check()
+            }
+            other => other,
+        }
+        .unwrap();
         assert_eq!(result.outcome, Outcome::Pass, "{}", result.detail);
         eprintln!("{count} profiles: {}", result.detail);
     }

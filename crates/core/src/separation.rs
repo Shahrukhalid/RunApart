@@ -12,7 +12,10 @@ use crate::model::{AppIdentity, Outcome};
 use crate::paths::{DataRoot, remove_tree};
 use crate::process::{self, Proc, Table};
 
-const STEP: Duration = Duration::from_secs(60);
+/// A busy computer can take a minute to show the first page of a new profile.
+const STEP: Duration = Duration::from_secs(120);
+/// After this, the person is told why nothing happens and the window is looked for.
+const LONG: Duration = Duration::from_secs(20);
 const PATIENCE: Duration = Duration::from_secs(12);
 
 pub type Progress<'a> = &'a (dyn Fn(&str) + Sync);
@@ -65,6 +68,18 @@ pub fn check_browser(
     count: usize,
     progress: Progress<'_>,
 ) -> Result<Verdict> {
+    check_browser_within(adapter, app, data, count, STEP, progress)
+}
+
+/// The same with another limit for each answer.
+pub fn check_browser_within(
+    adapter: &Adapter,
+    app: &AppIdentity,
+    data: &DataRoot,
+    count: usize,
+    limit: Duration,
+    progress: Progress<'_>,
+) -> Result<Verdict> {
     let fixture = Fixture::start(count)?;
     let mut bench = Bench::new(data)?;
 
@@ -83,10 +98,27 @@ pub fn check_browser(
             return Ok(Verdict::fail(e.to_string()));
         }
     }
+    // Nothing is recorded when a running browser is only slow. A window that is not there at all
+    // was handed to another copy, and that is a failure.
+    let answer = |bench: &Bench, slot: usize, phase: Phase| -> Result<Option<Report>> {
+        let first = limit.min(LONG);
+        if let Some(report) = fixture.wait_for(slot, phase, first) {
+            return Ok(Some(report));
+        }
+        let runs = || Ok::<_, Error>(Table::scan()?.owner_of(&bench.slot(slot).join("d")).is_some());
+        if !runs()? {
+            return Ok(None);
+        }
+        progress("The browser is slow to answer. Still waiting");
+        if let Some(report) = fixture.wait_for(slot, phase, limit - first) {
+            return Ok(Some(report));
+        }
+        if runs()? { Err(Error::NoAnswer(adapter.name.to_owned())) } else { Ok(None) }
+    };
     let nothing = Seen::default();
     for slot in 0..count {
-        let Some(report) = fixture.wait_for(slot, Phase::Write, STEP) else {
-            return Ok(Verdict::fail(format!("Test profile {} did not load the local page.", slot + 1)));
+        let Some(report) = answer(&bench, slot, Phase::Write)? else {
+            return Ok(Verdict::fail(format!("Test profile {} did not open its own window.", slot + 1)));
         };
         if report.before != nothing {
             return Ok(Verdict::fail("A new profile already contained data from another one."));
@@ -107,8 +139,8 @@ pub fn check_browser(
     }
     (0..count).for_each(|slot| fixture.announce(slot, Phase::Read));
     for slot in 0..count {
-        let Some(report) = fixture.wait_for(slot, Phase::Read, STEP) else {
-            return Ok(Verdict::fail(format!("Test profile {} stopped answering.", slot + 1)));
+        let Some(report) = answer(&bench, slot, Phase::Read)? else {
+            return Ok(Verdict::fail(format!("Test profile {} closed by itself.", slot + 1)));
         };
         if let Some(problem) = judge(&fixture, slot, &report) {
             return Ok(Verdict::fail(problem));
@@ -128,8 +160,8 @@ pub fn check_browser(
         }
     }
     for slot in 0..count {
-        let Some(report) = fixture.wait_for(slot, Phase::Reopen, STEP) else {
-            return Ok(Verdict::fail(format!("Test profile {} did not load the page again.", slot + 1)));
+        let Some(report) = answer(&bench, slot, Phase::Reopen)? else {
+            return Ok(Verdict::fail(format!("Test profile {} did not open its own window again.", slot + 1)));
         };
         if let Some(problem) = judge(&fixture, slot, &report) {
             return Ok(Verdict::fail(problem));

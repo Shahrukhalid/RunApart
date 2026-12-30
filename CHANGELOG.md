@@ -2,8 +2,9 @@
 
 ## 0.2.1
 
-Maintenance. Nothing looks or works differently.
+A small fix and maintenance.
 
+- On a busy computer the separation check waits longer and says so. A browser that is only slow no longer counts as failed; the check offers to try again. As before, nothing opens without a passed check
 - Updated the library for dates (jiff 1.1) and the one for Windows features (windows 0.101)
 - The build steps on GitHub now point at exact commits of the tools they use
 

@@ -4,8 +4,9 @@
 //! - `shared`: accepts the folder but keeps everything in one common place.
 //! - `leaky`: uses its folder and also writes to the common place.
 //! - `single`: hands over to a copy that is already open, then exits.
+//! - `silent`: opens and never loads the page.
 //!
-//! The checks must accept the first and reject all others.
+//! The checks must accept the first, give no result for the last and reject all others.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -60,8 +61,8 @@ fn behave() {
         std::fs::write(common.join("Preferences"), format!("{}", std::process::id())).expect("write");
     }
     match url {
-        Some(url) => browse(&dir, url),
-        None => std::thread::sleep(Duration::from_secs(150)),
+        Some(url) if mode != "silent" => browse(&dir, url),
+        _ => std::thread::sleep(Duration::from_secs(150)),
     }
 }
 

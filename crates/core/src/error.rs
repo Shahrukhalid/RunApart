@@ -19,6 +19,12 @@ pub enum Error {
     Busy(String),
     #[error("{0}")]
     Launch(String),
+    /// The browser runs but did not answer in time. That says nothing about separation, so it is
+    /// neither a pass nor a failure.
+    #[error(
+        "{0} is open but did not answer in time, so the check has no result. The computer may be busy. Try again in a moment."
+    )]
+    NoAnswer(String),
     #[error("RunApart's saved list could not be read: {0}")]
     Corrupt(String),
     #[error("{}: {source}", path.display())]

@@ -12,7 +12,7 @@ Words used here:
 
 ## Browsers
 
-The check uses made-up data on a local page: two and then three profiles open together, closed, and opened again in reverse order.
+The check uses made-up data on a local page: two and then three profiles open together, closed, and opened again in reverse order. A browser that runs but does not answer in time gives no result: it is neither passed nor failed, and nothing opens until a check passes.
 
 | Browser | macOS 15, Apple silicon | Windows Server 2025, x64 |
 |---|---|---|
