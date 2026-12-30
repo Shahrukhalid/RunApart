@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule: { interval: monthly }
     groups: { libraries: { patterns: ["*"] } }
+    # These two cut the fonts for the window and have to be the versions egui itself uses.
+    # They are raised together with egui, by hand. Otherwise two copies of each are built.
+    ignore:
+      - dependency-name: harfrust
+      - dependency-name: skrifa
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }

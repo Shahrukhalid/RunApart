@@ -1,8 +1,9 @@
 name: Checks
 
+# A branch is checked through its pull request, `main` after the merge. Never the same commit twice.
 on:
   push:
-    branches-ignore: ["lab/**"]
+    branches: [main]
   pull_request:
 
 concurrency:

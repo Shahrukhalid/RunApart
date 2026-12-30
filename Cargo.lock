@@ -3215,6 +3215,7 @@ dependencies = [
  "egui-phosphor",
  "egui-wgpu",
  "egui_kittest",
+ "image",
  "png",
  "raw-window-handle",
  "rfd",
