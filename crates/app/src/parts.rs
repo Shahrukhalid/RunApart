@@ -225,6 +225,9 @@ fn menu_line_of(ui: &mut Ui, enabled: bool, glyph: &str, label: &str, danger: bo
     }
     ring(ui, &smaller(&response, 2.0), 8);
     name(&response, Role::Button, label);
+    if !enabled {
+        response.ctx.accesskit_node_builder(response.id, |node| node.set_disabled());
+    }
     response
 }
 
@@ -346,7 +349,7 @@ pub fn number_box(ui: &mut Ui, text: &mut String, most: usize, label: &str, widt
         .frame(Frame::NONE.inner_margin(Margin::symmetric(12, 0)))
         .align(egui::Align2::LEFT_CENTER)
         .font(theme::font(16.0, theme::semibold()));
-    let field = ui.put(area, edit);
+    let field = put(ui, area, edit);
     name(&field, Role::TextInput, label);
     text.retain(|c| c.is_ascii_digit());
     if field.gained_focus() {
@@ -357,6 +360,12 @@ pub fn number_box(ui: &mut Ui, text: &mut String, most: usize, label: &str, widt
         *text = number_in(text, most).to_string();
     }
     field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+}
+
+/// Puts a field into a place that was already allocated. What comes after it stays where it is.
+fn put(ui: &mut Ui, place: Rect, edit: egui::TextEdit<'_>) -> Response {
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(place));
+    child.put(place, edit)
 }
 
 /// A field to search in, with a button to empty it.
@@ -378,7 +387,7 @@ pub fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str, keys: &st
         .align(Align2::LEFT_CENTER)
         .font(font);
     let field =
-        ui.put(Rect::from_min_max(pos2(rect.left() + 34.0, rect.top()), pos2(clear.left(), rect.bottom())), edit);
+        put(ui, Rect::from_min_max(pos2(rect.left() + 34.0, rect.top()), pos2(clear.left(), rect.bottom())), edit);
     name(&field, Role::TextInput, label);
     if field.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         text.clear();

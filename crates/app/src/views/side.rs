@@ -1,8 +1,6 @@
 //! Everything about one profile, beside the list or over it. With none chosen, whose turn it is.
 
-use eframe::egui::{
-    self, Align, Context, Frame, Label, Layout, Margin, Rect, RichText, Role, Sense, Stroke, Ui, vec2,
-};
+use eframe::egui::{self, Align, Context, Frame, Label, Layout, Margin, Rect, RichText, Role, Sense, Stroke, Ui, vec2};
 use egui_phosphor::regular as ph;
 use runapart_core::adapter;
 use runapart_core::engine::human_size;

@@ -134,24 +134,21 @@ impl App {
         parts::inside(ui, rect, Layout::top_down(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.y = if small { 2.0 } else { 8.0 };
             ui.add_space(top);
-            crate::icon::draw(ui, 40.0);
+            crate::icon::draw_on_glass(ui, 46.0);
             ui.add_space(if small { 4.0 } else { 18.0 });
             let here = self.page == Page::Accounts && list;
             let mut entries: Vec<(&str, &str, &str, bool, Action, usize)> = Vec::new();
             if list {
-                let counts = self.sections();
-                for section in [Section::All, Section::Running, Section::Away] {
+                let attention = self.sections()[2].1;
+                for section in [Section::All, Section::Running, Section::Attention, Section::Away] {
                     let on = here && self.section == section;
-                    let count = counts.iter().find(|(s, _)| *s == section).map_or(0, |(_, n)| *n);
-                    let count = if section == Section::Running { count } else { 0 };
-                    entries.push((
-                        section.tag(),
-                        section.name(),
-                        section.glyph(),
-                        on,
-                        Action::ShowSection(section),
-                        count,
-                    ));
+                    // Only there when something waits for the person.
+                    if section == Section::Attention && attention == 0 && !on {
+                        continue;
+                    }
+                    let count = if section == Section::Attention { attention } else { 0 };
+                    let go = Action::ShowSection(section);
+                    entries.push((section.tag(), section.name(), section.glyph(), on, go, count));
                 }
             }
             let settings = if self.page == Page::Settings { Page::Accounts } else { Page::Settings };

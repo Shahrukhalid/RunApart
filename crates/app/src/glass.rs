@@ -27,7 +27,7 @@ pub fn lay(window: &impl raw_window_handle::HasWindowHandle) -> Ground {
     #[cfg(target_os = "macos")]
     let laid = {
         use window_vibrancy as v;
-        v::apply_liquid_glass(window, v::NSGlassEffectViewStyle::Regular, None, None).or_else(|_| {
+        v::apply_liquid_glass(window, v::LiquidGlassOptions::default()).or_else(|_| {
             let state = v::NSVisualEffectState::Active;
             v::apply_vibrancy(window, v::NSVisualEffectMaterial::UnderWindowBackground, Some(state), None)
         })
@@ -60,7 +60,7 @@ pub fn ground(painter: &Painter, rect: Rect, ground: Ground) {
 pub fn sheet(painter: &Painter, rect: Rect, radius: u8, fill: Color32) {
     let p = colors();
     painter.rect_filled(rect, radius, fill);
-    light(painter, rect, f32::from(radius), if p.dark { 0.055 } else { 0.22 });
+    painter.add(Shape::mesh(light(rect, f32::from(radius), if p.dark { 0.055 } else { 0.22 })));
     edge(painter, rect, radius);
 }
 
@@ -82,15 +82,15 @@ pub fn edge(painter: &Painter, rect: Rect, radius: u8) {
 }
 
 /// Light that gets weaker downwards. Starts below the round corners, where a mesh would stick out.
-fn light(painter: &Painter, rect: Rect, radius: f32, strength: f32) {
+fn light(rect: Rect, radius: f32, strength: f32) -> Mesh {
     let inner = Rect::from_min_max(
         rect.min + vec2(1.0, 1.0),
         pos2(rect.right() - 1.0, rect.top() + (rect.height() * 0.45).min(180.0)),
     );
-    if inner.height() < 4.0 {
-        return;
-    }
     let mut mesh = Mesh::default();
+    if inner.height() < 4.0 {
+        return mesh;
+    }
     let color = |t: f32| Color32::WHITE.gamma_multiply(strength * (1.0 - t).powi(2));
     // Rows of points that follow the round corners.
     let rows = 14;
@@ -108,7 +108,7 @@ fn light(painter: &Painter, rect: Rect, radius: f32, strength: f32) {
             mesh.add_triangle(at - 1, at, at + 1);
         }
     }
-    painter.add(Shape::mesh(mesh));
+    mesh
 }
 
 /// How far a pointer has settled on a control, from 0 to 1, moving softly.
@@ -142,11 +142,13 @@ mod tests {
     /// The light has to stay inside the round corners at every size.
     #[test]
     fn nothing_sticks_out_of_the_corners() {
-        let ctx = eframe::egui::Context::default();
-        let _ = ctx.run_ui(Default::default(), |ui| {
-            for (w, h, radius) in [(300.0, 500.0, 20), (60.0, 60.0, 14), (200.0, 36.0, 18)] {
-                sheet(ui.painter(), Rect::from_min_size(pos2(5.0, 5.0), vec2(w, h)), radius, Color32::WHITE);
+        for (w, h, radius) in [(300.0, 500.0, 20.0), (60.0, 60.0, 14.0), (200.0, 36.0, 18.0), (42.0, 42.0, 11.0)] {
+            let rect = Rect::from_min_size(pos2(5.0, 5.0), vec2(w, h));
+            for v in &light(rect, radius, 0.2).vertices {
+                let core = rect.shrink(radius);
+                let away = v.pos - core.clamp(v.pos);
+                assert!(away.length() <= radius + 0.01, "{w}x{h}: {:?}", v.pos);
             }
-        });
+        }
     }
 }

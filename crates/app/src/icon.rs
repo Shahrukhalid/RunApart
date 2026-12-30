@@ -23,6 +23,19 @@ pub fn draw(ui: &mut Ui, size: f32) {
     }
 }
 
+/// The mark in the window: a tile of glass, with both halves in the colour of the words.
+pub fn draw_on_glass(ui: &mut Ui, size: f32) {
+    let p = crate::theme::colors();
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    crate::glass::sheet(ui.painter(), rect, (size * 0.32) as u8, p.button);
+    for (n, (part, [nw, ne, se, sw], _)) in HALVES.into_iter().enumerate() {
+        let place = Rect::from_min_max(rect.min + part.min.to_vec2() * size, rect.min + part.max.to_vec2() * size);
+        let r = |v: f32| (v * size).round() as u8;
+        let ink = if n == 0 { p.ink } else { p.ink.gamma_multiply(0.72) };
+        ui.painter().rect_filled(place, CornerRadius { nw: r(nw), ne: r(ne), se: r(se), sw: r(sw) }, ink);
+    }
+}
+
 /// The same mark as pixels, for the window, the tray and the packaged app icon.
 pub fn pixels(size: u32) -> Vec<u8> {
     let s = size as f32;

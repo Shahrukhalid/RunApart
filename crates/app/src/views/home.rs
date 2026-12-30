@@ -87,7 +87,12 @@ impl App {
         }
         let top = if words { head.bottom() + 2.0 } else { rect.top() + 10.0 };
         let foot = Rect::from_min_max(pos2(rect.left() + 14.0, rect.bottom() - 52.0), rect.max - vec2(14.0, 14.0));
-        let middle = Rect::from_min_max(pos2(rect.left() + side, top), pos2(rect.right() - side, foot.top() - 6.0));
+        let above = if words { 6.0 } else { 44.0 };
+        let middle = Rect::from_min_max(pos2(rect.left() + side, top), pos2(rect.right() - side, foot.top() - above));
+        if !words {
+            let place = Rect::from_min_max(pos2(rect.left(), middle.bottom()), pos2(rect.right(), foot.top()));
+            parts::inside(ui, place, Layout::top_down(Align::Center), |ui| self.normal_apps(ui));
+        }
         parts::inside(ui, middle, Layout::top_down(Align::Min), |ui| {
             egui::ScrollArea::vertical().id_salt("apps").auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
@@ -234,7 +239,7 @@ impl App {
         if self.section == Section::Away {
             return self.away_list(ui);
         }
-        if total == 0 {
+        if total == 0 && self.app.is_none() {
             return self.first_steps(ui);
         }
         if self.app.is_some() && self.search.trim().is_empty() {
@@ -246,7 +251,7 @@ impl App {
     /// Which profiles, from which app where there is no panel for that, and in which order.
     fn view_menu(&mut self, ui: &mut Ui, room: Room) {
         let now = if self.section == Section::All { "All" } else { self.section.name() };
-        let button = parts::sized(ui, true, &format!("{now}   {}", ph::CARET_DOWN), vec2(0.0, 34.0));
+        let button = parts::sized(ui, true, &format!("{now}   {}", ph::CARET_DOWN), vec2(92.0, 34.0));
         parts::name(&button, Role::Button, &format!("Show and sort. Now {now}"));
         parts::tag(&button, "view");
         let entries = if room.apps == Apps::Menu { self.entries() } else { Vec::new() };
@@ -304,9 +309,9 @@ impl App {
     }
 
     fn foot(&mut self, ui: &mut Ui, total: usize) {
-        let ready = self.ready_here();
+        let ready = if self.section == Section::All { self.ready_here() } else { Vec::new() };
         if ready.len() > 1 {
-            let button = parts::sized(ui, true, &format!("{}  Open all", ph::PLAY), vec2(0.0, 36.0));
+            let button = parts::sized(ui, true, &format!("{}  Open all", ph::PLAY), vec2(118.0, 36.0));
             parts::name(&button, Role::Button, &format!("Open {} ready profiles", ready.len()));
             parts::tag(&button, "open-ready");
             if button.clicked() {
@@ -527,22 +532,27 @@ impl App {
             (None, Some(Shown::Opening)) => (format!("{label} is opening. {wait} waiting."), false),
             (None, Some(_)) => (format!("Sign in to {label}, then the next one opens. {wait} waiting."), false),
         };
-        parts::note_with(ui, if stuck { Tone::Warn } else { Tone::Info }, &format!("{name}: {words}"), |ui| {
-            if stuck {
-                let next = parts::secondary(ui, true, "Open the next one");
-                parts::name(&next, Role::Button, &format!("Open the next new {name} copy"));
-                parts::tag(&next, format!("queue.next.{app}"));
-                if next.clicked() {
-                    self.actions.push_back(Action::NextNew(app.to_owned()));
+        parts::note_with(
+            ui,
+            if stuck { Tone::Warn } else { Tone::Info },
+            &if words.contains(name) { words } else { format!("{name}: {words}") },
+            |ui| {
+                if stuck {
+                    let next = parts::secondary(ui, true, "Open the next one");
+                    parts::name(&next, Role::Button, &format!("Open the next new {name} copy"));
+                    parts::tag(&next, format!("queue.next.{app}"));
+                    if next.clicked() {
+                        self.actions.push_back(Action::NextNew(app.to_owned()));
+                    }
                 }
-            }
-            let stop = parts::quiet(ui, "Don't open the rest");
-            parts::name(&stop, Role::Button, &format!("Don't open the rest of the new {name} copies"));
-            parts::tag(&stop, format!("queue.cancel.{app}"));
-            if stop.clicked() {
-                self.actions.push_back(Action::CancelWaiting(app.to_owned()));
-            }
-        });
+                let stop = parts::quiet(ui, "Don't open the rest");
+                parts::name(&stop, Role::Button, &format!("Don't open the rest of the new {name} copies"));
+                parts::tag(&stop, format!("queue.cancel.{app}"));
+                if stop.clicked() {
+                    self.actions.push_back(Action::CancelWaiting(app.to_owned()));
+                }
+            },
+        );
     }
 
     /// The copy that keeps the others waiting.

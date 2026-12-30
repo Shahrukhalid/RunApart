@@ -3,21 +3,48 @@
 
 use std::collections::{HashMap, HashSet};
 
-use eframe::egui::{self, Key, vec2};
+use eframe::egui::{self, Key, Theme, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use runapart_app::app::{Action, App, Page, Section};
+use runapart_app::glass::Ground;
 use runapart_app::jobs::{Event, Message, Snapshot};
 use runapart_core::Error;
 use runapart_core::adapter::{self, ADAPTERS};
 use runapart_core::engine::{Closed, Installed, Opened};
 use runapart_core::error::Recovery;
 use runapart_core::model::{
-    Check, Metadata, Profile, ProfileColor, ProfileIcon, Removal, SetAside, Settings, SignIn, Why, now,
+    Check, Metadata, Profile, ProfileColor, ProfileIcon, Removal, SetAside, Settings, SignIn, ThemeChoice, Why, now,
 };
 use runapart_core::platform;
 use runapart_core::process::RunState;
 use uuid::Uuid;
+
+thread_local! {
+    /// The theme of the pictures that follow, on glass over a synthetic desktop. Without one the
+    /// window is light and solid, as on a system without glass.
+    static THEME: std::cell::Cell<Theme> = const { std::cell::Cell::new(Theme::Light) };
+    static ON_GLASS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Stands in for what the system shows through its glass: soft lights in the colours of the
+/// theme's usual wallpapers. Made of plain shapes, only in these tests.
+fn desktop(ui: &egui::Ui, dark: bool) {
+    let rect = ui.ctx().content_rect();
+    let [ground, a, b, c] =
+        if dark { [0x26283c, 0x8a5a34, 0x5a3f8a, 0x2b4a7a] } else { [0xc9d6e8, 0xf0c890, 0xa8c8f0, 0xc4dca8] };
+    let color = |x: u32| egui::Color32::from_rgb((x >> 16) as u8, (x >> 8) as u8, x as u8);
+    ui.painter().rect_filled(rect, 0, color(ground));
+    for (x, y, r, tint) in
+        [(0.15, 0.2, 0.3, a), (0.5, 0.9, 0.35, b), (0.85, 0.3, 0.4, c), (0.65, 0.1, 0.2, b), (0.3, 0.7, 0.25, a)]
+    {
+        let at = rect.min + rect.size() * vec2(x, y);
+        for step in (1..=40).rev() {
+            let part = step as f32 / 40.0;
+            ui.painter().circle_filled(at, rect.width() * r * part, color(tint).gamma_multiply(0.045));
+        }
+    }
+}
 
 const NORMAL: egui::Vec2 = vec2(860.0, 700.0);
 const SMALL: egui::Vec2 = vec2(480.0, 400.0);
@@ -64,7 +91,8 @@ fn new_copy(n: u128, app: &str, label: &str) -> Profile {
 }
 
 fn snapshot(profiles: Vec<Profile>) -> Snapshot {
-    let settings = Settings { reduce_motion: true, ..Settings::default() };
+    let theme = if THEME.get() == Theme::Dark { ThemeChoice::Dark } else { ThemeChoice::Light };
+    let settings = Settings { theme, reduce_motion: true, ..Settings::default() };
     Snapshot {
         metadata: Metadata { profiles, settings, ..Metadata::default() },
         installed: ["claude-desktop", "chatgpt-desktop", "cursor"].map(|id| Installed::example(id, None)).to_vec(),
@@ -99,12 +127,17 @@ fn harness(app: App, size: egui::Vec2) -> Harness<'static, App> {
     let draw = move |ui: &mut egui::Ui, app: &mut App| {
         if !ready {
             runapart_app::theme::install(ui.ctx());
+            ui.ctx().set_theme(THEME.get());
             ready = true;
             return;
         }
+        if ON_GLASS.get() {
+            desktop(ui, ui.ctx().theme() == Theme::Dark);
+            app.ground = Ground::Glass;
+        }
         app.show(ui);
     };
-    let builder = Harness::builder().with_size(size).with_pixels_per_point(2.0).with_theme(egui::Theme::Light);
+    let builder = Harness::builder().with_size(size).with_pixels_per_point(2.0).with_theme(THEME.get());
     let mut harness = builder.wgpu().build_ui_state(draw, app);
     harness.run_steps(6);
     harness
@@ -165,6 +198,14 @@ fn opening(h: &Harness<'static, App>) -> usize {
     h.query_all_by_label_contains("Opening… ").count()
 }
 
+/// Chooses an app and asks for new copies of it, with the number that is set.
+fn new_copies(h: &mut Harness<'static, App>, app: &str) {
+    if by_id(h, &format!("new.{app}")).is_none() {
+        act(h, Action::ShowApp(Some(app.into())));
+    }
+    click_id(h, &format!("new.{app}"));
+}
+
 fn press(h: &mut Harness<'static, App>, key: Key) {
     h.key_press(key);
     h.run_steps(4);
@@ -188,11 +229,16 @@ fn picture(h: &mut Harness<'static, App>, name: &str) {
 fn one_click_on_an_app_opens_a_new_copy() {
     let mut h = harness(App::preview(snapshot(vec![]), HashMap::new(), &[]), TALL);
     assert!(has(&h, "Choose an app and how many copies you want."));
-    assert!(has(&h, "Also works with VS Code, once installed."));
+    // What is not here yet can be had from its maker, and from nobody else.
+    click_id(&mut h, "add-app");
+    h.get_by_label("Get VS Code from its maker");
+    assert!(h.query_by_label("Get Claude from its maker").is_none());
+    picture(&mut h, "add-app");
+    click(&mut h, "Done");
     picture(&mut h, "first");
 
     // No form and no question. A double click still makes one copy.
-    click(&mut h, "Open new copy of Claude");
+    new_copies(&mut h, "claude-desktop");
     act(&mut h, Action::New("claude-desktop"));
     assert_eq!(sent(&h, "create"), 1);
     let copy = |n: u128| new_copy(n, "claude-desktop", &format!("Claude {}", n + 1));
@@ -227,7 +273,8 @@ fn one_click_on_an_app_opens_a_new_copy() {
     click(&mut h, "One more: Copies of Claude");
     click(&mut h, "One more: Copies of Claude");
     picture(&mut h, "three");
-    click(&mut h, "Open 3 new copies of Claude");
+    h.get_by_label("Open 3 new copies of Claude");
+    new_copies(&mut h, "claude-desktop");
     assert_eq!(sent(&h, "create"), 2);
     assert!(!has(&h, "3 new copies"));
     tell(&mut h, list(4, 1));
@@ -263,7 +310,8 @@ fn one_click_on_an_app_opens_a_new_copy() {
 #[test]
 fn the_number_of_copies_can_be_typed_for_each_app() {
     let mut h = harness(App::preview(snapshot(vec![]), HashMap::new(), &[]), NORMAL);
-    let type_in = |h: &mut Harness<'static, App>, app: &str, text: &str| {
+    let type_in = |h: &mut Harness<'static, App>, id: &str, app: &str, text: &str| {
+        act(h, Action::ShowApp(Some(id.into())));
         let field = format!("Copies of {app}");
         h.get_by_label(&field).focus();
         h.run_steps(3);
@@ -271,19 +319,20 @@ fn the_number_of_copies_can_be_typed_for_each_app() {
         h.run_steps(3);
     };
     // Typing replaces the 1. Every app has its own number.
-    type_in(&mut h, "Claude", "6");
+    type_in(&mut h, "claude-desktop", "Claude", "6");
     h.get_by_label("Open 6 new copies of Claude");
-    h.get_by_label("Open new copy of ChatGPT");
     click(&mut h, "One less: Copies of Claude");
     h.get_by_label("Open 5 new copies of Claude");
     picture(&mut h, "number");
     // Letters are ignored, too much becomes the most that makes sense, and nothing counts as one.
-    type_in(&mut h, "ChatGPT", "99");
+    type_in(&mut h, "chatgpt-desktop", "ChatGPT", "99");
     h.get_by_label("Open 20 new copies of ChatGPT");
-    type_in(&mut h, "Grok Build (Cursor)", "x");
+    type_in(&mut h, "cursor", "Grok Build (Cursor)", "x");
     h.get_by_label("Open new copy of Grok Build (Cursor)");
     // Enter in the field opens them.
-    type_in(&mut h, "Claude", "3");
+    act(&mut h, Action::ShowApp(Some("claude-desktop".into())));
+    h.get_by_label("Open 5 new copies of Claude");
+    type_in(&mut h, "claude-desktop", "Claude", "3");
     press(&mut h, Key::Enter);
     assert_eq!(sent(&h, "create"), 1);
 }
@@ -296,7 +345,7 @@ fn open_all_opens_what_is_closed_and_nothing_twice() {
         click_id(&mut h, &format!("app.{app}"));
         assert!(by_id(&h, "open-ready").is_none(), "{app}");
     }
-    click_id(&mut h, "section.all");
+    click_id(&mut h, "app.all");
     h.get_by_label("Open 2 ready profiles");
     click_id(&mut h, "open-ready");
     act(&mut h, Action::Open(vec![id(3), id(4)]));
@@ -321,7 +370,7 @@ fn many_accounts_of_many_apps_open_with_one_button() {
     // One app only, and then the rest of them.
     click_id(&mut h, "app.cursor");
     h.get_by_label("Open 5 ready profiles");
-    click_id(&mut h, "section.all");
+    click_id(&mut h, "app.all");
     h.get_by_label("Open 14 ready profiles");
     click_id(&mut h, "open-ready");
     assert_eq!(sent(&h, "open"), 1, "one request for all of them");
@@ -346,7 +395,9 @@ fn many_accounts_of_many_apps_open_with_one_button() {
 #[test]
 fn the_normal_app_has_its_own_button_and_accounts_can_be_closed() {
     let mut h = harness(sample(), TALL);
+    click_id(&mut h, "normal-apps");
     h.get_by_label("Show your normal Claude");
+    picture(&mut h, "normal-apps");
     click(&mut h, "Open your normal ChatGPT");
     act(&mut h, Action::OpenNormal("chatgpt-desktop"));
     assert_eq!(sent(&h, "normal"), 1);
@@ -354,7 +405,10 @@ fn the_normal_app_has_its_own_button_and_accounts_can_be_closed() {
     let running = |id| (id, RunState::Running(1));
     tell(&mut h, Event::Originals([running("claude-desktop"), running("chatgpt-desktop")].into()));
     tell(&mut h, Event::NormalOpened("chatgpt-desktop", Ok(Opened::Started(1))));
+    // It is in reach where the app is chosen too.
+    act(&mut h, Action::ShowApp(Some("chatgpt-desktop".into())));
     h.get_by_label("Show your normal ChatGPT");
+    act(&mut h, Action::ShowApp(None));
 
     click(&mut h, "More for Claude, Work");
     picture(&mut h, "more-open");
@@ -397,8 +451,9 @@ fn problems_stay_under_the_account_until_dealt_with() {
     assert!(has(&h, "Not sure"));
     assert!(by_id(&h, "open-ready").is_none(), "nothing is started on a guess");
     click(&mut h, "More for ChatGPT, Client");
-    for words in ["Remove (not sure if open)", "Put away"] {
-        assert!(h.get_by_label(words).accesskit_node().is_disabled(), "{words}");
+    h.get_by_label("Remove (not sure if open)");
+    for tag in ["menu.remove", "menu.put-away"] {
+        assert!(by_id(&h, tag).unwrap().accesskit_node().is_disabled(), "{tag}");
     }
     picture(&mut h, "not-sure");
 }
@@ -457,13 +512,13 @@ fn every_screen_in_all_sizes() {
     h.get_by_label("Save");
 }
 
-/// Everything the sidebar offers is in the menu of a narrow window too.
+/// The panel of apps is gone in a narrow window. Its choices are in the menu above the list.
 #[test]
 fn a_narrow_window_has_the_same_ways() {
     let mut h = harness(sample(), SMALL);
-    click_id(&mut h, "menu");
+    click_id(&mut h, "view");
     picture(&mut h, "menu-small");
-    for tag in ["section.running", "section.away", "app.cursor"] {
+    for tag in ["view.section.running", "view.section.away", "app.cursor", "sort.recent"] {
         assert!(by_id(&h, tag).is_some(), "{tag}");
     }
     click_id(&mut h, "app.cursor");
@@ -475,7 +530,7 @@ fn a_narrow_window_has_the_same_ways() {
 fn a_new_profile_needs_two_answers() {
     let mut h = harness(sample(), NORMAL);
     click_id(&mut h, "new-profile");
-    click(&mut h, "ChatGPT");
+    click_id(&mut h, "new.app.chatgpt-desktop");
     click(&mut h, "One more: How many");
     picture(&mut h, "new-profile");
     click_id(&mut h, "new.go");
@@ -525,17 +580,17 @@ fn unusual_content_still_fits() {
         .push(Installed::example("google-antigravity-app", adapter::get("google-antigravity-app").unwrap().paused));
     let mut h = harness(App::preview(snap, HashMap::new(), &[]), NORMAL);
     picture(&mut h, "unusual");
-    click_id(&mut h, "menu");
-    click_id(&mut h, "app.google-antigravity-app");
-    assert!(has(&h, "One account for the whole computer"));
-    click_id(&mut h, "menu");
-    click_id(&mut h, "app.cursor");
+    act(&mut h, Action::ShowApp(Some("google-antigravity-app".into())));
+    assert!(has(&h, adapter::get("google-antigravity-app").unwrap().paused.unwrap()));
+    act(&mut h, Action::ShowApp(Some("cursor".into())));
     picture(&mut h, "unusual-app");
     assert!(has(&h, "not signed by its maker"));
-    assert!(has(&h, "Not available"));
     for app in ["Antigravity", "Grok Build (Cursor)"] {
         assert!(h.query_by_label(&format!("Open new copy of {app}")).is_none());
     }
+    act(&mut h, Action::AskApps);
+    assert!(has(&h, "Not trusted") && has(&h, "One account only"));
+    picture(&mut h, "unusual-apps");
 }
 
 #[test]
@@ -639,7 +694,7 @@ fn a_late_answer_leaves_other_dialogs_and_newer_words_alone() {
     click(&mut h, "Open ChatGPT, Client");
     answer(&mut h, 999, Event::Opened(id(4), Err(Error::Launch("Too late.".into()))));
     assert!(!has(&h, "Too late.") && h.query_by_label("Opening… ChatGPT, Client").is_some());
-    click(&mut h, "Open new copy of Claude");
+    new_copies(&mut h, "claude-desktop");
     answer(&mut h, 999, Event::Created("claude-desktop", vec![Ok(new_copy(9, "claude-desktop", "X"))]));
     assert_eq!(sent(&h, "open"), 1);
 }
@@ -679,7 +734,7 @@ fn nothing_is_called_closed_before_it_was_looked_at() {
     assert!(h.get_by_label("Remove (not sure if open)").accesskit_node().is_disabled());
     press(&mut h, Key::Escape);
     tell(&mut h, Event::States(Err(Error::Launch("Scan unavailable".into()))));
-    assert!(has(&h, "Not sure if it is open. Scan unavailable"));
+    assert!(has(&h, "Not sure") && has(&h, "Scan unavailable"));
     tell(&mut h, Event::States(Ok(states(&[1], 5))));
     h.get_by_label("Show Claude, Personal");
     by_id(&h, "open-ready").expect("the others are closed for certain now");
@@ -694,13 +749,13 @@ fn copies_stay_in_reach_when_their_app_is_gone() {
     picture(&mut h, "app-gone");
     assert!(h.get_by_label("Open ChatGPT, Client").accesskit_node().is_disabled());
     click(&mut h, "More for ChatGPT, Client");
-    for words in ["Rename", "Put away", "Remove…"] {
-        assert!(!h.get_by_label(words).accesskit_node().is_disabled(), "{words}");
+    for tag in ["menu.rename", "menu.put-away", "menu.remove"] {
+        assert!(!by_id(&h, tag).unwrap().accesskit_node().is_disabled(), "{tag}");
     }
     press(&mut h, Key::Escape);
     click(&mut h, "Details of ChatGPT, Client");
     tell(&mut h, Event::Size(id(4), 1_500_000_000));
-    assert!(has(&h, "1.5 GB") && has(&h, "Not found on this computer"));
+    assert!(has(&h, "1.5 GB") && has(&h, "not found on this computer"));
     picture(&mut h, "details-drawer");
     click(&mut h, "Close details");
     // Nothing that opens several at once touches them.
@@ -783,7 +838,7 @@ fn many_copies_can_be_searched_and_filtered() {
     act(&mut h, Action::ShowSection(Section::Running));
     assert_eq!(rows(&h), 2);
     act(&mut h, Action::ShowSection(Section::All));
-    click_id(&mut h, "sort");
+    click_id(&mut h, "view");
     click_id(&mut h, "sort.recent");
     let order: Vec<String> =
         h.query_all_by_label_contains("Details of ").filter_map(|n| n.accesskit_node().label()).collect();
@@ -797,7 +852,7 @@ fn many_copies_can_be_searched_and_filtered() {
 fn put_away_copies_can_come_back() {
     let mut h = harness(sample(), TALL);
     click(&mut h, "More for ChatGPT, Client");
-    click(&mut h, "Put away");
+    click_id(&mut h, "menu.put-away");
     assert_eq!(sent(&h, "put away"), 1);
     tell(&mut h, Event::PutAway(id(4), Ok(())));
     picture(&mut h, "undo");
@@ -858,7 +913,7 @@ fn little_memory_and_half_made_batches_are_explained() {
 
     let mut list = accounts();
     list.extend([new_copy(6, "claude-desktop", "Claude 2"), new_copy(7, "claude-desktop", "Claude 3")]);
-    click(&mut h, "Open new copy of Claude");
+    new_copies(&mut h, "claude-desktop");
     tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(list)))));
     let made = vec![
         Ok(new_copy(6, "claude-desktop", "Claude 2")),
@@ -968,7 +1023,7 @@ fn review31_two_batches_keep_one_sign_in_at_a_time() {
     let copy = |n| new_copy(n, "claude-desktop", &format!("Claude {n}"));
     let list = |n: u128| Event::Loaded(Ok(Box::new(snapshot((1..=n).map(copy).collect()))));
     for n in 1..=3 {
-        click(&mut h, "Open new copy of Claude");
+        new_copies(&mut h, "claude-desktop");
         tell(&mut h, list(n));
         tell(&mut h, Event::Created("claude-desktop", vec![Ok(copy(n))]));
         if n == 1 {
@@ -980,12 +1035,13 @@ fn review31_two_batches_keep_one_sign_in_at_a_time() {
     }
     assert!(has(&h, "Sign in to Claude 1, then the next one opens. 2 more copies waiting."));
     // Another app is not held up by it.
-    click(&mut h, "Open new copy of ChatGPT");
+    new_copies(&mut h, "chatgpt-desktop");
     let other = new_copy(9, "chatgpt-desktop", "ChatGPT 2");
     tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(vec![copy(1), copy(2), copy(3), other.clone()])))));
     tell(&mut h, Event::Created("chatgpt-desktop", vec![Ok(other)]));
     assert_eq!(sent(&h, "open"), 2);
     // An answer that could not be saved changes nothing, and says so where it was given.
+    act(&mut h, Action::ShowApp(None));
     click(&mut h, "I am signed in");
     tell(&mut h, Event::SignInSaved(id(1), Err(Error::Blocked("The disk is full.".into()))));
     assert_eq!(sent(&h, "open"), 2);
@@ -1096,8 +1152,10 @@ fn half_removed_copies_and_shared_folders_are_explained() {
 /// The states that matter, large. Each is checked for what must be obvious in it.
 #[test]
 fn every_state_that_matters() {
-    {
-        let save = |h: &mut Harness<'static, App>, name: &str| picture(h, &format!("state-{name}"));
+    for (theme, name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
+        THEME.set(theme);
+        ON_GLASS.set(true);
+        let save = |h: &mut Harness<'static, App>, what: &str| picture(h, &format!("state-{what}-{name}"));
         let start = |profiles: Vec<Profile>, open: &[u128]| {
             harness(App::preview(snapshot(profiles), states(open, 130), &["claude-desktop"]), LARGE)
         };
@@ -1112,7 +1170,7 @@ fn every_state_that_matters() {
 
         let three = vec![claude(1, "Personal"), claude(2, "Work"), claude(3, "Client North")];
         let mut h = start(three.clone(), &[1, 2, 3]);
-        assert!(has(&h, "3 profiles running"));
+        assert!(has(&h, "3 profiles · 3 running"));
         save(&mut h, "three");
 
         let mut h = start(accounts(), &[1, 2, 3]);
@@ -1124,8 +1182,6 @@ fn every_state_that_matters() {
         save(&mut h, "details");
         press(&mut h, Key::Escape);
         assert!(h.query_by_label("Close details").is_none());
-        click(&mut h, "Show as: Cards");
-        save(&mut h, "cards");
         click(&mut h, "More for ChatGPT, Client");
         save(&mut h, "menu");
         click(&mut h, "Remove…");
@@ -1138,7 +1194,7 @@ fn every_state_that_matters() {
             account(n, app, &format!("Client {n}"), ProfileColor::ALL[n as usize % 8], ProfileIcon::Letter)
         }));
         let mut h = start(many, &[1, 2, 14, 20]);
-        assert!(has(&h, "4 profiles running") && has(&h, "Open 96 ready profiles"));
+        assert!(has(&h, "100 profiles · 4 running") && has(&h, "Open 96 ready profiles"));
         save(&mut h, "hundred");
 
         let mut line = three.clone();
@@ -1150,7 +1206,7 @@ fn every_state_that_matters() {
         tell(&mut h, Event::Created("claude-desktop", line[1..].iter().cloned().map(Ok).collect()));
         tell(&mut h, Event::States(Ok(states(&[1, 2], 130))));
         tell(&mut h, Event::Opened(id(2), Ok(Opened::Started(2))));
-        assert!(has(&h, "Next steps") && has(&h, "Sign in to Claude 2, then the next one opens."));
+        assert!(has(&h, "Sign in to Claude 2, then the next one opens."));
         save(&mut h, "queue");
         click(&mut h, "Wrong account");
         assert!(has(&h, "Paused, because Claude 2 showed the wrong account."));
