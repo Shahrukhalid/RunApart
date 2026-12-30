@@ -874,20 +874,12 @@ impl App {
                 }
                 self.open(ids, Way::ByItself, false);
             }
-            Action::OpenTogether(ids) => self.open(ids, Way::Together, false),
-            // Only the memory is overruled. Whatever changed since then is looked at again, here for
-            // the words on the screen and in the engine for certain.
+            Action::OpenTogether(ids) => self.open_together(ids, false),
+            // Only the memory is overruled.
             Action::OpenHeld => {
-                let Some((ids, _)) = self.held.take() else { return };
-                let (mut good, now) = (Vec::new(), self.snap.clone().unwrap_or_default());
-                for id in ids {
-                    let Some(profile) = now.metadata.profile(id) else { continue };
-                    match self.not_together(profile) {
-                        None => good.push(id),
-                        Some(why) => drop(self.problems.insert(id, Problem::Skipped(why.to_owned()))),
-                    }
+                if let Some((ids, _)) = self.held.take() {
+                    self.open_together(ids, true);
                 }
-                self.open(good, Way::Together, true);
             }
             Action::NextNew(app) => {
                 self.queue.go_on(&app);
@@ -1021,6 +1013,20 @@ impl App {
                 self.job("load", Jobs::load);
             }
         }
+    }
+
+    /// Whatever changed since the button was drawn is looked at again, here for the words on the screen
+    /// and in the engine for certain.
+    fn open_together(&mut self, ids: Vec<Uuid>, whatever_memory: bool) {
+        let mut good = Vec::new();
+        for id in ids {
+            let Some(why) = self.profile(id).map(|p| self.not_together(p)) else { continue };
+            match why {
+                None => good.push(id),
+                Some(why) => drop(self.problems.insert(id, Problem::Skipped(why.to_owned()))),
+            }
+        }
+        self.open(good, Way::Together, whatever_memory);
     }
 
     /// Each account is asked for once, however often the button is pressed and from wherever.

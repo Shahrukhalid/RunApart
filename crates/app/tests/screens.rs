@@ -1134,6 +1134,7 @@ fn after_an_update_each_profile_is_looked_at_by_itself() {
     tell(&mut h, Event::States(Ok(states(&[first as u128 + 1], 5))));
     tell(&mut h, Event::Opened(now, Ok(Opened::Started(1))));
     assert!(has(&h, "Is it still the account you want in"));
+    assert!(has(&h, "then the next one opens.") && !has(&h, "Sign in to"));
     picture(&mut h, "look-again");
     assert_eq!(sent(&h, "open"), 1);
     click(&mut h, "Yes, it is");

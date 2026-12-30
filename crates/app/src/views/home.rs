@@ -511,6 +511,7 @@ impl App {
         let wait =
             if line.waiting.len() == 1 { "1 more copy".into() } else { format!("{} more copies", line.waiting.len()) };
         let wrong = before.as_ref().is_some_and(|b| b.sign_in == SignIn::WrongWindow);
+        let again = before.as_ref().is_some_and(|b| b.sign_in == SignIn::LookAgain);
         let (words, stuck) = match (&line.paused, &shown) {
             (Some(Pause::Restart), _) => {
                 let count = parts::count_copies(line.waiting.len());
@@ -525,6 +526,7 @@ impl App {
                 (format!("{label} was closed before you confirmed its account. {wait} waiting."), true)
             }
             (None, Some(Shown::Opening)) => (format!("{label} is opening. {wait} waiting."), false),
+            (None, Some(_)) if again => (format!("Look at {label}, then the next one opens. {wait} waiting."), false),
             (None, Some(_)) => (format!("Sign in to {label}, then the next one opens. {wait} waiting."), false),
         };
         parts::note_with(
