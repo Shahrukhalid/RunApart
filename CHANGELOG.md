@@ -1,5 +1,12 @@
 # Changes
 
+## 0.2.1
+
+Maintenance. Nothing looks or works differently.
+
+- Updated the library for dates (jiff 1.1) and the one for Windows features (windows 0.101)
+- The build steps on GitHub now point at exact commits of the tools they use
+
 ## 0.2.0
 
 A new interface, built around one question: is this the right account?

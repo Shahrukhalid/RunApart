@@ -299,6 +299,6 @@ pub fn now() -> i64 {
 /// A calendar date in the person's own time zone, such as "29 Dec 2026".
 pub fn date_text(seconds: i64) -> String {
     jiff::Timestamp::from_second(seconds)
-        .map(|t| t.to_zoned(jiff::tz::TimeZone::system()).strftime("%-d %b %Y").to_string())
+        .map(|t| t.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%-d %b %Y").to_string())
         .unwrap_or_else(|_| "unknown date".into())
 }

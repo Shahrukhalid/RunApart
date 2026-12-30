@@ -1,6 +1,6 @@
 # Compatibility
 
-Last updated 29 December 2026, for RunApart 0.2.0.
+Last updated 29 December 2026, for RunApart 0.2.1.
 
 A result counts only for the exact combination in its row. RunApart repeats the check on your own computer before it opens anything, and again after every update.
 
