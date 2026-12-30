@@ -95,7 +95,7 @@ pub fn pixels(size: u32) -> Vec<u8> {
 /// glass. Those are put on a white tile, as they are on a Mac. Icons that fill their square stay.
 pub fn on_tile(icon: Picture) -> Picture {
     let Picture { width, height, rgba } = &icon;
-    let solid = rgba.chunks_exact(4).filter(|dot| dot[3] > 200).count();
+    let solid = rgba.as_chunks::<4>().0.iter().filter(|dot| dot[3] > 200).count();
     if width != height || *width == 0 || solid * 100 > width * height * 72 {
         return icon;
     }
