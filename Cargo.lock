@@ -3219,6 +3219,7 @@ dependencies = [
  "raw-window-handle",
  "rfd",
  "runapart-core",
+ "runapart-update",
  "tempfile",
  "tray-icon",
  "uuid",
@@ -3276,12 +3277,16 @@ dependencies = [
 name = "runapart-tools"
 version = "0.4.0"
 dependencies = [
+ "ed25519-dalek",
  "egui-phosphor",
  "font-subset",
+ "getrandom",
  "harfrust",
  "png",
  "runapart-core",
  "runapart-setup",
+ "runapart-update",
+ "serde",
  "serde_json",
  "sha2",
  "skrifa",
@@ -4097,7 +4102,6 @@ dependencies = [
  "rustls-pki-types",
  "ureq-proto",
  "utf8-zero",
- "webpki-root-certs",
 ]
 
 [[package]]
@@ -4430,15 +4434,6 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "url",
  "web-sys",
-]
-
-[[package]]
-name = "webpki-root-certs"
-version = "1.0.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
-dependencies = [
- "rustls-pki-types",
 ]
 
 [[package]]

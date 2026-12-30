@@ -12,15 +12,38 @@ const PLIST: &str = include_str!("../../../packaging/macos/Info.plist");
 /// `parts`: everything, or one of the two steps between which the Windows program can be signed.
 pub fn package(system: &str, part: &str) -> Result<()> {
     match (system, part, std::env::consts::OS) {
-        ("macos", "", "macos") => macos(),
-        ("windows", "", "windows") => windows_program().and_then(|()| windows_pack()),
-        ("windows", "program", "windows") => windows_program(),
+        ("macos", "", "macos") => build(false),
+        ("windows", "", "windows") => build(false),
+        ("windows", "program", "windows") => windows_program(false),
         ("windows", "pack", "windows") => windows_pack(),
         ("macos" | "windows", "" | "program" | "pack", here) => {
             Err(format!("Packages for {system} are built on {system}. This is {here}.").into())
         }
         _ => Err("Say which: package macos, or package windows [program|pack]".into()),
     }
+}
+
+/// The same packages, but of a program that takes its updates from this computer. See smoke/update.rs.
+/// They lie where the real ones would, so this is never run where those are built.
+pub fn for_trial() -> Result<()> {
+    if Path::new("dist").exists() {
+        return Err("There are packages in dist already. A trial would replace them.".into());
+    }
+    build(true)
+}
+
+fn build(trial: bool) -> Result<()> {
+    if cfg!(target_os = "macos") { macos(trial) } else { windows_program(trial).and_then(|()| windows_pack()) }
+}
+
+/// How the program is built. Only the release workflow names the channel, and only a program with a
+/// channel ever looks for updates.
+fn cargo(trial: bool) -> Vec<&'static str> {
+    let mut words = vec!["build", "--release", "--locked", "-p", "runapart"];
+    if trial {
+        words.extend(["--features", "trial-updates"]);
+    }
+    words
 }
 
 /// The licences of everything inside, as one text.
@@ -54,9 +77,9 @@ enum Signature {
 /// The key for Apple's check. See docs/SIGNING.md.
 struct Notary([String; 6]);
 
-fn macos() -> Result<()> {
+fn macos(trial: bool) -> Result<()> {
     let (version, label) = (version()?, if std::env::consts::ARCH == "aarch64" { "apple-silicon" } else { "intel" });
-    run("cargo", ["build", "--release", "--locked", "-p", "runapart"], &[("MACOSX_DEPLOYMENT_TARGET", "12.0")])?;
+    run("cargo", cargo(trial), &[("MACOSX_DEPLOYMENT_TARGET", "12.0")])?;
     let out = Path::new("dist/macos");
     fresh(out)?;
     let app = out.join("RunApart.app");
@@ -200,8 +223,8 @@ const PROGRAM: &str = "dist/windows/RunApart";
 /// The C runtime is linked in, so nothing else has to be installed.
 const STATIC: (&str, &str) = ("RUSTFLAGS", "-C target-feature=+crt-static");
 
-fn windows_program() -> Result<()> {
-    run("cargo", ["build", "--release", "--locked", "-p", "runapart"], &[STATIC])?;
+fn windows_program(trial: bool) -> Result<()> {
+    run("cargo", cargo(trial), &[STATIC])?;
     run("cargo", ["build", "--release", "--locked", "-p", "runapart-setup", "--bin", "uninstall"], &[STATIC])?;
     fresh(Path::new("dist"))?;
     let out = Path::new(PROGRAM);

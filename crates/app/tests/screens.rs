@@ -1497,3 +1497,86 @@ fn about_tells_who_and_which_version() {
         assert!(!has(&h, "Developed by Shahrukh Khalid"));
     }
 }
+
+/// A new version of RunApart itself, in every state it can be in.
+#[test]
+fn a_new_version_of_runapart() {
+    use runapart_app::news::{News, Step, Wish, Wrong};
+    use runapart_update::install::{Failed, Unfit};
+    use runapart_update::manifest::Package;
+    use runapart_update::{Memory, Offer, Refused, Trouble};
+    let offer = Offer {
+        version: "9.1.0".parse().unwrap(),
+        published: 1_800_000_000,
+        notes: "Faster and smaller:\n\n- **Starts** in half the time\n- The list is easier to read, also with `large text` and in small windows like this one".into(),
+        package: Package {
+            os: "macos".into(),
+            arch: "aarch64".into(),
+            name: "RunApart-9.1.0.dmg".into(),
+            size: 5_400_000,
+            sha256: "0".repeat(64),
+            signer: None,
+        },
+    };
+    let open = |step: Step| {
+        let mut app = App::preview(snapshot(accounts()), states(&[1, 2], 5), &[]);
+        app.news =
+            News::preview(step, Memory { checked: Some(runapart_update::state::now() - 7200), ..Memory::default() });
+        harness(app, NORMAL)
+    };
+    let mut h = open(Step::Found(offer.clone()));
+    assert!(has(&h, "RunApart 9.1.0 is here") && has(&h, "Published 15 January 2027, 5.4 MB to download."));
+    assert!(has(&h, "Starts in half the time") && !has(&h, "**"));
+    picture(&mut h, "update-found");
+    // Later: the dialog goes, and nothing asks again before tomorrow.
+    click_id(&mut h, "update.later");
+    assert!(!has(&h, "RunApart 9.1.0 is here") && !h.state().news.may_tell());
+
+    let mut h = open(Step::Found(offer.clone()));
+    act(&mut h, Action::Update(Wish::Hide));
+    assert!(has(&h, "RunApart 9.1.0 is here."), "a line above the profiles stays");
+    picture(&mut h, "update-line");
+    click_id(&mut h, "update.show");
+    click(&mut h, "Skip this version");
+    assert!(!has(&h, "RunApart 9.1.0"));
+
+    for (step, name, words) in [
+        (Step::Checking, "checking", "Looking for a new version"),
+        (Step::Newest, "newest", "You have the newest version"),
+        (Step::Loading(offer.clone(), 2_300_000), "loading", "2.3 MB of 5.4 MB"),
+        (Step::Loading(offer.clone(), 5_400_000), "verifying", "Checking that it is the real one"),
+        (Step::Ready(offer.clone()), "ready", "The apps it opened stay open"),
+        (Step::Installing(offer.clone()), "installing", "the version you have stays"),
+        (Step::Wrong(Wrong::Trouble(Trouble::Offline), None), "offline", "Check your internet connection"),
+        (Step::Wrong(Wrong::Trouble(Trouble::CutOff), Some(offer.clone())), "cut-off", "was cut off"),
+        (Step::Wrong(Wrong::Refused(Refused::Untrusted), None), "untrusted", "not signed by Nexonic Technologies"),
+        (Step::Wrong(Wrong::Failed(Failed::NotGenuine), None), "changed", "nothing was changed"),
+        (
+            Step::Wrong(Wrong::Failed(Failed::Step("There is not enough free space on this disk.".into())), None),
+            "not-installed",
+            "The version you have goes on working.",
+        ),
+        (Step::Wrong(Wrong::Failed(Failed::Unfit(Unfit::NotInstalled)), None), "unfit", "Applications folder"),
+    ] {
+        let mut h = open(step);
+        assert!(has(&h, words), "{name}");
+        picture(&mut h, &format!("update-{name}"));
+    }
+
+    // The switches depend on each other, and the page says what happens on the internet.
+    let mut h = open(Step::Newest);
+    act(&mut h, Action::Update(Wish::Hide));
+    act(&mut h, Action::Go(Page::Settings));
+    assert!(has(&h, "Look by itself") && has(&h, "look on GitHub for a newer version of itself"));
+    picture(&mut h, "update-settings");
+    click_id(&mut h, "update.look");
+    assert!(!h.state().news.memory.wishes.check && has(&h, "It does nothing on the internet by itself."));
+
+    // A RunApart that does not look says so, and shows the way to the page.
+    let mut h = harness(App::preview(snapshot(accounts()), states(&[], 5), &[]), NORMAL);
+    act(&mut h, Action::Update(Wish::Show));
+    assert!(has(&h, "It does not look for new versions by itself yet."));
+    click(&mut h, "Close");
+    act(&mut h, Action::Go(Page::Settings));
+    assert!(!has(&h, "Look by itself"));
+}

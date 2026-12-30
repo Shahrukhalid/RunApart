@@ -15,8 +15,12 @@ path = "src/main.rs"
 
 [dependencies]
 runapart-core.workspace = true
+runapart-update.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 egui-phosphor = { version = "0.15", features = ["regular"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "fast", "zeroize"] }
+getrandom = "0.4"
 harfrust = "0.15"
 png = "0.18"
 sha2 = "0.11"

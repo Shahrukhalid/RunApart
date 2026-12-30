@@ -1,12 +1,19 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use eframe::egui::{ViewportBuilder, vec2};
+use runapart_app::news::News;
 use runapart_app::{App, glass, icon, theme};
 use runapart_core::engine::Opened;
 use runapart_core::{Engine, Result};
+use runapart_update::{Begin, Updater};
 use uuid::Uuid;
 
 fn main() -> eframe::Result {
+    // Asked by the version before, to see that this one runs here at all.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--version") {
+        println!("{}", runapart_update::version());
+        return Ok(());
+    }
     let engine = match Engine::open_default() {
         Ok(engine) => engine,
         Err(e) => {
@@ -35,6 +42,19 @@ fn main() -> eframe::Result {
         (Some("--picture"), Some(file)) => picture = Some(std::path::PathBuf::from(file)),
         _ => {}
     }
+    // Not for a picture: that is a trial of the packaged program.
+    let updater = match (&picture, std::env::current_exe()) {
+        (None, Ok(program)) => Updater::ours(engine.data(), &program),
+        _ => None,
+    };
+    if let Some(Begin::Start(before)) = updater.as_ref().map(Updater::begin) {
+        let _ = std::process::Command::new(before).spawn();
+        return Ok(());
+    }
+    #[cfg(feature = "trial-updates")]
+    if std::env::var_os("RUNAPART_TRIAL_BROKEN").is_some() && std::env::var_os("RUNAPART_TRIAL_VERSION").is_none() {
+        std::process::exit(1);
+    }
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title("RunApart")
@@ -59,6 +79,11 @@ fn main() -> eframe::Result {
             let mut app = App::new(&cc.egui_ctx, engine, problem);
             app.ground = glass::lay(cc);
             app.picture = picture;
+            app.news = News::new(updater);
+            #[cfg(target_os = "macos")]
+            {
+                app.menu = runapart_app::menu::lay();
+            }
             app.hide = cc.winit_window().cloned().map(|window| Box::new(move || window.set_visible(false)) as Box<_>);
             Ok(Box::new(app))
         }),

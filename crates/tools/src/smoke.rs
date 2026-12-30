@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use crate::{Result, run, version};
 
+mod update;
+
 /// A list as each earlier version wrote it, with two profiles that have to be there afterwards.
 const LISTS: [(&str, &str); 3] = [
     ("1", include_str!("lists/schema-1.json")),
@@ -21,9 +23,10 @@ pub fn smoke(what: &str) -> Result<()> {
     fs::create_dir_all(&folder)?;
     let result = match what {
         "" => packages(&folder),
+        "update" => update::try_out(&folder),
         #[cfg(windows)]
         "install" => install::try_out(&folder),
-        _ => Err("Choose one: smoke, or smoke install on Windows".into()),
+        _ => Err("Choose one: smoke, smoke update, or smoke install on Windows".into()),
     };
     // Only this folder, which was made above.
     let _ = fs::remove_dir_all(&folder);
@@ -31,14 +34,18 @@ pub fn smoke(what: &str) -> Result<()> {
 }
 
 fn packages(folder: &Path) -> Result<()> {
+    try_program(&unpacked(folder)?, folder)
+}
+
+/// The program, taken out of what people download.
+fn unpacked(folder: &Path) -> Result<PathBuf> {
     let version = version()?;
-    let program = if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") {
         let label = if std::env::consts::ARCH == "aarch64" { "apple-silicon" } else { "intel" };
-        from_image(&PathBuf::from(format!("dist/RunApart-{version}-macos-{label}.dmg")), folder)?
+        from_image(&PathBuf::from(format!("dist/RunApart-{version}-macos-{label}.dmg")), folder)
     } else {
-        from_zip(&PathBuf::from(format!("dist/RunApart-{version}-windows-x64-portable.zip")), folder)?
-    };
-    try_program(&program, folder)
+        from_zip(&PathBuf::from(format!("dist/RunApart-{version}-windows-x64-portable.zip")), folder)
+    }
 }
 
 /// Copied out of the disk image into a folder, as people do.

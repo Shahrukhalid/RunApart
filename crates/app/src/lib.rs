@@ -4,6 +4,9 @@ pub mod app;
 pub mod glass;
 pub mod icon;
 pub mod jobs;
+#[cfg(target_os = "macos")]
+pub mod menu;
+pub mod news;
 pub mod parts;
 pub mod queue;
 pub(crate) mod symbols;

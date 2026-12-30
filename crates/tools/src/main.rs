@@ -10,6 +10,7 @@ mod release;
 mod signing;
 mod smoke;
 mod symbols;
+mod update;
 
 use std::ffi::OsStr;
 use std::process::{Command, ExitCode};
@@ -24,11 +25,13 @@ pictures                         draws the pictures of the README
 symbols                          makes the font with the symbols of the window
 package macos                    app and disk image, on a Mac
 package windows [program|pack]   program, zip and installer, on Windows
-smoke [install]                  starts what was packaged and looks at its window
+smoke [install|update]           starts what was packaged and looks at its window
 release-check                    everything about a release that can be known before
 release new|notes|publish        steps of the release workflow
 keychain add|remove              the signing certificate on a build machine
-signed prepare|collect           files for the signing service, and back";
+signed prepare|collect           files for the signing service, and back
+signer                           notes who signed the package that was built here
+update-key new <file>|check      the key that signs new versions, for the owner";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -44,6 +47,8 @@ fn main() -> ExitCode {
         "release-check" => release::check(),
         "signed" => signing::signed(word(1)),
         "symbols" => symbols::draw(),
+        "signer" => update::note_signer(),
+        "update-key" => update::key(word(1), word(2)),
         "smoke" => smoke::smoke(word(1)),
         _ => Err(format!("Choose one:\n\n{NAMES}").into()),
     };

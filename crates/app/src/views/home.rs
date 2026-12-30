@@ -229,6 +229,7 @@ impl App {
             self.failure_note(ui, &why);
         }
         let away = self.snap.as_ref().map(|s| s.metadata.set_aside.clone()).unwrap_or_default();
+        self.news_line(ui);
         self.notices(ui, &away);
         self.lines(ui);
         self.updates(ui);

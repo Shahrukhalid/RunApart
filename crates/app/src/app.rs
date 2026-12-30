@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::glass::Ground;
 use crate::jobs::{Event, Jobs, Message, Requests, Snapshot};
+use crate::news::{News, Wish};
 use crate::parts::{Tone, number_in};
 use crate::queue::{Pause, Queue};
 use crate::theme::{self, colors};
@@ -164,6 +165,8 @@ pub enum Action {
     AskApps,
     /// What RunApart is and who makes it.
     About,
+    /// About a new version of RunApart itself.
+    Update(Wish),
     ShowFile(PathBuf),
     /// A program or a shortcut that was dropped on the window.
     Dropped(PathBuf),
@@ -258,6 +261,11 @@ pub struct App {
     pub(crate) first: Option<NewDialog>,
     pub(crate) apps_open: bool,
     pub(crate) about: bool,
+    /// New versions of RunApart itself.
+    pub news: News,
+    #[cfg(target_os = "macos")]
+    pub menu: Option<tray_icon::menu::Menu>,
+    wishes: Vec<Wish>,
     pub(crate) drawer_shown: bool,
     /// What had the keyboard before a dialog opened. It gets it back.
     focus: Option<Id>,
@@ -305,7 +313,8 @@ impl App {
         let jobs = Jobs::new(engine, ctx.clone());
         #[cfg(any(target_os = "macos", windows))]
         {
-            app.tray = crate::tray::Tray::new(ctx, jobs.engine.clone(), jobs.reply());
+            crate::tray::listen(ctx, jobs.engine.clone(), jobs.reply());
+            app.tray = crate::tray::Tray::new();
         }
         jobs.finish_interrupted_removals();
         jobs.load(0);
@@ -525,6 +534,7 @@ impl App {
                 self.created(app, results);
             }
             Event::Renamed(result) => self.renamed(op, result),
+            Event::Asked(action) => self.actions.push_back(*action),
             Event::Opening(id) => drop(self.opening.insert(id, op)),
             Event::Opened(id, result) => {
                 // Only the request that has this copy can say what became of it.
@@ -851,6 +861,11 @@ impl App {
             Action::AskNew => self.new = self.first_choice(),
             Action::AskApps => self.apps_open = true,
             Action::About => self.about = true,
+            Action::Update(wish) => {
+                // One dialog at a time.
+                self.about = false;
+                self.wishes.push(wish);
+            }
             Action::ShowFile(file) => {
                 self.job("file", |j, op| j.change(op, move |_| platform::reveal(&file).map(|()| String::new())));
             }
@@ -1117,6 +1132,8 @@ impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.receive(&ctx);
+        self.news.tick(&ctx);
+        self.news_outcome();
         self.leave(&ctx);
         self.fit_on_screen(&ctx);
         self.follow_settings(&ctx);
@@ -1130,6 +1147,10 @@ impl App {
         self.show_toast(&ctx);
         self.watch_for_drops(&ctx);
         self.carry_out();
+        for wish in std::mem::take(&mut self.wishes) {
+            self.news.wish(wish, &ctx);
+            ctx.request_repaint();
+        }
         self.take_picture(&ctx);
         if let Some(url) = self.link.take() {
             ctx.open_url(egui::OpenUrl::new_tab(url));
@@ -1160,6 +1181,7 @@ impl App {
         self.new.is_some()
             || self.apps_open
             || self.about
+            || self.news.open
             || self.rename.is_some()
             || self.remove.is_some()
             || self.erase.is_some()
@@ -1305,6 +1327,14 @@ impl eframe::App for App {
     }
     fn on_exit(&mut self) {
         self.finish_starting();
+        if self.news.has_more() {
+            if let Some(hide) = &self.hide {
+                hide();
+            }
+            #[cfg(any(target_os = "macos", windows))]
+            drop(self.tray.take());
+            self.news.finish();
+        }
     }
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.show(ui);

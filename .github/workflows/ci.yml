@@ -32,6 +32,11 @@ jobs:
       - id: version
         env:
           GH_TOKEN: ${{ github.token }}
+          # Without all of these nothing is released. See docs/RELEASING.md.
+          CAN_SIGN_MAC: ${{ secrets.MACOS_CERTIFICATE != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
+          CAN_NOTARIZE: ${{ secrets.NOTARY_KEY != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER != '' }}
+          CAN_SIGN_WINDOWS: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_SIGNING_POLICY == 'release-signing' }}
+          TRIED_VERSION: ${{ vars.TRIED_VERSION }}
         run: cargo run -q --locked -p runapart-tools -- release new
 
   source:
@@ -72,6 +77,9 @@ jobs:
       - run: cargo test --workspace --all-features --locked --no-fail-fast
       # Writes into the real folders of the user, so it is asked for by name.
       - run: cargo test -p runapart-testkit --test copies --locked -- --ignored --exact a_shortcut_follows_the_name_and_goes_with_the_copy
+      # RunApart updates itself from this machine: once well, once with a new version that does not
+      # start, once with a package that was changed. Builds its own packages, which go nowhere.
+      - run: cargo run -q --locked -p runapart-tools -- smoke update
 
   package:
     name: Package for ${{ matrix.name }}
@@ -87,6 +95,8 @@ jobs:
     timeout-minutes: 150
     env:
       RUSTFLAGS: ""
+      # Only a program with a channel ever looks for updates of itself.
+      RUNAPART_CHANNEL: ${{ needs.version.outputs.new == 'yes' && 'stable' || '' }}
       # Signed only for a new version, and only once the certificates are there. See docs/SIGNING.md.
       SIGN_MAC: ${{ needs.version.outputs.new == 'yes' && secrets.MACOS_CERTIFICATE != '' }}
       SIGN_WINDOWS: ${{ needs.version.outputs.new == 'yes' && vars.SIGNPATH_SIGNING_POLICY == 'release-signing' }}
@@ -155,6 +165,8 @@ jobs:
         if: runner.os == 'Windows'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: cargo run -q --locked -p runapart-tools -- smoke install
+      - name: Note who signed it
+        run: cargo run -q --locked -p runapart-tools -- signer
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ runner.os }}
@@ -162,6 +174,7 @@ jobs:
             dist/*.dmg
             dist/*.exe
             dist/*.zip
+            dist/*.signer.json
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -172,7 +185,9 @@ jobs:
 
   release:
     name: Release
-    # Runs only after every check above passed, and only for a version that has no release yet.
+    # Runs only after every check above passed, only for a version that has no release yet, and only
+    # when everything for a release is there. The environment can ask a person first.
+    environment: release
     if: needs.version.outputs.new == 'yes'
     needs: [version, source, test, package]
     runs-on: ubuntu-latest
@@ -187,4 +202,5 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - env:
           GH_TOKEN: ${{ github.token }}
+          RUNAPART_UPDATE_KEY: ${{ secrets.RUNAPART_UPDATE_KEY }}
         run: cargo run -q --locked -p runapart-tools -- release publish

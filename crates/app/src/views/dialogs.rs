@@ -22,6 +22,7 @@ impl App {
         self.new_dialog(ctx);
         self.apps_dialog(ctx);
         self.about_dialog(ctx);
+        self.update_dialog(ctx);
         self.rename_dialog(ctx);
         self.remove_dialog(ctx);
         self.erase_dialog(ctx);

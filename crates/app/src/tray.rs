@@ -10,10 +10,15 @@ use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use uuid::Uuid;
 
+use crate::app::{Action, Page};
 use crate::jobs::{Event, Reply, Snapshot};
+use crate::news::Wish;
 
 const SHOW: &str = "show";
 const QUIT: &str = "quit";
+pub(crate) const ABOUT: &str = "about";
+pub(crate) const UPDATES: &str = "updates";
+pub(crate) const SETTINGS: &str = "settings";
 /// Long menus are hard to use; the window has the full list.
 const MOST: usize = 10;
 
@@ -37,7 +42,7 @@ pub struct Tray {
 }
 
 impl Tray {
-    pub fn new(ctx: &Context, engine: Engine, reply: Reply) -> Option<Self> {
+    pub fn new() -> Option<Self> {
         let mac = cfg!(target_os = "macos");
         let pixels = if mac { crate::icon::template_pixels(36) } else { crate::icon::pixels(32) };
         let edge = if mac { 36 } else { 32 };
@@ -49,33 +54,6 @@ impl Tray {
         #[cfg(not(target_os = "macos"))]
         let tray = tray.with_icon(picture);
         let icon = tray.build().ok()?;
-        let ctx = ctx.clone();
-        MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| match event.id.0.as_str() {
-            SHOW => show(&ctx),
-            QUIT => ctx.send_viewport_cmd(ViewportCommand::Close),
-            id => {
-                let Ok(id) = id.parse::<Uuid>() else { return };
-                let op = reply.requests.number();
-                // Being opened already, from here or from the window. That request has the answer.
-                if !reply.requests.take(id, op) {
-                    return;
-                }
-                let (engine, ctx, reply) = (engine.clone(), ctx.clone(), reply.for_request(op));
-                reply.tell(Event::Opening(id));
-                std::thread::spawn(move || {
-                    let result = engine.open(id);
-                    // Anything that needs an answer is handled in the window, which says why.
-                    let fine = matches!(result, Ok(Opened::Started(_) | Opened::AlreadyOpen));
-                    reply.loaded(&engine);
-                    reply.look(&engine);
-                    reply.requests.release(id, op);
-                    reply.tell(Event::Opened(id, result));
-                    if !fine {
-                        show(&ctx);
-                    }
-                });
-            }
-        })));
         Some(Self { icon, shown: Lines::default() })
     }
 
@@ -105,6 +83,46 @@ impl Tray {
     }
 }
 
+/// What the menus do: the one in the menu bar or the notification area, and the one of the app.
+pub fn listen(ctx: &Context, engine: Engine, reply: Reply) {
+    let ctx = ctx.clone();
+    MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| match event.id.0.as_str() {
+        SHOW => show(&ctx),
+        QUIT => ctx.send_viewport_cmd(ViewportCommand::Close),
+        ABOUT | UPDATES | SETTINGS => {
+            let action = match event.id.0.as_str() {
+                ABOUT => Action::About,
+                UPDATES => Action::Update(Wish::Show),
+                _ => Action::Go(Page::Settings),
+            };
+            reply.for_request(0).tell(Event::Asked(Box::new(action)));
+            show(&ctx);
+        }
+        id => {
+            let Ok(id) = id.parse::<Uuid>() else { return };
+            let op = reply.requests.number();
+            // Being opened already, from here or from the window. That request has the answer.
+            if !reply.requests.take(id, op) {
+                return;
+            }
+            let (engine, ctx, reply) = (engine.clone(), ctx.clone(), reply.for_request(op));
+            reply.tell(Event::Opening(id));
+            std::thread::spawn(move || {
+                let result = engine.open(id);
+                // Anything that needs an answer is handled in the window, which says why.
+                let fine = matches!(result, Ok(Opened::Started(_) | Opened::AlreadyOpen));
+                reply.loaded(&engine);
+                reply.look(&engine);
+                reply.requests.release(id, op);
+                reply.tell(Event::Opened(id, result));
+                if !fine {
+                    show(&ctx);
+                }
+            });
+        }
+    })));
+}
+
 fn show(ctx: &Context) {
     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
     ctx.send_viewport_cmd(ViewportCommand::Focus);
@@ -125,6 +143,13 @@ fn menu(lines: &Lines) -> tray_icon::menu::Result<Menu> {
         menu.append(&PredefinedMenuItem::separator())?;
     }
     menu.append(&MenuItem::with_id(SHOW, "Show RunApart", true, None))?;
+    // A Mac has these in the menu of the app.
+    if cfg!(windows) {
+        menu.append(&MenuItem::with_id(SETTINGS, "Settings", true, None))?;
+        menu.append(&MenuItem::with_id(UPDATES, "Check for updates", true, None))?;
+        menu.append(&MenuItem::with_id(ABOUT, "About RunApart", true, None))?;
+        menu.append(&PredefinedMenuItem::separator())?;
+    }
     menu.append(&MenuItem::with_id(QUIT, "Quit RunApart", true, None))?;
     Ok(menu)
 }

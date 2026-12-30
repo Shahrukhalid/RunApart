@@ -38,6 +38,7 @@ pub enum Event {
     Renamed(Result<()>),
     /// Asked for outside the window, from the menu bar.
     Opening(Uuid),
+    Asked(Box<crate::app::Action>),
     Opened(Uuid, Result<Opened>),
     /// Not opened, because there is too little memory left: which ones, and how much there is.
     Held(Vec<Uuid>, u64),

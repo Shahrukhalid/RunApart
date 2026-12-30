@@ -20,8 +20,13 @@ path = "src/main.rs"
 name = "open-profile"
 path = "src/bin/open-profile.rs"
 
+[features]
+# See runapart-update: only for trying out the updater.
+trial-updates = ["runapart-update/trial"]
+
 [dependencies]
 runapart-core.workspace = true
+runapart-update.workspace = true
 uuid.workspace = true
 # Only what is used. The fonts of egui are not: see theme.rs. Which way of drawing is built in is
 # chosen for each system below.

@@ -24,7 +24,7 @@ sha2 = { version = "0.11", default-features = false }
 
 # The system's own TLS, with the certificates it trusts.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-ureq = { version = "3", default-features = false, features = ["native-tls"] }
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 ureq = { version = "3", default-features = false }

@@ -63,6 +63,7 @@ impl App {
         if settings != before {
             self.actions.push_back(Action::Settings(settings));
         }
+        self.update_settings(ui);
 
         ui.add_space(space::L);
         parts::heading(ui, "Keyboard");
@@ -93,7 +94,16 @@ impl App {
         parts::heading(ui, "Privacy and support");
         parts::group(ui, |ui| {
             ui.add_space(space::XS);
-            parts::muted(ui, "RunApart has no account of its own and sends nothing. It never reads your logins.");
+            parts::muted(ui, "RunApart has no account of its own and never reads your logins.");
+            let online = self.news.is_on() && self.news.memory.wishes.check;
+            parts::muted(
+                ui,
+                if online {
+                    "The only thing it does on the internet is look on GitHub for a newer version of itself."
+                } else {
+                    "It does nothing on the internet by itself."
+                },
+            );
             parts::muted(
                 ui,
                 "Each profile keeps its data in its own folder. That keeps accounts from getting mixed up, but it is not a security barrier: any program you run can read files that belong to you.",
@@ -133,7 +143,7 @@ impl App {
 }
 
 /// A line with words on the left and one control on the right.
-fn setting(ui: &mut Ui, name: &str, detail: &str, control: impl FnOnce(&mut Ui)) {
+pub(crate) fn setting(ui: &mut Ui, name: &str, detail: &str, control: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         ui.set_height(if detail.is_empty() { 44.0 } else { 52.0 });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

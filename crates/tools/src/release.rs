@@ -18,14 +18,41 @@ pub fn release(what: &str) -> Result<()> {
 }
 
 /// Tells the workflow the tag of this version, and whether it is to be released now: only on the
-/// main branch, and only when there is no such release yet.
+/// main branch, only when there is no such release yet, and only when everything is there that a
+/// release needs. What is missing is said, and nothing is published.
 fn is_new() -> Result<()> {
     let tag = format!("v{}", version()?);
     let main = std::env::var("GITHUB_REF").is_ok_and(|r| r == "refs/heads/main")
         && std::env::var("GITHUB_EVENT_NAME").is_ok_and(|e| e == "push");
     let new = main && !exists(&tag)?;
+    let missing = missing(|name| match name {
+        // The owner names the version that he tried, so a trial never counts for a later one.
+        "TRIED" => std::env::var("TRIED_VERSION").is_ok_and(|v| format!("v{v}") == tag),
+        name => std::env::var(name).is_ok_and(|v| v == "true"),
+    });
+    if new && !missing.is_empty() {
+        println!("::notice title={tag} is held back::Still missing: {}. See docs/RELEASING.md.", missing.join(", "));
+    }
     tell("tag", &tag)?;
-    tell("new", if new { "yes" } else { "no" })
+    tell("new", if new && missing.is_empty() { "yes" } else { "no" })
+}
+
+/// What a release needs and this repository does not have yet.
+fn missing(there: impl Fn(&str) -> bool) -> Vec<&'static str> {
+    let mut missing: Vec<_> = [
+        ("CAN_SIGN_MAC", "the Apple certificate"),
+        ("CAN_NOTARIZE", "the key for Apple's check"),
+        ("CAN_SIGN_WINDOWS", "the Windows certificate"),
+        ("TRIED", "the trial with real accounts, confirmed by the owner"),
+    ]
+    .into_iter()
+    .filter(|(name, _)| !there(name))
+    .map(|(_, words)| words)
+    .collect();
+    if runapart_update::keys::ours().is_empty() {
+        missing.push("a key for updates");
+    }
+    missing
 }
 
 /// Not being able to look is an error. It never counts as "there is none".
@@ -108,6 +135,9 @@ fn publish() -> Result<()> {
         fs::copy(&file, &steady)?;
         files.push(steady);
     }
+    // Signed, with the packages it names, and accepted by this very version. Fails for a package that
+    // no known developer signed.
+    files.push(crate::update::write(folder, notes(&version)?)?);
     let list = folder.join("SHA256SUMS.txt");
     fs::write(&list, sums(&files)?)?;
     print!("{}", fs::read_to_string(&list)?);
@@ -158,6 +188,15 @@ mod tests {
         assert_eq!(part_of(log, "0.3.1").unwrap(), "Old.");
         assert_eq!(part_of(log, "0.4"), None);
         assert_eq!(part_of("## 1.0.0\n\n## 0.9", "1.0.0"), None, "nothing said is an error too");
+    }
+
+    #[test]
+    fn a_release_waits_for_everything() {
+        let all = missing(|_| true);
+        assert_eq!(all.is_empty(), !runapart_update::keys::ours().is_empty());
+        for name in ["CAN_SIGN_MAC", "CAN_NOTARIZE", "CAN_SIGN_WINDOWS", "TRIED"] {
+            assert_eq!(missing(|n| n != name).len(), all.len() + 1, "{name}");
+        }
     }
 
     #[test]

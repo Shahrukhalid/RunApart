@@ -237,7 +237,7 @@ fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
 /// it takes the place of one that can.
 fn says_its_version(program: &Path, version: &Version) -> Result<(), Failed> {
     let mut command = Command::new(program);
-    command.arg("--version");
+    command.arg("--version").env_remove("RUNAPART_TRIAL_VERSION");
     match finish(command, PATIENCE)? {
         (true, words) if words.trim() == version.to_string() => Ok(()),
         _ => Err(Failed::Step("The new version does not run on this computer.".into())),
@@ -313,8 +313,9 @@ pub fn tidy(journal: &Journal) {
 /// Starts the new version and waits until it says that its window is there, which is when the
 /// journal is gone. `false`: it ended before, or never got there.
 pub fn starts_well(program: &Path, journal: &Path) -> bool {
-    let Ok(mut child) = Command::new(program).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
-    else {
+    let mut command = Command::new(program);
+    command.env_remove("RUNAPART_TRIAL_VERSION");
+    let Ok(mut child) = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else {
         return false;
     };
     let begin = Instant::now();

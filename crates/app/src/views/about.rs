@@ -44,10 +44,10 @@ impl App {
             ui.add_space(space::XS);
             ui.label(WHAT);
             ui.add_space(space::S);
-            let button = parts::secondary(ui, true, "What is new");
-            parts::tag(&button, "about.releases");
+            let button = parts::secondary(ui, true, "Check for updates");
+            parts::tag(&button, "about.updates");
             if button.clicked() {
-                self.actions.push_back(Action::OpenLink(links::RELEASES));
+                self.actions.push_back(Action::Update(crate::news::Wish::Show));
             }
         });
         ui.add_space(space::M);
@@ -74,6 +74,7 @@ impl App {
         ui.add_space(space::S);
         ui.horizontal_wrapped(|ui| {
             self.link(ui, "Project page", links::PROJECT);
+            self.link(ui, "What is new", links::RELEASES);
             self.link(ui, "Report a problem", links::PROBLEM);
             self.link(ui, "MIT licence", links::LICENCE);
             if let Some(file) = notices()

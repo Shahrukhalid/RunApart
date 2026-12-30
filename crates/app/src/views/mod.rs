@@ -9,6 +9,7 @@ mod list;
 mod settings;
 mod shell;
 mod side;
+mod update;
 
 pub(crate) use shell::{Apps, Room};
 

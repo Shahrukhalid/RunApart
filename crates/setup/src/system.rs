@@ -62,6 +62,11 @@ pub fn entries() -> Result<usize> {
     Ok(names.iter().filter(ours).count())
 }
 
+/// The version that the list of apps shows. For the trial of the updater.
+pub fn listed_version() -> Option<String> {
+    text(ENTRY, "DisplayVersion")
+}
+
 pub fn usual_folder() -> Result<PathBuf> {
     Ok(folder(&FOLDERID_LocalAppData)?.join(r"Programs\RunApart"))
 }
