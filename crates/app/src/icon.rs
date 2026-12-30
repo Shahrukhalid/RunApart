@@ -92,11 +92,16 @@ pub fn pixels(size: u32) -> Vec<u8> {
 }
 
 /// Many icons on Windows are a bare symbol, some of them nearly black or white, and get lost on
-/// glass. Those are put on a white tile, as they are on a Mac. Icons that fill their square stay.
+/// glass. Those are put on a white tile, as they are on a Mac. Icons that are a tile already stay,
+/// also with the free edge that Macs leave around them.
 pub fn on_tile(icon: Picture) -> Picture {
     let Picture { width, height, rgba } = &icon;
-    let solid = rgba.as_chunks::<4>().0.iter().filter(|dot| dot[3] > 200).count();
-    if width != height || *width == 0 || solid * 100 > width * height * 72 {
+    let solid = |x: usize, y: usize| rgba[(y * width + x) * 4 + 3] > 200;
+    let dots = || (0..*height).flat_map(|y| (0..*width).map(move |x| (x, y))).filter(|(x, y)| solid(*x, *y));
+    let (left, right) = dots().fold((*width, 0), |(low, high), (x, _)| (low.min(x), high.max(x + 1)));
+    let (top, bottom) = dots().fold((*height, 0), |(low, high), (_, y)| (low.min(y), high.max(y + 1)));
+    let around = right.saturating_sub(left) * bottom.saturating_sub(top);
+    if width != height || around == 0 || dots().count() * 100 > around * 86 {
         return icon;
     }
     let side = width * 4 / 3;
@@ -148,13 +153,15 @@ mod tests {
 
     #[test]
     fn only_bare_symbols_get_a_tile() {
-        let icon = |full: bool| Picture {
+        let icon = |solid: fn(usize, usize) -> bool| Picture {
             width: 48,
             height: 48,
-            rgba: (0..48 * 48).flat_map(|n| [9, 9, 9, if full || n % 48 < 20 { 255 } else { 0 }]).collect(),
+            rgba: (0..48 * 48).flat_map(|n| [9, 9, 9, if solid(n % 48, n / 48) { 255 } else { 0 }]).collect(),
         };
-        assert_eq!(on_tile(icon(true)).width, 48);
-        let tiled = on_tile(icon(false));
+        assert_eq!(on_tile(icon(|_, _| true)).width, 48);
+        assert_eq!(on_tile(icon(|x, y| (5..43).contains(&x) && (5..43).contains(&y))).width, 48, "as on a Mac");
+        assert_eq!(on_tile(icon(|_, _| false)).width, 48, "nothing there");
+        let tiled = on_tile(icon(|x, y| x < 20 || y > 45));
         assert_eq!((tiled.width, tiled.rgba.len()), (64, 64 * 64 * 4));
         let dot = |x: usize, y: usize| &tiled.rgba[(y * 64 + x) * 4..][..4];
         assert_eq!(dot(0, 0)[3], 0, "round corners");
