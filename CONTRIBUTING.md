@@ -2,6 +2,8 @@
 
 Problems and app requests are welcome as issues. Please also read [how we work together](CODE_OF_CONDUCT.md). Please leave out account names, sign-in links, tokens and logs.
 
+By sending a change you agree that it is published under the project's [MIT licence](LICENSE).
+
 ## Build and test
 
 You need a current stable Rust.

@@ -1,5 +1,10 @@
 # Changes
 
+## Not released yet
+
+- RunApart is open source now, under the MIT licence. The text is in every download
+- Everything is prepared for signed downloads
+
 ## 0.3.1
 
 This version never guesses. An outside review of 0.3.0 found ten defects; all are fixed, and each has a test.

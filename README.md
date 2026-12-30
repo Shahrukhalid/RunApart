@@ -10,6 +10,7 @@
 [![Checks](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Shahrukhalid/RunApart?color=2454CE&labelColor=0E1830)](https://github.com/Shahrukhalid/RunApart/releases/latest)
 [![For macOS and Windows](https://img.shields.io/static/v1?label=for&message=macOS%20and%20Windows&color=2454CE&labelColor=0E1830)](#install)
+[![MIT licence](https://img.shields.io/static/v1?label=licence&message=MIT&color=2454CE&labelColor=0E1830)](LICENSE)
 [![Made with Rust](https://img.shields.io/static/v1?label=made%20with&message=Rust&color=2454CE&labelColor=0E1830)](docs/ARCHITECTURE.md)
 
 **Open as many copies of Claude, ChatGPT and similar desktop apps as you like, at the same time. Each copy keeps its data in its own folder, so you can sign in to another account in each.**
@@ -156,7 +157,9 @@ With a current stable Rust: `cargo run --release -p runapart`. Read [Contributin
 
 ## Licence
 
-No licence has been chosen yet. The source is public to read, and all rights are reserved until then. Included third-party software keeps its own licences; they are listed in `THIRD-PARTY.txt` in every download.
+[MIT](LICENSE). Use it, change it and share it, as long as the licence text stays with it. Included third-party software keeps its own licences; they are listed in `THIRD-PARTY.txt` in every download.
+
+Downloads are not signed yet. The [code signing policy](docs/CODE-SIGNING-POLICY.md) says who will sign them and how.
 
 Product names belong to their owners. RunApart is not connected to or endorsed by them.
 

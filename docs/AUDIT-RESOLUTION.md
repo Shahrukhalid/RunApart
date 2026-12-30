@@ -67,6 +67,6 @@ The Windows machine has no graphics card and draws everything with the processor
 - **Real accounts were not tried.** Nobody signed in.
 - Windows 10 and 11, Intel Macs, screen readers.
 - Signing and notarization, which need certificates.
-- A licence, which the owner chooses.
+- A licence. Chosen since: MIT.
 
 **Ready?** As a test version for people who look at the account before they use a window: yes. As a promise of separate accounts for client work: not before the first point is done.
