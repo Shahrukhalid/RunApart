@@ -18,7 +18,6 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 
 [dev-dependencies]
 runapart-core.workspace = true
-serde_json.workspace = true
 tempfile = "3"
 
 [lints]

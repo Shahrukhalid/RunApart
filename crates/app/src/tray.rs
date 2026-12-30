@@ -1,11 +1,12 @@
-//! Menu bar (macOS) and notification area (Windows): the favourites and what is open.
+//! Menu bar (macOS) and notification area (Windows): what is open, and the accounts used last.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{Context, ViewportCommand};
+use runapart_core::adapter;
 use runapart_core::engine::Engine;
-use runapart_core::model::{Metadata, RouteKind};
+use runapart_core::model::Metadata;
 use runapart_core::process::RunState;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
@@ -53,7 +54,7 @@ impl Tray {
                 }
                 std::thread::spawn(move || {
                     // Anything that needs an answer is handled in the window.
-                    if engine.open(id, None).is_err() {
+                    if engine.open(id).is_err() {
                         show(&ctx);
                     }
                     if let Ok(mut busy) = busy.lock() {
@@ -68,15 +69,11 @@ impl Tray {
 
     /// Rebuilds the menu when something in it changed.
     pub fn update(&mut self, metadata: &Metadata, states: &HashMap<Uuid, RunState>) {
-        let mut profiles: Vec<_> = metadata
-            .profiles
-            .iter()
-            .filter(|p| p.archived_at.is_none() && p.route.kind() != RouteKind::Terminal)
-            .collect();
-        profiles.sort_by_key(|p| (!p.favorite, std::cmp::Reverse(p.last_opened)));
+        let mut accounts: Vec<_> = metadata.profiles.iter().collect();
+        accounts.sort_by_key(|p| std::cmp::Reverse(p.last_opened));
         let mut lines = Lines::default();
-        for p in profiles {
-            let line = (p.id, format!("{}, {}", metadata.app_name(&p.app), p.label));
+        for p in accounts {
+            let line = (p.id, adapter::get(&p.app).map_or_else(|| p.label.clone(), |a| a.title(&p.label)));
             if matches!(states.get(&p.id), Some(RunState::Running(_))) {
                 lines.open.push(line);
             } else if lines.others.len() < MOST {
@@ -100,7 +97,7 @@ fn show(ctx: &Context) {
 
 fn menu(lines: &Lines) -> tray_icon::menu::Result<Menu> {
     let menu = Menu::new();
-    for (title, list) in [("Open now", &lines.open), ("Open a profile", &lines.others)] {
+    for (title, list) in [("Open now", &lines.open), ("Open a copy", &lines.others)] {
         if list.is_empty() {
             continue;
         }

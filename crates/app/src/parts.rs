@@ -45,28 +45,6 @@ pub fn inside<R>(ui: &mut Ui, rect: Rect, layout: egui::Layout, add: impl FnOnce
     add(&mut child)
 }
 
-/// A row of controls in the middle. Its width is known after the first pass.
-pub fn centered_row(ui: &mut Ui, salt: &str, add: impl FnOnce(&mut Ui)) {
-    let id = ui.scope_id().with(salt);
-    let known = ui.data(|d| d.get_temp::<f32>(id));
-    let side = ((ui.available_width() - known.unwrap_or(0.0)) / 2.0).max(0.0);
-    let width = ui
-        .horizontal(|ui| {
-            ui.add_space(side);
-            ui.scope(|ui| ui.horizontal(add)).response.rect.width()
-        })
-        .inner;
-    if known.is_none_or(|k| (k - width).abs() > 0.5) {
-        ui.data_mut(|d| d.insert_temp(id, width));
-        ui.ctx().request_discard("a centred row was measured");
-    }
-}
-
-/// Tells screen readers which row or page is the chosen one.
-pub fn chosen(response: &Response, on: bool) {
-    response.ctx.accesskit_node_builder(response.id, |node| node.set_selected(on));
-}
-
 /// Symbols in a label are for the eye; the spoken name has only its words.
 fn spoken(response: &Response, label: &str) {
     let words: String = label.chars().filter(|c| !('\u{e000}'..='\u{f8ff}').contains(c)).collect();
@@ -84,17 +62,25 @@ pub fn primary(ui: &mut Ui, enabled: bool, label: &str) -> Response {
 
 pub fn filled(ui: &mut Ui, enabled: bool, label: &str, size: Vec2) -> Response {
     let p = palette(ui);
+    coloured(ui, enabled, label, size, p.accent, p.on_accent)
+}
+
+/// The main action of one row. Softer than `filled`, because there is one in every row.
+pub fn tonal(ui: &mut Ui, enabled: bool, label: &str, size: Vec2) -> Response {
+    let p = palette(ui);
+    coloured(ui, enabled, label, size, p.selected, p.accent)
+}
+
+fn coloured(ui: &mut Ui, enabled: bool, label: &str, size: Vec2, fill: Color32, ink: Color32) -> Response {
+    let p = palette(ui);
     let response = ui
         .scope(|ui| {
             let widgets = &mut ui.visuals_mut().widgets;
             for w in [&mut widgets.inactive, &mut widgets.noninteractive, &mut widgets.hovered, &mut widgets.active] {
-                w.fg_stroke.color = p.on_accent;
+                w.fg_stroke.color = ink;
                 w.bg_stroke = Stroke::NONE;
             }
-            ui.add_enabled(
-                enabled,
-                Button::new(label).wrap_mode(egui::TextWrapMode::Extend).fill(p.accent).min_size(size),
-            )
+            ui.add_enabled(enabled, Button::new(label).wrap_mode(egui::TextWrapMode::Extend).fill(fill).min_size(size))
         })
         .inner;
     spoken(&response, label);
@@ -268,10 +254,78 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     response
 }
 
+/// A number that can be typed, with buttons for one less and one more. Returns whether Enter was
+/// pressed in it. An empty or unusable text counts as one.
+pub fn number_box(ui: &mut Ui, text: &mut String, most: usize, label: &str) -> bool {
+    let p = palette(ui);
+    let (button, height) = (38.0, 36.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let radius = CornerRadius::same(theme::CONTROL_RADIUS);
+    ui.painter().rect(rect, radius, p.panel, Stroke::new(1.0, p.control), StrokeKind::Inside);
+    let place = |from_right: f32| {
+        Rect::from_min_size(pos2(rect.right() - button * from_right, rect.top()), vec2(button, height))
+    };
+    let mut value = number_in(text, most);
+    for (area, glyph, words, next, possible) in [
+        (place(2.0), ph::MINUS, "One less", value.saturating_sub(1), value > 1),
+        (place(1.0), ph::PLUS, "One more", value + 1, value < most),
+    ] {
+        let sense = if possible { Sense::click() } else { Sense::hover() };
+        let response = ui.interact(area, ui.scope_id().with((label, words)), sense);
+        if possible && response.hovered() {
+            ui.painter().rect_filled(area.shrink(1.0), radius, p.hover);
+        }
+        ui.painter().vline(area.left(), area.y_range(), Stroke::new(1.0, p.control));
+        let ink = if possible { p.ink } else { p.muted.gamma_multiply(0.5) };
+        let font = theme::font(16.0, egui::FontFamily::Proportional);
+        ui.painter().text(area.center(), Align2::CENTER_CENTER, glyph, font, ink);
+        name(&response, Role::Button, &format!("{words}: {label}"));
+        if !possible {
+            response.ctx.accesskit_node_builder(response.id, |node| node.set_disabled());
+        }
+        ring(ui, &response, theme::CONTROL_RADIUS);
+        if response.clicked() {
+            value = next;
+            *text = value.to_string();
+        }
+    }
+    let area = Rect::from_min_max(rect.min, pos2(place(2.0).left(), rect.bottom()));
+    let edit = egui::TextEdit::singleline(text)
+        .id(ui.scope_id().with(label))
+        .char_limit(2)
+        .frame(Frame::NONE.inner_margin(Margin::symmetric(14, 0)))
+        .align(egui::Align2::LEFT_CENTER)
+        .font(theme::font(16.0, theme::semibold()));
+    let field = ui.put(area, edit);
+    name(&field, Role::TextInput, label);
+    text.retain(|c| c.is_ascii_digit());
+    if field.gained_focus() {
+        select_all(ui.ctx(), field.id, text);
+    }
+    ring(ui, &field, theme::CONTROL_RADIUS);
+    if field.lost_focus() {
+        *text = number_in(text, most).to_string();
+    }
+    field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+}
+
+/// What a number box stands for: at least one, and not more than makes sense.
+pub fn number_in(text: &str, most: usize) -> usize {
+    text.parse().unwrap_or(1).clamp(1, most)
+}
+
+/// Typing then replaces what is there.
+fn select_all(ctx: &Context, id: Id, text: &str) {
+    use egui::text::{CCursor, CCursorRange};
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(text.chars().count()))));
+    state.store(ctx, id);
+}
+
 // ---- Identity -----------------------------------------------------------------------------------
 
-/// A profile's mark: a symbol or letter on its colour. The same mark appears everywhere the
-/// profile does.
+/// An account's mark: a symbol or letter on its colour. The same mark appears everywhere the
+/// account does.
 pub fn mark(ui: &mut Ui, draft: &Draft, size: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     paint_mark(ui, rect, draft);
@@ -414,6 +468,7 @@ fn notice(ui: &mut Ui, tone: Tone, message: &str, actions: Option<impl FnOnce(&m
             ui.vertical(|ui| {
                 ui.add(egui::Label::new(RichText::new(message).color(p.ink)).wrap());
                 if let Some(actions) = actions {
+                    ui.add_space(space::XS);
                     ui.horizontal_wrapped(actions);
                 }
             });
@@ -438,11 +493,6 @@ pub fn dialog(ctx: &Context, id: &'static str) -> Modal {
 pub fn dialog_buttons(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.add_space(space::L);
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
-}
-
-/// Keys drawn as small caps, such as ⌘ K or Ctrl K.
-pub fn keys(ui: &Ui, key: &str) -> String {
-    if ui.ctx().os().is_mac() { format!("{} {key}", ph::COMMAND) } else { format!("Ctrl {key}") }
 }
 
 pub fn divider(ui: &mut Ui) {

@@ -11,18 +11,24 @@ const DIR_TOKEN_LEN: usize = 10;
 #[derive(Clone, Debug)]
 pub struct DataRoot {
     root: PathBuf,
+    /// Where new accounts get their folder.
+    homes: PathBuf,
 }
 
 impl DataRoot {
     /// The per-user location. `RUNAPART_DATA_DIR` overrides it, for tests and portable trials.
     pub fn default_location() -> Result<Self> {
-        let root = match std::env::var_os("RUNAPART_DATA_DIR") {
-            Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-            _ => platform::local_data_dir()
-                .ok_or_else(|| Error::invalid("This user account has no application data folder."))?
-                .join("RunApart"),
-        };
-        Self::open(root)
+        if let Some(dir) = std::env::var_os("RUNAPART_DATA_DIR").filter(|d| !d.is_empty()) {
+            return Self::open(PathBuf::from(dir));
+        }
+        let base = platform::local_data_dir()
+            .ok_or_else(|| Error::invalid("This user account has no application data folder."))?;
+        let mut data = Self::open(base.join("RunApart"))?;
+        if let Some(short) = platform::short_data_dir() {
+            create_private(&short)?;
+            data.homes = canonical(&short)?;
+        }
+        Ok(data)
     }
 
     pub fn open(root: PathBuf) -> Result<Self> {
@@ -32,10 +38,10 @@ impl DataRoot {
         create_private(&root)?;
         // Canonical once, so later containment checks compare like with like.
         let root = canonical(&root)?;
-        for sub in ["p", "run", "locks", "check"] {
+        for sub in ["p", "run", "locks", "bin"] {
             create_private(&root.join(sub))?;
         }
-        Ok(Self { root })
+        Ok(Self { homes: root.join("p"), root })
     }
 
     pub fn root(&self) -> &Path {
@@ -57,7 +63,9 @@ impl DataRoot {
         if !valid_token(token) {
             return Err(Error::blocked("The profile's folder name is not one RunApart created."));
         }
-        let parent = self.root.join("p");
+        // Accounts from before keep the folder they have.
+        let before = self.root.join("p");
+        let parent = if platform::exists(&before.join(token)) { before } else { self.homes.clone() };
         let dir = parent.join(token);
         for path in [&parent, &dir] {
             match fs::symlink_metadata(path) {
@@ -87,28 +95,11 @@ impl DataRoot {
         self.profile_dir(token)
     }
 
-    pub fn check_dir(&self) -> Result<PathBuf> {
-        let dir = self.root.join("check").join(new_token());
+    /// An empty folder that a removed account passes through on its way out.
+    pub fn holding_dir(&self) -> Result<PathBuf> {
+        let dir = self.root.join("bin").join(new_token());
         create_private(&dir)?;
         Ok(dir)
-    }
-
-    /// Clears folders left behind by an interrupted check. Only touches its own temp area.
-    pub fn sweep_checks(&self) {
-        let base = self.root.join("check");
-        let Ok(entries) = fs::read_dir(&base) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let old = entry
-                .metadata()
-                .and_then(|m| m.modified())
-                .is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 3600));
-            if old && name.to_str().is_some_and(valid_token) {
-                let _ = remove_tree(&entry.path());
-            }
-        }
     }
 }
 

@@ -2,34 +2,52 @@
 
 # RunApart
 
-One install. Multiple accounts. Side by side.
-
-RunApart opens the same website or app several times, each with its own account and its own name: Personal, Work, Client. Your existing apps and sign-ins stay as they are.
+Run as many copies of Claude, ChatGPT, Antigravity and similar desktop apps as you like, at the same time, each signed in to a different account.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/profiles-dark.png">
-  <img src="docs/profiles.png" alt="A list of profiles for Claude, ChatGPT and VS Code. Personal and Work are open, Client is closed.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/copies-dark.png">
+  <img src="docs/copies.png" alt="Claude, ChatGPT and Antigravity, each with a number box and an Open new copy button. Below them the copies that were made: Claude with Personal and Work open, ChatGPT with Personal open and Client closed.">
 </picture>
 
-## What works today
+These apps normally allow one window with one account. RunApart starts the app you already have again, as a separate copy. Every copy has its own data folder, so its login, chats and settings never mix with another copy or with your normal app.
 
-| | How | What was tested |
+## Use it
+
+1. Open RunApart. Next to each app, choose how many copies you want: use − and +, or type the number. Then click **Open new copy**. Brand-new, separate copies open.
+2. Sign in to each with another account. You do this once per copy.
+3. The copies stay in the list. Next time click **Open**, or **Open everything**, and you are still signed in.
+
+There is no fixed limit; every copy needs about as much memory as the app itself. Copies get names like Claude 2 and Claude 3, and you can rename them, for example to Work. The first row under each app is your normal app, exactly as it was.
+
+**Signing in to Claude:** use your email address, not Google. Open the emailed link on your phone and type the code it shows into the new window. Opened on the same computer, the link can sign in another Claude that is open. For the other apps, sign in to one new copy at a time.
+
+**Updates:** close all copies of an app when it wants to update. On a Mac it cannot install the update while a copy is open.
+
+![RunApart on a Mac. The Dock shows four Claude, three ChatGPT and one Antigravity, all open.](docs/on-a-mac.jpg)
+
+## Apps
+
+| App | macOS | Windows |
 |---|---|---|
-| Websites, such as ChatGPT, Claude, Gemini, Grok, Kimi, DeepSeek, Copilot, Perplexity or any other public site | In separate Google Chrome or Microsoft Edge profiles | Three real browser profiles side by side on macOS and Windows |
-| VS Code, Claude Desktop, Grok Build (Cursor) | Separate copies of the installed app | Two empty copies side by side. Signing in with two accounts was not tested |
-| Claude Code, Codex CLI, Kimi Code CLI | A command to run in your own terminal | The folder setting only. Signing in was not tested |
+| Claude | Yes | Yes, from the current or the earlier installer |
+| ChatGPT | Yes | Yes, from the Microsoft Store |
+| Antigravity | Yes | Yes |
+| Antigravity IDE | Yes | Yes |
+| Grok Build (Cursor) | Yes | Yes |
+| VS Code | Yes | Yes |
 
-Not available: ChatGPT Desktop and Google Antigravity, because their copies share a sign-in or affect your normal app. RunApart shows the reason. Details and versions are in [Compatibility](docs/COMPATIBILITY.md).
+What was tested on macOS 15 and Windows Server 2025, with the real apps: separate copies of each app opened together, each in its own folder, were closed and opened again. At the same time ran, on the Mac, 4 copies of Claude, 3 of ChatGPT and 2 of Antigravity, and on Windows 3 of Claude, 2 of ChatGPT and 1 of Antigravity next to the normal Claude and ChatGPT. These tests did not sign in. **Signing in with real accounts has not been tested by us yet**, so please report it if a copy shows the wrong account.
 
-## How it keeps accounts apart
+Good to know:
 
-Before a browser or app is used the first time, RunApart checks it on your computer. It opens temporary copies, looks for any mix-up, and closes them again. Only then can profiles open. After an update, the check runs again.
+- **ChatGPT**: its browser extension connects to the copy that was opened last.
+- **Antigravity**: each copy keeps its login in a file in its own folder instead of the system's password store. Terminals inside a copy start in the copy's own home folder. Google's terms do not allow using several accounts to get around usage limits.
+- **Antigravity IDE on Windows** is not signed by its maker, so RunApart cannot verify who made it.
+- **Claude**: Claude Code inside a copy starts fresh too, with its own sessions, memory and settings. The normal `~/.claude` is only used by your normal Claude and by the terminal.
+- **Grok Build**: rules and tool connections in `.cursor` in your home folder are used by every copy.
+- Whether several accounts are allowed is up to each service. Please check its terms.
 
-Select a profile and open its details to see **What stays separate?** It says plainly what is separate, what is shared, and what nobody has tested.
-
-![Details beside the list: sign-in is marked unknown, settings separate and project files shared.](docs/details.png)
-
-RunApart does not read your passwords or accounts, change installed apps, or send anything. It is not a security barrier between profiles. More in [Privacy](docs/PRIVACY.md) and [Security](SECURITY.md).
+An app is missing? [Ask for it](https://github.com/Shahrukhalid/RunApart/issues/new?template=app-request.yml).
 
 ## Install
 
@@ -39,32 +57,11 @@ Download from [Releases](https://github.com/Shahrukhalid/RunApart/releases/lates
 
 **Windows 10 (22H2) or 11, 64-bit.** Run the `setup.exe`. It installs for your user only. It is not signed yet, so Windows may show a warning: choose **More info**, then **Run anyway**. There is also a portable `.zip`.
 
-`SHA256SUMS.txt` on the release page lets you check a download.
+`SHA256SUMS.txt` on the release page lets you check a download. Intel Macs and Windows on ARM are not built yet.
 
-Tests run on macOS 15 and Windows Server 2025. Intel Macs and Windows on ARM are not built yet.
+## Privacy
 
-## First steps
-
-1. Choose **Add app**, then a website or an app. You can also drop an app on the window.
-2. Pick how it opens, and name your profiles.
-3. Open them one at a time and sign in.
-
-Everything works from the keyboard: Command or Ctrl with K finds a profile, the arrow keys choose, Enter opens it. Choosing a row never opens it by accident. The full list is in Settings.
-
-If a service emails you a sign-in link, copy it into the profile's address bar. Clicking it opens your normal browser.
-
-Profiles that belong together can be saved as a **workspace** and opened with one click.
-
-## Command line
-
-`runapart-cli` is installed next to the app and does the same things.
-
-```bash
-runapart-cli create claude --names Personal,Work,Client
-runapart-cli check google-chrome
-runapart-cli open work
-runapart-cli --help
-```
+RunApart has no account and sends nothing. It does not read your logins or change installed apps. Separate folders keep accounts from getting mixed up; they are not a security barrier. More in [Privacy](docs/PRIVACY.md) and [Security](SECURITY.md).
 
 ## Build it yourself
 

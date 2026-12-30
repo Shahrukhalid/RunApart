@@ -1,6 +1,6 @@
 # Design
 
-RunApart answers one question before anything opens: **is this the right account?** App, profile name and route are always visible together. Everything else stays quiet.
+One screen, one job: choose how many, and open separate copies. Everything else stays quiet.
 
 The values live in `crates/app/src/theme.rs`, the shared controls in `crates/app/src/parts.rs`. A screen in `views/` uses those and does not style a control by itself.
 
@@ -8,12 +8,12 @@ The values live in `crates/app/src/theme.rs`, the shared controls in `crates/app
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `canvas` | `#F5F7FB` | `#10151E` | Sidebar, group headings, preview |
+| `canvas` | `#F5F7FB` | `#10151E` | App headings |
 | `panel` | `#FFFFFF` | `#181F2B` | Working surface |
 | `hover` | `#F0F4FA` | `#202B3C` | Pointer over a row, quiet buttons, notes |
-| `selected` | `#E4EDFF` | `#233A5C` | The chosen row or page |
+| `selected` | `#E4EDFF` | `#233A5C` | A pressed control, the button of a row |
 | `ink` | `#162237` | `#F1F5FD` | Names and actions |
-| `muted` | `#4B5C74` | `#B3C1D8` | Route, facts, help |
+| `muted` | `#4B5C74` | `#B3C1D8` | States, facts, help |
 | `accent` / `on_accent` | `#2454CE` / `#FFFFFF` | `#93BAFF` / `#0E203E` | The one main action |
 | `focus` | `#1849C6` | `#A3C8FF` | Keyboard outline |
 | `control` | `#697B93` | `#879AB8` | Edges needed to see a control |
@@ -28,35 +28,29 @@ Figtree, regular and semibold. Noto Sans Arabic for Urdu, Arabic and Persian. Ot
 
 | Style | Size | Use |
 |---|---|---|
-| `title()` | 22 semibold | Page title |
-| `Heading` | 16 semibold | Section, app group |
-| `identity()` | 15 semibold | Profile names |
+| `title()` | 22 semibold | Name of the page |
+| `Heading` | 16 semibold | Section, app |
+| `identity()` | 15 semibold | Names of copies |
 | `strong()` | 14 semibold | Emphasis in running text |
 | `Body`, `Button` | 14 | Text and controls |
-| `Small` | 13 | Route, facts |
+| `Small` | 13 | States, facts |
 
 ## Space and shape
 
-Distances are 4, 8, 12, 16, 24 or 32. Page inset 24. Sidebar 208, toolbar 56, rows 56, details 344. Corners: 8 for controls, 10 for rows, 12 for groups, 16 for dialogs.
-
-| Window width | Layout |
-|---|---|
-| 900 and more | Sidebar with words, details beside the list |
-| Below 900 | Sidebar as icons, details take the page |
-| List below 620 | The state moves under the route |
-| List below 500 | Short route, short button |
-
-These are points after text scaling, so large text on a big window behaves like a small window.
+Distances are 4, 8, 12, 16 or 24. Rows and toolbar 56. The column is at most 760 wide and stays in the middle; at the sides there are at least 20. Corners: 8 for controls, 10 for rows, 12 for groups, 16 for dialogs. The smallest window is 480 × 400.
 
 ## Behaviour
 
-- Choosing a row only selects it. Opening takes its button or Enter.
-- The button says what will happen: Open, Set up, Focus, Review update, View limitation. `row.rs` decides this and is tested without a window.
-- One accent button per area. The row gives it up while details show the same action.
-- A problem stays next to what caused it, with a way forward. Only finished, harmless things use the short message at the bottom.
-- Escape closes the nearest temporary thing, and the keyboard returns to the row it came from.
+- Each app has its own number box, for typing or for − and +, and one button that says what it will do: "Open 3 new copies". No form and no question; the name is chosen automatically and can be changed later.
+- The number goes back to 1 after each use, so a later click does not make many by surprise. A double click makes one.
+- The first row under every app is the normal app, so nobody mistakes a copy for it.
+- Each row has one main button: Open, or Show when it is open. It is softer than the one filled button, "Open everything", which appears when copies of several apps are closed.
+- Advice for signing in stays under a new copy until it is dismissed. With several new copies only the first shows it, because signing in works best one at a time.
+- A problem stays under the copy that caused it, with a way forward. Only finished, harmless things use the short message at the bottom.
+- However often a button is pressed, one copy opens.
+- Escape closes what is in front. Every control can be reached with Tab.
 - Movement takes 0.14 seconds and only shows a change. "Reduce motion" removes it.
-- Repeated buttons carry the profile in their spoken name: "Open Claude, Client".
+- Repeated buttons carry app and name when spoken: "Open Claude, Work".
 - App icons come from the app on this computer. Without one, a plain first letter is shown. No logos are included.
 
 ## Checking a change
@@ -65,4 +59,4 @@ These are points after text scaling, so large text on a big window behaves like 
 RUNAPART_PICTURES=/tmp/pictures cargo test -p runapart --test screens
 ```
 
-This plays through every screen and saves a picture of each at 720 × 540, 1120 × 740 and 1440 × 900, in both themes and with large text. Look at the pictures, then at the running app.
+This plays through every screen and saves a picture of each in three sizes and both themes, and one with large text. Look at the pictures, then at the running app.

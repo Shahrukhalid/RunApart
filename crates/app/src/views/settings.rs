@@ -14,6 +14,7 @@ impl App {
         let before = snap.metadata.settings.clone();
         let mut settings = before.clone();
         let login = snap.opens_at_login;
+        let retired = snap.metadata.retired.len();
 
         parts::heading(ui, "Appearance");
         parts::group(ui, |ui| {
@@ -47,17 +48,12 @@ impl App {
             ui.add_space(space::L);
             parts::heading(ui, "Startup");
             parts::group(ui, |ui| {
-                setting(
-                    ui,
-                    "Open RunApart when you sign in to this computer",
-                    "It opens no profiles by itself",
-                    |ui| {
-                        let mut wanted = on;
-                        if parts::switch(ui, &mut wanted, "Open RunApart at login").changed() {
-                            self.actions.push_back(Action::OpenAtLogin(wanted));
-                        }
-                    },
-                );
+                setting(ui, "Open RunApart when you sign in to this computer", "It opens no copies by itself", |ui| {
+                    let mut wanted = on;
+                    if parts::switch(ui, &mut wanted, "Open RunApart at login").changed() {
+                        self.actions.push_back(Action::OpenAtLogin(wanted));
+                    }
+                });
             });
         }
         if settings != before {
@@ -65,37 +61,23 @@ impl App {
         }
 
         ui.add_space(space::L);
-        parts::heading(ui, "Keyboard");
-        parts::group(ui, |ui| {
-            let key = |k: &str| parts::keys(ui, k);
-            let rows = [
-                (key("K"), "Search"),
-                (key("N"), "Add app or website"),
-                (key("I"), "Show or hide details"),
-                (format!("{} {}", ph::ARROW_UP, ph::ARROW_DOWN), "Move through the list"),
-                ("Enter".to_owned(), "Open or focus the selected profile"),
-                ("Space".to_owned(), "Details of the selected profile"),
-                ("F2".to_owned(), "Rename"),
-                ("Esc".to_owned(), "Close what is in front"),
-            ];
-            for (keys, what) in rows {
-                ui.horizontal(|ui| {
-                    ui.set_height(28.0);
-                    ui.label(what);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| parts::small(ui, keys));
-                });
-            }
-        });
-
-        ui.add_space(space::L);
         parts::heading(ui, "Privacy and support");
         parts::group(ui, |ui| {
             ui.add_space(space::XS);
-            parts::muted(ui, "Everything stays on this computer. RunApart has no account and sends nothing.");
+            parts::muted(ui, "RunApart has no account of its own and sends nothing. It never reads your logins.");
             parts::muted(
                 ui,
-                "Profiles keep accounts from getting mixed up. They are not a security barrier: any program you run can read files that belong to you.",
+                "Each copy keeps its data in its own folder. That keeps accounts from getting mixed up, but it is not a security barrier: any program you run can read files that belong to you.",
             );
+            if retired > 0 {
+                parts::muted(
+                    ui,
+                    format!(
+                        "{} from an earlier version, for websites or the terminal, are no longer used. Their folders are still in the data folder.",
+                        parts::count(retired, "profile")
+                    ),
+                );
+            }
             if let Some(jobs) = &self.jobs {
                 parts::small(ui, format!("Data folder: {}", jobs.engine.data().root().display()));
             }
@@ -104,7 +86,10 @@ impl App {
                 if parts::secondary(ui, true, "Copy support summary").clicked() {
                     self.actions.push_back(Action::CopyReport);
                 }
-                ui.hyperlink_to("Request an app", super::compatibility::REQUEST_LINK);
+                ui.hyperlink_to(
+                    "Request an app",
+                    "https://github.com/Shahrukhalid/RunApart/issues/new?template=app-request.yml",
+                );
                 ui.hyperlink_to("Project page", "https://github.com/Shahrukhalid/RunApart");
             });
             ui.add_space(space::XS);

@@ -1,6 +1,6 @@
 [package]
 name = "runapart"
-description = "Opens supported apps and websites in separate, named profiles"
+description = "Runs several copies of one desktop app at once, each with its own login"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -23,7 +23,7 @@ fn main() -> eframe::Result {
     if args.next().as_deref() == Some("--open")
         && let Some(id) = args.next().and_then(|id| id.parse::<Uuid>().ok())
     {
-        match engine.open(id, None) {
+        match engine.open(id) {
             Ok(_) => return Ok(()),
             Err(e) => problem = Some((id, e)),
         }
@@ -32,8 +32,8 @@ fn main() -> eframe::Result {
         viewport: ViewportBuilder::default()
             .with_title("RunApart")
             .with_app_id("com.nexonictechnologies.runapart")
-            .with_inner_size(vec2(1120.0, 740.0))
-            .with_min_inner_size(vec2(560.0, 440.0))
+            .with_inner_size(vec2(860.0, 700.0))
+            .with_min_inner_size(vec2(480.0, 400.0))
             .with_icon(icon::window_icon()),
         ..Default::default()
     };

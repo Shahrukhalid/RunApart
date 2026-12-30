@@ -1,48 +1,54 @@
 # How RunApart works
 
-## Parts
+It starts an app that is already installed once more, with another data folder.
 
 | Crate | What it is |
 |---|---|
-| `crates/core` | All rules, plus the command line `runapart-cli` |
-| `crates/app` | The window, tray menu and shortcuts, drawn with egui |
-| `crates/testkit` | Stand-in apps that behave well or badly, for the tests. Not shipped |
+| `crates/core` | All rules: which apps, how each gets its own folder, starting and recognising copies, the saved list |
+| `crates/app` | The window, the tray menu and `--open <id>` for shortcuts, drawn with egui |
+| `crates/testkit` | A stand-in app that behaves well or badly, for the tests. Not shipped |
 
-The window and the command line both go through `engine::Engine`. There is no second path that skips a check.
+Everything goes through `engine::Engine`.
 
-## Words used in the code
+## The apps
 
-- **Adapter** (`adapter.rs`): a reviewed recipe for one app. It names the signed app, says how to give it another folder, and lists what stays shared
-- **Gate**: the check an adapter must pass before profiles open
-- **Evidence**: the result of a check, for one app version, recipe revision, system and processor. A different version needs a new result
-- **Launch plan**: the exact program, arguments, variables and folders. It is built once and then used unchanged
+`adapter.rs` has one entry per app: who made it, and what a copy needs to keep to its own folder.
 
-## Opening a profile
+| App | Own folder through |
+|---|---|
+| Claude | `--user-data-dir`, `CLAUDE_CONFIG_DIR` for Claude Code inside it |
+| Grok Build | `--user-data-dir` |
+| VS Code | `--user-data-dir`, `--shared-data-dir`, `COPILOT_HOME` |
+| ChatGPT | `--user-data-dir`, `CODEX_HOME`, `CODEX_ELECTRON_USER_DATA_PATH`. Its own updater is off in copies |
+| Antigravity, Antigravity IDE | `--user-data-dir` and a private home folder. `SSH_CONNECTION` is set, which makes it keep the login in a file there instead of in the password store that all copies share |
 
-1. Take the profile's lock. A second request at the same moment is refused.
-2. Look for a running program that was started with this exact folder. If there is one, bring it forward and stop here. If it is unclear, stop.
-3. Find the app again and verify its signature.
-4. Refuse if an organisation policy forces one shared folder.
-5. Require a passed check for this exact version.
-6. Start it and wait until its own process is up, stays up and uses the folder. An app that hands over to an open copy does not count as opened.
+VS Code based apps also get their own extensions folder. On macOS the private home folder links to your Git identity, SSH keys, shell setup and keychain, so terminals inside the app still work. On Windows Git is pointed to your own settings.
 
-Process numbers are reused by the system, so a profile's window is recognised by the folder in its command line, never by number alone. If the list of programs cannot be read, the state is "unknown", not "closed".
+## Opening a copy
 
-## The checks
+**Open new copies** makes as many entries as chosen, each with the next free name ("Claude 2") and an empty folder, and opens them one after another.
 
-**Browser check** (`fixture.rs`, `separation.rs`). A page on the loopback address opens in two empty profiles at once. Each must start empty, stores its own random marker in a cookie and in local storage, and must still see only its own marker while both are open. Everything is closed and opened again in reverse order, and each profile must have kept its own marker.
+1. Take the copy's lock. A second request at the same moment is refused.
+2. Look for a running program that was started with this folder. If there is one, bring it forward and stop here. If it is unclear, stop.
+3. Find the app and verify who made it.
+4. Start it without API keys and other account settings from the environment.
+5. Wait until the copy is up and has written to every folder it was given. If it did not, it would be using the normal login, so it is closed again and the reason is shown.
 
-**Launch check** for desktop apps. Two empty copies must run side by side, each writing to its own folder, while the app's normal folder does not change. It does not sign in, so it says nothing about accounts.
+Step 5 runs every time. An app update that ignores the folders is noticed at once.
 
-The tests run both checks against stand-in apps that ignore their folder, write to two places, or hand over to an open copy. All of those must fail.
+Process numbers are reused by the system, so a copy is recognised by the folder in its command line. If the list of programs cannot be read, the state is "Not sure", never "Not open".
 
 ## Data
 
-One JSON file, `profiles.json`, changed under a lock and replaced in one step, with a backup of the previous version. Profile folders have short random names, because some apps put sockets inside them and macOS limits those paths to about 100 characters.
+One file, `profiles.json`, changed under a lock and replaced in one step, with a backup of the previous version. The list from before 0.3 is kept as `profiles-before-0.3.json`.
+
+Every copy has a folder with a short random name in `.runapart` in the home folder. On macOS, apps put sockets inside it and those paths may have at most 103 characters. On Windows, what a packaged app writes to `AppData` is moved into the package's own folder, so the copies have to be somewhere else.
 
 ## Decisions
 
-- **egui** for the window: one Rust program without a web view. The cost is that text fields and menus are drawn by the app and not by the system. They carry names for screen readers.
-- **JSON file instead of a database**: the data is small, and the file can be read when something goes wrong.
+- **egui**: one Rust program without a web view. Text fields and menus are drawn by the app, so they carry names for screen readers.
+- **A JSON file instead of a database**: the data is small, and the file can be read when something goes wrong.
 - **macOS starts apps through NSWorkspace**, so permission requests belong to the app and not to RunApart.
-- **Windows Store packages are refused**: Windows starts them itself, so a separate folder cannot be guaranteed.
+- **Claude and ChatGPT on Windows are app packages** and start through their alias, so they keep their identity.
+- **The normal app has its own Open button**, because on macOS its icon only brings forward whichever copy is open.
+- **Closing** asks the app to quit. If it stays open with a window, it may be asking something, so it is left alone. If it only stays in the notification area, it is ended.

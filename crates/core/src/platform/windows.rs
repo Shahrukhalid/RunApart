@@ -19,28 +19,26 @@ use windows::Win32::Security::WinTrust::{
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
+use windows::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
-    IPersistFile, STGM_READ,
+    IPersistFile,
 };
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
-    RegSetKeyValueW,
+    HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
 use windows::Win32::UI::Shell::{
-    FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86,
-    FOLDERID_Programs, FOLDERID_RoamingAppData, IShellLinkW, KF_FLAG_DEFAULT, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
-    SHGetFileInfoW, SHGetKnownFolderPath, SLGP_RAWPATH, ShellLink,
+    FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles, IShellLinkW, KF_FLAG_DEFAULT,
+    SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW, SHGetKnownFolderPath, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, EnumWindows, GetIconInfo, GetWindowThreadProcessId, HICON, ICONINFO, IsIconic, IsWindowVisible,
     PostMessageW, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow,
     ShowWindow, SystemParametersInfoW, WM_CLOSE,
 };
-use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, w};
+use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, PWSTR, w};
 
-use super::InstalledApp;
-use crate::adapter::{Adapter, KnownFolder, LaunchPlan, Mechanism};
+use crate::adapter::{Adapter, LaunchPlan, Place};
 use crate::error::{Error, Result};
 use crate::model::{AppIdentity, Packaging};
 
@@ -54,36 +52,105 @@ fn known_folder(id: &GUID) -> Option<PathBuf> {
     }
 }
 
-/// Local, not roaming: a profile must not follow the user to another computer.
+/// Local, not roaming: an account's folder must not follow the user to another computer.
 pub fn local_data_dir() -> Option<PathBuf> {
     known_folder(&FOLDERID_LocalAppData)
-}
-
-pub fn normal_data_dir(adapter: &Adapter) -> Option<PathBuf> {
-    if adapter.normal_data.1.is_empty() {
-        return None;
-    }
-    Some(known_folder(&FOLDERID_RoamingAppData)?.join(adapter.normal_data.1))
 }
 
 fn wide(text: &OsStr) -> Vec<u16> {
     text.encode_wide().chain([0]).collect()
 }
 
-pub fn find_installed(adapter: &Adapter) -> Option<PathBuf> {
-    adapter.windows?.places.iter().find_map(|(folder, rest)| {
-        let base = known_folder(match folder {
-            KnownFolder::LocalAppData => &FOLDERID_LocalAppData,
-            KnownFolder::ProgramFiles => &FOLDERID_ProgramFiles,
-            KnownFolder::ProgramFilesX86 => &FOLDERID_ProgramFilesX86,
-        })?;
-        let usual = base.join(rest);
-        newest_version(&usual).or(Some(usual)).filter(|p| p.is_file())
-    })
+pub fn home_dir() -> Option<PathBuf> {
+    known_folder(&FOLDERID_Profile)
+}
+
+/// Windows has no short limit for these paths.
+/// Outside AppData: Windows moves what packaged apps write there into the package's own folder,
+/// which other programs do not see and which goes away when the app is uninstalled.
+pub fn short_data_dir() -> Option<PathBuf> {
+    Some(home_dir()?.join(".runapart"))
+}
+
+/// Looks for the app in its usual places and reads what it is. Never runs it.
+pub fn find(adapter: &Adapter) -> Option<Result<AppIdentity>> {
+    let (program, starter, packaging, version) = adapter.windows?.places.iter().find_map(|place| {
+        let file = |folder: &GUID, rest: &str| {
+            let usual = known_folder(folder)?.join(rest);
+            let program = newest_version(&usual).unwrap_or(usual);
+            program.is_file().then(|| (program.clone(), program, Packaging::WindowsExe, None))
+        };
+        match place {
+            Place::LocalAppData(rest) => file(&FOLDERID_LocalAppData, rest),
+            Place::ProgramFiles(rest) => file(&FOLDERID_ProgramFiles, rest),
+            Place::Package { family, program, alias } => {
+                let (folder, version) = package(family)?;
+                // Started through its alias, the copy stays a full Store app.
+                let starter = known_folder(&FOLDERID_LocalAppData)?.join(r"Microsoft\WindowsApps").join(alias);
+                let ready = super::exists(&starter);
+                ready.then(|| (folder.join(program), starter, Packaging::WindowsPackage, Some(version)))
+            }
+        }
+    })?;
+    let info = VersionInfo::read(&program);
+    let text = |key| info.as_ref().and_then(|v| v.text(key));
+    Some(Ok(AppIdentity {
+        version: version
+            .or_else(|| text("ProductVersion"))
+            .or_else(|| text("FileVersion"))
+            .unwrap_or_else(|| "unknown".into()),
+        identifier: program.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+        signer: if packaging == Packaging::WindowsExe { verified_signer(&program) } else { None },
+        path: program.clone(),
+        executable: program,
+        starter,
+        packaging,
+    }))
+}
+
+/// Folder and version of an installed Store app.
+fn package(family: &str) -> Option<(PathBuf, String)> {
+    let family = HSTRING::from(family);
+    let (mut count, mut length) = (0, 0);
+    // SAFETY: the first call only asks for sizes; the second gets buffers of exactly those sizes.
+    let name = unsafe {
+        let _ = GetPackagesByPackageFamily(&family, &mut count, None, &mut length, None);
+        if count == 0 || length == 0 || length > 1 << 16 {
+            return None;
+        }
+        let mut names = vec![PWSTR::null(); count as usize];
+        let mut buffer = vec![0u16; length as usize];
+        GetPackagesByPackageFamily(
+            &family,
+            &mut count,
+            Some(names.as_mut_ptr()),
+            &mut length,
+            Some(PWSTR(buffer.as_mut_ptr())),
+        )
+        .ok()
+        .ok()?;
+        names.first()?.to_string().ok()?
+    };
+    // SAFETY: as above.
+    let folder = unsafe {
+        let full = HSTRING::from(name.as_str());
+        let mut length = 0;
+        let _ = GetPackagePathByFullName(&full, &mut length, None);
+        if length == 0 || length > 1 << 15 {
+            return None;
+        }
+        let mut buffer = vec![0u16; length as usize];
+        GetPackagePathByFullName(&full, &mut length, Some(PWSTR(buffer.as_mut_ptr()))).ok().ok()?;
+        PWSTR(buffer.as_mut_ptr()).to_string().ok()?
+    };
+    // "OpenAI.Codex_26.1218.14179.0_x64__2p2nqsd0c76g0"
+    let version = name.split('_').nth(1)?.to_owned();
+    Some((folder.into(), version))
 }
 
 /// Some installers keep each version in its own `app-1.2.3` folder next to a small starter
-/// program. The newest one is the app that really runs, with the version that counts.
+/// program. The newest one is the app that really runs, with the version that counts. A folder that
+/// an interrupted update left unfinished is skipped: it has the program, but not yet the app in it.
 fn newest_version(starter: &Path) -> Option<PathBuf> {
     let (folder, file) = (starter.parent()?, starter.file_name()?);
     std::fs::read_dir(folder)
@@ -93,50 +160,11 @@ fn newest_version(starter: &Path) -> Option<PathBuf> {
             let name = entry.file_name().into_string().ok()?;
             let version: Vec<u64> =
                 name.strip_prefix("app-")?.split('.').map(|n| n.parse().ok()).collect::<Option<_>>()?;
-            Some((version, entry.path().join(file))).filter(|(_, p)| p.is_file())
+            Some((version, entry.path().join(file)))
+                .filter(|(_, p)| p.is_file() && p.with_file_name("resources").join("app.asar").is_file())
         })
         .max()
         .map(|(_, path)| path)
-}
-
-pub fn installed_apps() -> Vec<InstalledApp> {
-    let mut found: Vec<InstalledApp> = Vec::new();
-    let mut folders: Vec<(PathBuf, u8)> = [&FOLDERID_CommonPrograms, &FOLDERID_Programs]
-        .into_iter()
-        .filter_map(|id| Some((known_folder(id)?, 0)))
-        .collect();
-    while let Some((folder, depth)) = folders.pop() {
-        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
-                continue;
-            };
-            if crate::paths::is_link(&meta) {
-                continue;
-            }
-            if meta.is_dir() {
-                if depth < 3 {
-                    folders.push((path, depth + 1));
-                }
-            } else if extension_is(&path, "lnk") {
-                let name = crate::bundle::file_label(&path);
-                if name.to_lowercase().contains("uninstall") {
-                    continue;
-                }
-                if let Ok(target) = shortcut_target(&path)
-                    && !found.iter().any(|a| a.path == target)
-                {
-                    found.push(InstalledApp { name, path: target });
-                }
-            }
-        }
-    }
-    found.sort_by_key(|a| a.name.to_lowercase());
-    found
-}
-
-fn extension_is(path: &Path, want: &str) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(want))
 }
 
 struct Com(bool);
@@ -153,99 +181,6 @@ impl Drop for Com {
             unsafe { CoUninitialize() }
         }
     }
-}
-
-/// Reads where a shortcut points without following or running it. Its arguments are ignored.
-fn shortcut_target(link: &Path) -> Result<PathBuf> {
-    let failed = |_| Error::invalid(format!("{} is not a shortcut to an app.", crate::bundle::file_label(link)));
-    let _com = Com::start();
-    let mut buffer = [0u16; 1024];
-    // SAFETY: COM is initialised on this thread; the buffer outlives the call.
-    unsafe {
-        let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(failed)?;
-        let file: IPersistFile = shell.cast().map_err(failed)?;
-        file.Load(&HSTRING::from(link), STGM_READ).map_err(failed)?;
-        shell.GetPath(&mut buffer, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32).map_err(failed)?;
-    }
-    let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
-    let raw = String::from_utf16_lossy(&buffer[..end]);
-    if raw.is_empty() {
-        return Err(Error::invalid("This shortcut does not point to a program file."));
-    }
-    let target = PathBuf::from(expand_known(&raw));
-    check_program_path(&target)?;
-    Ok(target)
-}
-
-/// Raw shortcut paths may start with one of these variables. Nothing else is expanded.
-fn expand_known(raw: &str) -> String {
-    for (name, id) in [
-        ("%programfiles%", &FOLDERID_ProgramFiles),
-        ("%programfiles(x86)%", &FOLDERID_ProgramFilesX86),
-        ("%localappdata%", &FOLDERID_LocalAppData),
-        ("%appdata%", &FOLDERID_RoamingAppData),
-    ] {
-        if raw.get(..name.len()).is_some_and(|start| start.eq_ignore_ascii_case(name))
-            && let Some(base) = known_folder(id)
-        {
-            return format!("{}{}", base.display(), &raw[name.len()..]);
-        }
-    }
-    raw.to_owned()
-}
-
-fn check_program_path(path: &Path) -> Result<()> {
-    use std::path::{Component, Prefix};
-    let local = matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)));
-    if !local {
-        return Err(Error::blocked("This points to another computer or an unusual place. RunApart will not use it."));
-    }
-    if !extension_is(path, "exe") {
-        return Err(Error::blocked("Only .exe apps can be added. Scripts and documents are not supported."));
-    }
-    let name = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-    const HOSTS: [&str; 14] = [
-        "cmd.exe",
-        "powershell.exe",
-        "pwsh.exe",
-        "wscript.exe",
-        "cscript.exe",
-        "mshta.exe",
-        "rundll32.exe",
-        "regsvr32.exe",
-        "msiexec.exe",
-        "explorer.exe",
-        "wsl.exe",
-        "bash.exe",
-        "conhost.exe",
-        "wt.exe",
-    ];
-    if HOSTS.contains(&name.as_str()) {
-        return Err(Error::blocked(format!("{name} runs other programs, so RunApart cannot tell which app this is.")));
-    }
-    Ok(())
-}
-
-pub fn inspect(path: &Path) -> Result<AppIdentity> {
-    let target = if extension_is(path, "lnk") { shortcut_target(path)? } else { path.to_owned() };
-    check_program_path(&target)?;
-    let target = crate::paths::canonical(&target)?;
-    check_program_path(&target)?;
-    if !target.is_file() {
-        return Err(Error::NotFound(target.display().to_string()));
-    }
-    let version = VersionInfo::read(&target);
-    let packaged = target.components().any(|c| c.as_os_str().eq_ignore_ascii_case("WindowsApps"));
-    let text = |key| version.as_ref().and_then(|v| v.text(key));
-    Ok(AppIdentity {
-        name: text("ProductName").unwrap_or_else(|| crate::bundle::file_label(&target)),
-        version: text("ProductVersion").or_else(|| text("FileVersion")).unwrap_or_else(|| "unknown".into()),
-        identifier: target.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-        signer: verified_signer(&target),
-        executable: target.clone(),
-        path: target,
-        packaging: if packaged { Packaging::WindowsStore } else { Packaging::WindowsExe },
-    })
 }
 
 struct VersionInfo {
@@ -357,15 +292,6 @@ unsafe fn signer_name(state: HANDLE) -> Option<String> {
     }
 }
 
-pub fn managed_data_folder(adapter: &Adapter) -> Option<String> {
-    let Mechanism::Browser { windows_policy, .. } = adapter.mechanism else {
-        return None;
-    };
-    [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER]
-        .into_iter()
-        .find_map(|root| registry_text(root, windows_policy, "UserDataDir"))
-}
-
 fn registry_text(root: HKEY, key: &str, value: &str) -> Option<String> {
     let mut buffer = [0u16; 1024];
     let mut bytes = size_of_val(&buffer) as u32;
@@ -454,6 +380,11 @@ pub fn ask_to_close(pid: u32) -> bool {
     !windows.is_empty()
 }
 
+/// An app that keeps running in the notification area has none.
+pub fn has_window(pid: u32) -> bool {
+    !windows_of(pid).is_empty()
+}
+
 pub fn reduce_motion() -> bool {
     let mut animations = BOOL(1);
     // SAFETY: this query writes one BOOL.
@@ -483,7 +414,7 @@ pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<Path
         let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(failed)?;
         shell.SetPath(&HSTRING::from(program)).map_err(failed)?;
         shell.SetArguments(&HSTRING::from(format!("--open {profile}"))).map_err(failed)?;
-        shell.SetDescription(w!("Opens one RunApart profile")).map_err(failed)?;
+        shell.SetDescription(w!("Opens one copy with RunApart")).map_err(failed)?;
         shell.SetIconLocation(&HSTRING::from(program), 0).map_err(failed)?;
         let file: IPersistFile = shell.cast().map_err(failed)?;
         file.Save(&HSTRING::from(link.as_path()), true).map_err(failed)?;
@@ -588,23 +519,7 @@ pub fn set_open_at_login(program: &Path, on: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_local_apps_are_accepted() {
-        for bad in [
-            r"\\server\share\app.exe",
-            r"\\?\UNC\server\x\app.exe",
-            r"C:\x\run.bat",
-            r"C:\x\a.ps1",
-            r"C:\Windows\System32\cmd.exe",
-            r"C:\Windows\explorer.exe",
-            r"app.exe",
-            r"\\.\pipe\x.exe",
-        ] {
-            assert!(check_program_path(Path::new(bad)).is_err(), "{bad}");
-        }
-        assert!(check_program_path(Path::new(r"C:\Program Files\App ü\App.exe")).is_ok());
-    }
+    use windows::Win32::UI::Shell::FOLDERID_ProgramFilesX86;
 
     #[test]
     fn the_newest_version_folder_wins() {
@@ -612,18 +527,30 @@ mod tests {
         for name in ["app-1.9.0", "app-1.10.0", "app-1.10.0-old", "packages"] {
             std::fs::create_dir(tmp.path().join(name)).unwrap();
             std::fs::write(tmp.path().join(name).join("x.exe"), "").unwrap();
+            std::fs::create_dir(tmp.path().join(name).join("resources")).unwrap();
+            std::fs::write(tmp.path().join(name).join("resources").join("app.asar"), "").unwrap();
         }
+        // An update that was interrupted.
+        std::fs::create_dir(tmp.path().join("app-2.0.0")).unwrap();
+        std::fs::write(tmp.path().join("app-2.0.0").join("x.exe"), "").unwrap();
         assert_eq!(newest_version(&tmp.path().join("x.exe")).unwrap(), tmp.path().join("app-1.10.0").join("x.exe"));
         assert_eq!(newest_version(&tmp.path().join("missing.exe")), None);
     }
 
     #[test]
-    fn reads_a_signed_windows_program() {
-        let edge = find_installed(crate::adapter::get("microsoft-edge").unwrap());
-        let Some(edge) = edge else { return };
-        let app = inspect(&edge).unwrap();
-        assert_eq!(app.signer.as_deref(), Some("Microsoft Corporation"));
-        assert!(app.version.starts_with(|c: char| c.is_ascii_digit()));
+    fn reads_who_signed_a_program() {
+        let edge = known_folder(&FOLDERID_ProgramFilesX86).unwrap().join(r"Microsoft\Edge\Application\msedge.exe");
+        if !edge.is_file() {
+            return;
+        }
+        assert_eq!(verified_signer(&edge).as_deref(), Some("Microsoft Corporation"));
+        assert!(VersionInfo::read(&edge).unwrap().text("ProductVersion").is_some());
+        assert_eq!(verified_signer(&std::env::current_exe().unwrap()), None);
+    }
+
+    #[test]
+    fn a_missing_store_app_is_simply_not_there() {
+        assert!(package("RunApart.NotThere_2p2nqsd0c76g0").is_none());
     }
 
     #[test]
@@ -631,22 +558,5 @@ mod tests {
         let picture = app_icon(Path::new(r"C:\Windows\explorer.exe")).unwrap();
         assert_eq!(picture.rgba.len(), picture.width * picture.height * 4);
         assert!(picture.rgba.as_chunks::<4>().0.iter().any(|p| p[3] > 200));
-    }
-
-    #[test]
-    fn writes_and_reads_a_shortcut() {
-        let tmp = tempfile::tempdir().unwrap();
-        let _com = Com::start();
-        let link = tmp.path().join("ü test.lnk");
-        // SAFETY: as in `create_shortcut`.
-        unsafe {
-            let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
-            shell.SetPath(w!(r"C:\Windows\notepad.exe")).unwrap();
-            shell.SetArguments(w!("--danger")).unwrap();
-            let file: IPersistFile = shell.cast().unwrap();
-            file.Save(&HSTRING::from(link.as_path()), true).unwrap();
-        }
-        let target = shortcut_target(&link).unwrap();
-        assert!(target.file_name().unwrap().eq_ignore_ascii_case("notepad.exe"));
     }
 }

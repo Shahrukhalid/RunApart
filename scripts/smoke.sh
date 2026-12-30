@@ -4,12 +4,10 @@ set -euo pipefail
 export RUNAPART_DATA_DIR="${RUNNER_TEMP:-/tmp}/runapart-smoke"
 rm -rf "$RUNAPART_DATA_DIR"
 if [ "$(uname)" = Darwin ]; then
-  bin=dist/macos/RunApart.app/Contents/MacOS; app="$bin/runapart"; cli="$bin/runapart-cli"
+  bin=dist/macos/RunApart.app/Contents/MacOS; app="$bin/runapart"
 else
-  RUNAPART_DATA_DIR=$(cygpath -w "$RUNAPART_DATA_DIR"); app=dist/windows/RunApart/RunApart.exe; cli=dist/windows/RunApart/runapart-cli.exe
+  RUNAPART_DATA_DIR=$(cygpath -w "$RUNAPART_DATA_DIR"); app=dist/windows/RunApart/RunApart.exe
 fi
-"$cli" --version
-"$cli" doctor
 "$app" & pid=$!
 sleep 12
 kill -0 $pid || { echo "The app closed by itself."; exit 1; }

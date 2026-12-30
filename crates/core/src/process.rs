@@ -1,4 +1,4 @@
-//! Finds which running program belongs to which profile, by the folder named in its own command
+//! Finds which running program belongs to which account, by the folder named in its own command
 //! line. Process numbers alone are never trusted, because systems reuse them.
 
 use std::ffi::OsString;
@@ -31,7 +31,7 @@ pub struct RunRecord {
 pub enum RunState {
     Stopped,
     Running(u32),
-    /// Something may be using the profile. Nothing destructive is allowed.
+    /// Something may be using the account's folder. Nothing destructive is allowed.
     Unknown(String),
 }
 
@@ -83,6 +83,10 @@ impl Table {
         self.procs.iter().filter(|p| p.exe.as_deref().is_some_and(|e| same_path(e, executable)) && is_main(p)).collect()
     }
 
+    pub fn by_pid(&self, pid: u32) -> Option<&Proc> {
+        self.procs.iter().find(|p| p.pid == pid)
+    }
+
     fn alive(&self, record: &RunRecord) -> bool {
         self.procs.iter().any(|p| p.pid == record.pid && p.start == record.start)
     }
@@ -93,12 +97,12 @@ impl Table {
         }
         if record.is_some_and(|r| self.alive(r)) {
             return RunState::Unknown(
-                "A program started for this profile is still running, but it cannot be confirmed.".into(),
+                "A program started for this copy is still running, but it cannot be confirmed.".into(),
             );
         }
         // A helper can outlive the main window and still hold files.
         if self.procs.iter().any(|p| mentions_dir(p, data_dir)) {
-            return RunState::Unknown("A background helper is still using this profile. Wait a moment.".into());
+            return RunState::Unknown("A background helper is still using this copy. Wait a moment.".into());
         }
         RunState::Stopped
     }
@@ -152,7 +156,7 @@ pub fn start(plan: &LaunchPlan, settle: Duration) -> Result<Proc> {
     for dir in &plan.create {
         crate::paths::create_private(dir)?;
     }
-    let was_empty = is_empty(&plan.data_dir);
+    link_home(&plan.links)?;
     let spawned = platform::spawn(plan)?;
     let begin = Instant::now();
     let mut seen: Option<(Proc, Instant)> = None;
@@ -161,14 +165,14 @@ pub fn start(plan: &LaunchPlan, settle: Duration) -> Result<Proc> {
         let table = Table::scan()?;
         match (table.owner_of(&plan.data_dir).cloned(), &seen) {
             (Some(owner), Some((first, since))) if first.pid == owner.pid => {
-                let used = !was_empty || !is_empty(&plan.data_dir);
+                let used = !plan.proof.iter().any(|dir| is_empty(dir));
                 if since.elapsed() >= settle && used {
                     return Ok(owner);
                 }
                 if since.elapsed() >= settle + Duration::from_secs(25) {
                     stop_ours(&owner, Duration::from_secs(5));
                     return Err(Error::launch(
-                        "The app opened but did not use the profile's folder. It may be waiting for an answer from you, or it opened your normal account. Close it and check before you try again.",
+                        "The app opened but did not use its own folder, so RunApart closed it again. This version may have changed how it works. Your normal app was not touched.",
                     ));
                 }
             }
@@ -200,6 +204,23 @@ pub fn start(plan: &LaunchPlan, settle: Duration) -> Result<Proc> {
     }
 }
 
+/// A private home folder still needs a few things from the real one. A link that exists stays.
+fn link_home(links: &[(PathBuf, PathBuf)]) -> Result<()> {
+    for (real, link) in links {
+        if platform::exists(link) {
+            continue;
+        }
+        if let Some(parent) = link.parent() {
+            std::fs::create_dir_all(parent).map_err(Error::io(parent))?;
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(real, link).map_err(Error::io(link))?;
+        #[cfg(not(unix))]
+        let _ = real;
+    }
+    Ok(())
+}
+
 fn is_empty(dir: &Path) -> bool {
     std::fs::read_dir(dir).map_or(true, |mut d| d.next().is_none())
 }
@@ -218,8 +239,8 @@ pub fn wait_gone(proc: &Proc, limit: Duration) -> bool {
     }
 }
 
-/// Closes a temporary copy that a check started. Asks first; ends it only if it does not react.
-/// Never used on a profile: people close their own windows.
+/// Closes a copy that ignored its folder right after the start. Asks first; ends it only if it does
+/// not react. Never used on a working copy: people close their own windows.
 pub fn stop_ours(proc: &Proc, patience: Duration) {
     platform::ask_to_close(proc.pid);
     if wait_gone(proc, patience) {
@@ -234,13 +255,6 @@ pub fn stop_ours(proc: &Proc, patience: Duration) {
         p.kill();
     }
     wait_gone(proc, Duration::from_secs(5));
-}
-
-/// Free memory in bytes, for the warning before several apps start. `None` if unknown.
-pub fn available_memory() -> Option<u64> {
-    let mut system = System::new().ok()?;
-    system.refresh_memory();
-    Some(system.available_memory()).filter(|free| *free > 0)
 }
 
 #[cfg(test)]

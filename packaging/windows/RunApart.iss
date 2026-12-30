@@ -23,6 +23,10 @@ WizardStyle=modern
 [Files]
 Source: "..\..\dist\windows\RunApart\*"; DestDir: "{app}"; Flags: ignoreversion
 
+; Left over from versions before 0.3.
+[InstallDelete]
+Type: files; Name: "{app}\runapart-cli.exe"
+
 [Icons]
 Name: "{group}\RunApart"; Filename: "{app}\RunApart.exe"
 Name: "{autodesktop}\RunApart"; Filename: "{app}\RunApart.exe"; Tasks: desktopicon
@@ -33,4 +37,4 @@ Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 [Run]
 Filename: "{app}\RunApart.exe"; Description: "Open RunApart"; Flags: nowait postinstall skipifsilent
 
-; Profiles in %LOCALAPPDATA%\RunApart hold sign-ins and are kept on purpose when uninstalling.
+; Accounts in %LOCALAPPDATA%\RunApart hold logins and are kept on purpose when uninstalling.

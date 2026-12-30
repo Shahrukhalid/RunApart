@@ -1,11 +1,11 @@
 name: App request
-description: Ask for an app or website to be looked at
+description: Ask for a desktop app to be added
 labels: [app request]
 body:
   - type: markdown
     attributes:
       value: Please do not include account names, email addresses, sign-in links, tokens or log files.
-  - { type: input, id: name, attributes: { label: App or website }, validations: { required: true } }
+  - { type: input, id: name, attributes: { label: App }, validations: { required: true } }
   - { type: input, id: link, attributes: { label: Official link }, validations: { required: true } }
   - type: dropdown
     id: system

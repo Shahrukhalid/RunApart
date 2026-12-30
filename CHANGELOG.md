@@ -1,5 +1,23 @@
 # Changes
 
+## 0.3.0
+
+RunApart now does one thing: open as many separate copies of a desktop app as you like, each with its own login and data.
+
+- One screen. **For each app, choose how many new copies you want and open them.** Use − and +, or type the number
+- **ChatGPT**, **Antigravity** and **Antigravity IDE** are new. Claude, Grok Build (Cursor) and VS Code were there before
+- Every copy has its own data folder. Logins, chats and settings never mix. Claude Code inside a copy of Claude is separate too
+- **Open everything** starts all copies of all apps
+- Your normal app is in the list too, with its own Open button. On a Mac its icon only brings forward a copy that is already open
+- **Close** quits a copy, also when it only runs in the notification area
+- Claude from the current Windows installer is found, and an interrupted update of the earlier one no longer gets in the way
+- No separate check before the first start. Instead, every time a copy opens, RunApart makes sure it uses its own folder, and closes it again if not
+- Desktop app profiles from earlier versions are kept, with their logins
+
+Removed: website profiles in Chrome and Edge, terminal tools, the app catalog, workspaces, favourites, archive, the compatibility page and the command line. Folders of website profiles stay on your computer, and Settings shows where.
+
+Not tested by us: signing in with real accounts. Please report it if a copy shows the wrong one.
+
 ## 0.2.1
 
 A small fix and maintenance.

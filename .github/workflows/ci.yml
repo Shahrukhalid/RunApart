@@ -50,20 +50,6 @@ jobs:
       - run: cargo test --workspace --locked
         env:
           RUNAPART_PICTURES: ${{ runner.temp }}
-      - name: Approve the browsers that came with this computer
-        # They were never opened here. macOS would ask about the first start, and nobody is here to answer.
-        if: runner.os == 'macOS'
-        run: |
-          for app in "Google Chrome" "Microsoft Edge"; do
-            xattr -p com.apple.quarantine "/Applications/$app.app" || echo "$app has no download marker"
-            sudo xattr -dr com.apple.quarantine "/Applications/$app.app"
-          done
-      - name: Three real Chrome profiles side by side
-        run: cargo test --locked -p runapart-testkit --test real_browser -- --nocapture
-        env: { RUNAPART_E2E: google-chrome }
-      - name: Three real Edge profiles side by side
-        run: cargo test --locked -p runapart-testkit --test real_browser -- --nocapture
-        env: { RUNAPART_E2E: microsoft-edge }
 
   package:
     name: Package for ${{ matrix.name }}

@@ -10,26 +10,27 @@ use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWork
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSString, NSURL};
 use uuid::Uuid;
 
-use super::InstalledApp;
-use crate::adapter::{Adapter, LaunchPlan, Mechanism};
+use crate::adapter::{Adapter, LaunchPlan};
 use crate::error::{Error, Result};
 use crate::model::{AppIdentity, Packaging};
 
-fn home() -> Option<PathBuf> {
+pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
 }
 
 pub fn local_data_dir() -> Option<PathBuf> {
-    Some(home()?.join("Library/Application Support"))
+    Some(home_dir()?.join("Library/Application Support"))
 }
 
-pub fn normal_data_dir(adapter: &Adapter) -> Option<PathBuf> {
-    if adapter.normal_data.0.is_empty() { None } else { Some(local_data_dir()?.join(adapter.normal_data.0)) }
+/// Apps put sockets inside their folder, and macOS limits those paths to about 100 characters.
+/// The usual place is too long for that.
+pub fn short_data_dir() -> Option<PathBuf> {
+    Some(home_dir()?.join(".runapart"))
 }
 
 fn app_folders() -> Vec<PathBuf> {
     let mut folders = vec![PathBuf::from("/Applications"), PathBuf::from("/Applications/Utilities")];
-    if let Some(home) = home() {
+    if let Some(home) = home_dir() {
         folders.push(home.join("Applications"));
     }
     folders
@@ -52,35 +53,21 @@ fn all_app_paths() -> Vec<PathBuf> {
     found
 }
 
-pub fn find_installed(adapter: &Adapter) -> Option<PathBuf> {
+/// Looks for the app in the Applications folders and reads what it is. Never runs it.
+pub fn find(adapter: &Adapter) -> Option<Result<AppIdentity>> {
     let want = adapter.mac?.bundle;
-    all_app_paths().into_iter().find(|p| crate::bundle::read(p).is_ok_and(|info| info.identifier == want))
-}
-
-pub fn installed_apps() -> Vec<InstalledApp> {
-    let mut apps: Vec<_> = all_app_paths()
+    let (path, info) = all_app_paths()
         .into_iter()
-        .filter_map(|path| Some(InstalledApp { name: crate::bundle::read(&path).ok()?.name, path }))
-        .collect();
-    apps.sort_by_key(|a| a.name.to_lowercase());
-    apps
-}
-
-pub fn inspect(path: &Path) -> Result<AppIdentity> {
-    if !is_app(path) {
-        return Err(Error::invalid("Choose an app from your Applications folder."));
-    }
-    let path = crate::paths::canonical(path)?;
-    let info = crate::bundle::read(&path)?;
-    Ok(AppIdentity {
-        name: info.name,
+        .find_map(|p| crate::bundle::read(&p).ok().filter(|info| info.identifier == want).map(|info| (p, info)))?;
+    Some(Ok(AppIdentity {
         version: info.version,
         signer: verified_team(&path, &info.identifier),
         identifier: info.identifier,
+        starter: info.executable.clone(),
         executable: info.executable,
         path,
         packaging: Packaging::MacBundle,
-    })
+    }))
 }
 
 /// The Apple developer team that signed the app, only if the signature checks out.
@@ -108,20 +95,6 @@ fn verified_team(app: &Path, identifier: &str) -> Option<String> {
     ok.then(|| team.to_owned())
 }
 
-pub fn managed_data_folder(adapter: &Adapter) -> Option<String> {
-    let Mechanism::Browser { mac_policy, .. } = adapter.mechanism else {
-        return None;
-    };
-    let base = Path::new("/Library/Managed Preferences");
-    let user = std::env::var("USER").ok().filter(|u| !u.contains('/'));
-    let mut files = vec![base.join(format!("{mac_policy}.plist"))];
-    files.extend(user.map(|u| base.join(u).join(format!("{mac_policy}.plist"))));
-    files.into_iter().find_map(|file| {
-        let value = plist::Value::from_file(file).ok()?;
-        value.as_dictionary()?.get("UserDataDir")?.as_string().map(str::to_owned)
-    })
-}
-
 /// `None` means that macOS has not answered yet, for example because it is asking the person
 /// something. The caller then looks for the app itself.
 ///
@@ -137,7 +110,7 @@ pub fn spawn(plan: &LaunchPlan) -> Result<Option<u32>> {
     let url = NSURL::fileURLWithPath(&*text(bundle.as_os_str())?);
     let args = plan.args.iter().map(|a| text(a)).collect::<Result<Vec<_>>>()?;
     let keys: Vec<Retained<NSString>> = plan.env.iter().map(|(k, _)| NSString::from_str(k)).collect();
-    let values = plan.env.iter().map(|(_, v)| text(v.as_os_str())).collect::<Result<Vec<_>>>()?;
+    let values = plan.env.iter().map(|(_, v)| text(v)).collect::<Result<Vec<_>>>()?;
 
     let config = NSWorkspaceOpenConfiguration::configuration();
     config.setCreatesNewApplicationInstance(true);
@@ -179,15 +152,20 @@ pub fn ask_to_close(pid: u32) -> bool {
     running(pid).is_some_and(|app| app.terminate())
 }
 
+/// Being asked to quit is enough here, so an app that stays open has a reason.
+pub fn has_window(_pid: u32) -> bool {
+    true
+}
+
 pub fn reduce_motion() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
-/// A tiny app in ~/Applications/RunApart that asks RunApart to open one profile.
+/// A tiny app in ~/Applications/RunApart that asks RunApart to open one account.
 pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let program = steady_path(program)?;
-    let home = home().ok_or_else(|| Error::invalid("Your home folder was not found."))?;
+    let home = home_dir().ok_or_else(|| Error::invalid("Your home folder was not found."))?;
     let app = home.join("Applications/RunApart").join(format!("{}.app", super::safe_file_name(name)));
     if super::exists(&app) {
         return Err(Error::invalid(format!("{} already exists.", app.display())));
@@ -228,7 +206,7 @@ pub fn app_icon(app: &Path) -> Option<crate::icon_file::Picture> {
 const LOGIN_ITEM: &str = "com.nexonictechnologies.runapart";
 
 fn login_file() -> Option<PathBuf> {
-    Some(home()?.join("Library/LaunchAgents").join(format!("{LOGIN_ITEM}.plist")))
+    Some(home_dir()?.join("Library/LaunchAgents").join(format!("{LOGIN_ITEM}.plist")))
 }
 
 pub fn opens_at_login() -> Option<bool> {

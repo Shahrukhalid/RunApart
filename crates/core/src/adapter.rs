@@ -1,697 +1,425 @@
-//! The built-in list of reviewed launch recipes. Nothing outside this file can start a program.
+//! The supported apps, and exactly how a separate copy of each one is started.
 //!
-//! An adapter states which signed app it is for, how that app is told to use another folder, and
-//! what is known to stay shared. It is a claim to test, not proof: `gate` says which check has to
-//! pass on this computer, for this exact version, before a profile opens.
+//! Every app here can be told to keep its data in another folder. RunApart starts the maker's own,
+//! unchanged app with that folder and never reads what is stored in it.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
-use crate::model::{AppIdentity, Packaging, RouteKind};
-
-/// What must be true before the route can be used.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Gate {
-    /// Two browser profiles on a loopback page must keep their own cookies and storage.
-    BrowserCheck,
-    /// Two empty copies must run side by side, each writing only to its own folder.
-    LaunchCheck,
-    /// The maker documents the setting; the person starts the tool in their own terminal.
-    Documented,
-    /// Known to mix accounts or affect the original app. The text is shown to the person.
-    Hold(&'static str),
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum Mechanism {
-    /// `--user-data-dir`, with the policy that can override it.
-    Browser { mac_policy: &'static str, windows_policy: &'static str },
-    /// An Electron app that takes a data folder, optionally with matching variables.
-    Desktop { extensions_dir: bool, env: &'static [(&'static str, &'static str)] },
-    /// A terminal tool whose whole state moves with one variable.
-    Terminal { command: &'static str, variable: &'static str },
-}
+use crate::model::{AppIdentity, Packaging};
 
 #[derive(Clone, Copy, Debug)]
 pub struct MacMatch {
     pub bundle: &'static str,
+    /// Apple developer team that signs the app.
     pub team: &'static str,
 }
 
 #[derive(Clone, Copy, Debug)]
+pub enum Place {
+    LocalAppData(&'static str),
+    ProgramFiles(&'static str),
+    /// Installed from the Microsoft Store. The family name contains a code made from the maker's
+    /// certificate, so another maker cannot use it.
+    Package {
+        family: &'static str,
+        program: &'static str,
+        alias: &'static str,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct WindowsMatch {
-    pub exe: &'static str,
-    /// Organisation name in the verified signing certificate.
-    pub signer: &'static str,
-    /// Usual places, relative to a known folder.
-    pub places: &'static [(KnownFolder, &'static str)],
+    /// Start of the organisation on the certificate. `None`: the maker does not sign this program.
+    pub signer: Option<&'static str>,
+    pub places: &'static [Place],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KnownFolder {
-    LocalAppData,
-    ProgramFiles,
-    ProgramFilesX86,
+/// The value of a variable that a copy is started with.
+#[derive(Clone, Copy, Debug)]
+pub enum Value {
+    /// The copy's folder for windows, cookies and settings.
+    Data,
+    /// The copy's second folder, for apps that use two.
+    Home,
+    Text(&'static str),
 }
-
-/// How one kind of data behaves between two profiles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Boundary {
-    Separate,
-    Shared,
-    Unknown,
-    NotApplicable,
-}
-
-impl Boundary {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Separate => "Separate",
-            Self::Shared => "Shared",
-            Self::Unknown => "Unknown",
-            Self::NotApplicable => "Not applicable",
-        }
-    }
-}
-
-pub const AREAS: [&str; 8] = [
-    "Sign-in",
-    "Settings",
-    "History",
-    "Extensions",
-    "Project files",
-    "Links opened from a browser",
-    "System permissions",
-    "Background services",
-];
 
 #[derive(Clone, Copy, Debug)]
 pub struct Adapter {
     pub id: &'static str,
-    /// Raise this when the recipe changes; older results stop counting.
-    pub revision: u32,
-    /// Catalog product this belongs to; rows are grouped by it.
-    pub product: &'static str,
-    pub product_name: &'static str,
     pub name: &'static str,
-    pub route: RouteKind,
-    pub gate: Gate,
-    pub mechanism: Mechanism,
     pub mac: Option<MacMatch>,
     pub windows: Option<WindowsMatch>,
     pub linux: &'static [&'static str],
-    /// The app's normal data folder: under Application Support, and under %APPDATA%.
-    pub normal_data: (&'static str, &'static str),
-    /// One entry per area in `AREAS`, with the reason.
-    pub boundaries: [(Boundary, &'static str); 8],
-    pub source: &'static str,
+    /// Editors keep extensions in a folder of their own.
+    pub extensions: bool,
+    /// The login lives in the home folder, so each copy gets a home folder of its own.
+    pub private_home: bool,
+    pub env: &'static [(&'static str, Value)],
+    /// Inside the copy's folder. Each must hold something soon after the start, or the app ignored
+    /// its folder and could be showing the normal account.
+    pub proof: &'static [&'static str],
+    /// What to know when signing in.
+    pub sign_in: &'static str,
+    /// What to know about the copies: what they still have in common, or what is new in each.
+    pub shared: &'static str,
 }
 
-use Boundary::{NotApplicable, Separate, Shared, Unknown};
-
-const FILES: (Boundary, &str) =
-    (Shared, "Every profile can open the same files. Use separate folders for separate clients.");
-const PERMISSIONS: (Boundary, &str) =
-    (Shared, "The system gives camera, microphone and file access to the app, not to one profile.");
-
-const BROWSER_AREAS: [(Boundary, &str); 8] = [
-    (Separate, "Cookies and site storage stay in the profile's own folder. The check on this computer tests this."),
-    (Separate, "Browser settings live in the profile's own folder."),
-    (Separate, "Browsing history is separate. A website shows the same history wherever the same account is used."),
-    (Separate, "Extensions are installed per profile."),
-    FILES,
-    (Shared, "Links in other apps open in your normal browser, not in this profile."),
-    PERMISSIONS,
-    (NotApplicable, "Websites do not install background services here."),
-];
-
-const EDITOR_AREAS: [(Boundary, &str); 8] = [
-    (
-        Unknown,
-        "Sign-ins are stored in the profile's folder, but encrypted with a key the whole app shares. Not tested with real accounts.",
-    ),
-    (Separate, "Settings are written to the profile's own folder."),
-    (Separate, "Recent files and local history are in the profile's own folder."),
-    (Separate, "Extensions use the profile's own folder."),
-    FILES,
-    (Unknown, "A sign-in that returns from the browser may reach another open window. Sign in one profile at a time."),
-    PERMISSIONS,
-    (Unknown, "Extensions can start helpers that keep files in your home folder."),
-];
-
-const ASSISTANT_AREAS: [(Boundary, &str); 8] = [
-    (
-        Unknown,
-        "The sign-in is stored in the profile's folder, protected by a system key that every copy shares. Not tested with real accounts.",
-    ),
-    (Separate, "App settings are written to the profile's own folder. Log files are shared by all copies."),
-    (Shared, "Chats belong to the account and appear wherever that account is signed in."),
-    (Unknown, "Desktop extensions and connectors have not been tested."),
-    FILES,
-    (Unknown, "A sign-in that returns from the browser may reach another open window. Sign in one profile at a time."),
-    PERMISSIONS,
-    (Unknown, "Coding and agent features may use shared helpers. They have not been tested."),
-];
-
-const TERMINAL_AREAS: [(Boundary, &str); 8] = [
-    (
-        Unknown,
-        "The maker documents a separate folder. On some systems the sign-in is kept in the shared system keychain instead.",
-    ),
-    (Separate, "Settings are read from the profile's own folder."),
-    (Separate, "Session history is kept in the profile's own folder."),
-    (NotApplicable, "Terminal tools have no separate extension folder here."),
-    FILES,
-    (Unknown, "The browser sign-in returns to the terminal that started it."),
-    PERMISSIONS,
-    (Unknown, "Tools in the editor may share the same sign-in."),
-];
-
-const UNTESTED_AREAS: [(Boundary, &str); 8] = [
-    (Unknown, "Not tested."),
-    (Unknown, "Not tested."),
-    (Unknown, "Not tested."),
-    (Unknown, "Not tested."),
-    FILES,
-    (Unknown, "Not tested."),
-    PERMISSIONS,
-    (Unknown, "Not tested."),
-];
-
-const SHARED_LOGIN: &str = "This version shares sign-in across local apps. Separate accounts are unavailable.";
+const ONE_AT_A_TIME: &str = "Sign in to one new copy at a time. If your browser goes straight to an account you already use, sign out on that page first.";
 
 pub const ADAPTERS: &[Adapter] = &[
     Adapter {
-        id: "google-chrome",
-        revision: 1,
-        product: "google-chrome",
-        product_name: "Google Chrome",
-        name: "Google Chrome",
-        route: RouteKind::Web,
-        gate: Gate::BrowserCheck,
-        mechanism: Mechanism::Browser {
-            mac_policy: "com.google.Chrome",
-            windows_policy: r"SOFTWARE\Policies\Google\Chrome",
-        },
-        mac: Some(MacMatch { bundle: "com.google.Chrome", team: "EQHXZ8M8AV" }),
-        windows: Some(WindowsMatch {
-            exe: "chrome.exe",
-            signer: "Google LLC",
-            places: &[
-                (KnownFolder::ProgramFiles, r"Google\Chrome\Application\chrome.exe"),
-                (KnownFolder::ProgramFilesX86, r"Google\Chrome\Application\chrome.exe"),
-                (KnownFolder::LocalAppData, r"Google\Chrome\Application\chrome.exe"),
-            ],
-        }),
-        linux: &["/opt/google/chrome/chrome", "/opt/pw-browsers/chromium", "/usr/lib/chromium/chromium"],
-        normal_data: ("Google/Chrome", ""),
-        boundaries: BROWSER_AREAS,
-        source: "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md",
-    },
-    Adapter {
-        id: "microsoft-edge",
-        revision: 1,
-        product: "microsoft-edge",
-        product_name: "Microsoft Edge",
-        name: "Microsoft Edge",
-        route: RouteKind::Web,
-        gate: Gate::BrowserCheck,
-        mechanism: Mechanism::Browser {
-            mac_policy: "com.microsoft.Edge",
-            windows_policy: r"SOFTWARE\Policies\Microsoft\Edge",
-        },
-        mac: Some(MacMatch { bundle: "com.microsoft.edgemac", team: "UBF8T346G9" }),
-        windows: Some(WindowsMatch {
-            exe: "msedge.exe",
-            signer: "Microsoft Corporation",
-            places: &[
-                (KnownFolder::ProgramFilesX86, r"Microsoft\Edge\Application\msedge.exe"),
-                (KnownFolder::ProgramFiles, r"Microsoft\Edge\Application\msedge.exe"),
-            ],
-        }),
-        linux: &["/opt/microsoft/msedge/msedge"],
-        normal_data: ("Microsoft Edge", ""),
-        boundaries: {
-            let mut areas = BROWSER_AREAS;
-            areas[0].1 = "Cookies and site storage stay in the profile's own folder. Edge itself may still sign in with your Windows account.";
-            areas
-        },
-        source: "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/UserDataDir",
-    },
-    Adapter {
-        id: "vs-code",
-        revision: 1,
-        product: "vs-code",
-        product_name: "VS Code",
-        name: "VS Code",
-        route: RouteKind::Desktop,
-        gate: Gate::LaunchCheck,
-        mechanism: Mechanism::Desktop { extensions_dir: true, env: &[] },
-        mac: Some(MacMatch { bundle: "com.microsoft.VSCode", team: "UBF8T346G9" }),
-        windows: Some(WindowsMatch {
-            exe: "Code.exe",
-            signer: "Microsoft Corporation",
-            places: &[
-                (KnownFolder::LocalAppData, r"Programs\Microsoft VS Code\Code.exe"),
-                (KnownFolder::ProgramFiles, r"Microsoft VS Code\Code.exe"),
-            ],
-        }),
-        linux: &["/usr/share/code/code"],
-        normal_data: ("Code", "Code"),
-        boundaries: EDITOR_AREAS,
-        source: "https://code.visualstudio.com/docs/configure/command-line",
-    },
-    Adapter {
         id: "claude-desktop",
-        revision: 1,
-        product: "claude",
-        product_name: "Claude",
-        name: "Claude Desktop",
-        route: RouteKind::Desktop,
-        gate: Gate::LaunchCheck,
-        mechanism: Mechanism::Desktop { extensions_dir: false, env: &[("CLAUDE_USER_DATA_DIR", "d")] },
+        name: "Claude",
         mac: Some(MacMatch { bundle: "com.anthropic.claudefordesktop", team: "Q6L2SF6YDW" }),
         windows: Some(WindowsMatch {
-            exe: "claude.exe",
-            signer: "Anthropic, PBC",
-            places: &[(KnownFolder::LocalAppData, r"AnthropicClaude\claude.exe")],
-        }),
-        linux: &[],
-        normal_data: ("Claude", "Claude"),
-        boundaries: ASSISTANT_AREAS,
-        source: "https://claude.com/download",
-    },
-    Adapter {
-        id: "cursor",
-        revision: 1,
-        product: "cursor",
-        // Renamed on 30 November 2026. The app still uses its earlier identity and folders.
-        product_name: "Grok Build",
-        name: "Grok Build (Cursor)",
-        route: RouteKind::Desktop,
-        gate: Gate::LaunchCheck,
-        mechanism: Mechanism::Desktop { extensions_dir: true, env: &[] },
-        mac: Some(MacMatch { bundle: "com.todesktop.230313mzl4w4u92", team: "VDXQ22DGB9" }),
-        windows: Some(WindowsMatch {
-            exe: "Cursor.exe",
-            signer: "Anysphere",
+            signer: Some("Anthropic, PBC"),
+            // The current installer brings a Windows app package, the earlier one a plain program.
             places: &[
-                (KnownFolder::LocalAppData, r"Programs\cursor\Cursor.exe"),
-                (KnownFolder::ProgramFiles, r"cursor\Cursor.exe"),
+                Place::Package {
+                    family: "Claude_pzs8sxrjxfjjc",
+                    program: r"app\Claude.exe",
+                    alias: "claude-desktop.exe",
+                },
+                Place::LocalAppData(r"AnthropicClaude\claude.exe"),
             ],
         }),
         linux: &[],
-        normal_data: ("Cursor", "Cursor"),
-        boundaries: {
-            let mut areas = EDITOR_AREAS;
-            areas[7] = (
-                Shared,
-                "Rules, tool connections and agent files in the .cursor folder of your home folder are used by every window.",
-            );
-            areas
-        },
-        source: "https://cursor.com/download",
+        extensions: false,
+        private_home: false,
+        // The second one is for Claude Code inside the app.
+        env: &[("CLAUDE_USER_DATA_DIR", Value::Data), ("CLAUDE_CONFIG_DIR", Value::Home)],
+        proof: &["d"],
+        sign_in: "Use your email address, not Google. Open the emailed link on your phone and type the code it shows into this window. Opened on this computer, the link can sign in another Claude that is open.",
+        shared: "Claude Code inside this copy starts fresh too, with its own sessions, memory and settings.",
     },
     Adapter {
         id: "chatgpt-desktop",
-        revision: 1,
-        product: "chatgpt",
-        product_name: "ChatGPT",
-        name: "ChatGPT Desktop",
-        route: RouteKind::Desktop,
-        gate: Gate::Hold(
-            "A second copy is reported to take over the browser extension connection of your normal ChatGPT app, \
-and all copies share one sign-in port. Use the website route for more accounts.",
-        ),
-        mechanism: Mechanism::Desktop {
-            extensions_dir: false,
-            env: &[("CODEX_HOME", "h"), ("CODEX_ELECTRON_USER_DATA_PATH", "d")],
-        },
+        name: "ChatGPT",
         mac: Some(MacMatch { bundle: "com.openai.codex", team: "2DC432GLL2" }),
-        windows: None,
+        windows: Some(WindowsMatch {
+            signer: None,
+            places: &[Place::Package {
+                family: "OpenAI.Codex_2p2nqsd0c76g0",
+                program: r"app\ChatGPT.exe",
+                alias: "chatgpt-desktop.exe",
+            }],
+        }),
         linux: &[],
-        normal_data: ("Codex", "Codex"),
-        boundaries: {
-            let mut areas = ASSISTANT_AREAS;
-            areas[7] =
-                (Shared, "Reported: the browser extension connection and the sign-in port are shared by every copy.");
-            areas
-        },
-        source: "https://github.com/AI-Native-Lab/chatgpt-multi-accounts",
+        extensions: false,
+        private_home: false,
+        env: &[
+            ("CODEX_HOME", Value::Home),
+            ("CODEX_ELECTRON_USER_DATA_PATH", Value::Data),
+            // Updates are left to the normal app.
+            ("CODEX_SPARKLE_ENABLED", Value::Text("false")),
+        ],
+        proof: &["d", "h"],
+        sign_in: ONE_AT_A_TIME,
+        shared: "The ChatGPT browser extension connects to the copy that was opened last. Open your normal ChatGPT again to give it back.",
     },
     Adapter {
         id: "google-antigravity-app",
-        revision: 1,
-        product: "google-antigravity-app",
-        product_name: "Google Antigravity App",
-        name: "Google Antigravity App",
-        route: RouteKind::Desktop,
-        gate: Gate::Hold(SHARED_LOGIN),
-        mechanism: Mechanism::Desktop { extensions_dir: false, env: &[] },
+        name: "Antigravity",
         mac: Some(MacMatch { bundle: "com.google.antigravity", team: "EQHXZ8M8AV" }),
-        windows: Some(WindowsMatch { exe: "Antigravity.exe", signer: "Google LLC", places: &[] }),
+        windows: Some(WindowsMatch {
+            signer: Some("Google LLC"),
+            places: &[Place::LocalAppData(r"Programs\antigravity\Antigravity.exe")],
+        }),
         linux: &[],
-        normal_data: ("Antigravity", "Antigravity"),
-        boundaries: {
-            let mut areas = UNTESTED_AREAS;
-            areas[0] = (Shared, SHARED_LOGIN);
-            areas
-        },
-        source: "https://antigravity.google/docs/install/",
+        extensions: false,
+        private_home: true,
+        env: &[],
+        proof: &["d", "h/.gemini"],
+        sign_in: ONE_AT_A_TIME,
+        shared: ANTIGRAVITY_NOTE,
     },
     Adapter {
         id: "google-antigravity-ide",
-        revision: 1,
-        product: "google-antigravity-ide",
-        product_name: "Google Antigravity IDE",
-        name: "Google Antigravity IDE",
-        route: RouteKind::Desktop,
-        gate: Gate::Hold(SHARED_LOGIN),
-        mechanism: Mechanism::Desktop { extensions_dir: true, env: &[] },
+        name: "Antigravity IDE",
         mac: Some(MacMatch { bundle: "com.google.antigravity-ide", team: "EQHXZ8M8AV" }),
-        windows: None,
+        windows: Some(WindowsMatch {
+            signer: None,
+            places: &[Place::LocalAppData(r"Programs\Antigravity IDE\Antigravity IDE.exe")],
+        }),
         linux: &[],
-        normal_data: ("Antigravity IDE", "Antigravity IDE"),
-        boundaries: {
-            let mut areas = UNTESTED_AREAS;
-            areas[0] = (Shared, SHARED_LOGIN);
-            areas
-        },
-        source: "https://antigravity.google/docs/getting-started/",
+        extensions: true,
+        private_home: true,
+        env: &[],
+        proof: &["d", "h/.gemini"],
+        sign_in: ONE_AT_A_TIME,
+        shared: ANTIGRAVITY_NOTE,
     },
     Adapter {
-        id: "claude-code",
-        revision: 1,
-        product: "claude-code",
-        product_name: "Claude Code",
-        name: "Claude Code",
-        route: RouteKind::Terminal,
-        gate: Gate::Documented,
-        mechanism: Mechanism::Terminal { command: "claude", variable: "CLAUDE_CONFIG_DIR" },
-        mac: None,
-        windows: None,
+        id: "cursor",
+        // Renamed on 30 November 2026. The app still uses its earlier identity and folders.
+        name: "Grok Build (Cursor)",
+        mac: Some(MacMatch { bundle: "com.todesktop.230313mzl4w4u92", team: "VDXQ22DGB9" }),
+        windows: Some(WindowsMatch {
+            signer: Some("Anysphere"),
+            places: &[Place::LocalAppData(r"Programs\cursor\Cursor.exe"), Place::ProgramFiles(r"cursor\Cursor.exe")],
+        }),
         linux: &[],
-        normal_data: ("", ""),
-        boundaries: TERMINAL_AREAS,
-        source: "https://code.claude.com/docs/en/env-vars",
+        extensions: true,
+        private_home: false,
+        env: &[],
+        proof: &["d"],
+        sign_in: ONE_AT_A_TIME,
+        shared: "Rules and tool connections in the .cursor folder of your home folder are used by every copy.",
     },
     Adapter {
-        id: "codex-cli",
-        revision: 1,
-        product: "codex-cli",
-        product_name: "Codex CLI",
-        name: "Codex CLI",
-        route: RouteKind::Terminal,
-        gate: Gate::Documented,
-        mechanism: Mechanism::Terminal { command: "codex", variable: "CODEX_HOME" },
-        mac: None,
-        windows: None,
-        linux: &[],
-        normal_data: ("", ""),
-        boundaries: TERMINAL_AREAS,
-        source: "https://developers.openai.com/codex/auth/",
-    },
-    Adapter {
-        id: "kimi-code-cli",
-        revision: 1,
-        product: "kimi-code-cli",
-        product_name: "Kimi Code CLI",
-        name: "Kimi Code CLI",
-        route: RouteKind::Terminal,
-        gate: Gate::Documented,
-        mechanism: Mechanism::Terminal { command: "kimi", variable: "KIMI_CODE_HOME" },
-        mac: None,
-        windows: None,
-        linux: &[],
-        normal_data: ("", ""),
-        boundaries: {
-            let mut areas = TERMINAL_AREAS;
-            areas[0] =
-                (Unknown, "The maker documents that sign-ins move with this folder. Not tested with real accounts.");
-            areas[7] = (Shared, "Files in the .agents folder of your home folder are used by every profile.");
-            areas
-        },
-        source: "https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/data-locations.html",
+        id: "vs-code",
+        name: "VS Code",
+        mac: Some(MacMatch { bundle: "com.microsoft.VSCode", team: "UBF8T346G9" }),
+        windows: Some(WindowsMatch {
+            signer: Some("Microsoft Corporation"),
+            places: &[
+                Place::LocalAppData(r"Programs\Microsoft VS Code\Code.exe"),
+                Place::ProgramFiles(r"Microsoft VS Code\Code.exe"),
+            ],
+        }),
+        linux: &["/usr/share/code/code"],
+        extensions: true,
+        private_home: false,
+        env: &[("COPILOT_HOME", Value::Home)],
+        proof: &["d"],
+        sign_in: ONE_AT_A_TIME,
+        shared: "Some extensions keep files in your home folder, which every copy uses.",
     },
 ];
+
+const ANTIGRAVITY_NOTE: &str = "Each copy keeps its login in its own folder instead of the system's password store. Google's terms do not allow using several accounts to get around usage limits.";
 
 pub fn get(id: &str) -> Option<&'static Adapter> {
     ADAPTERS.iter().find(|a| a.id == id)
 }
 
-/// The adapter for a catalog record, if a reviewed one exists.
-pub fn for_catalog(id: &str) -> Option<&'static Adapter> {
-    get(id)
-}
-
-pub fn browsers() -> impl Iterator<Item = &'static Adapter> {
-    ADAPTERS.iter().filter(|a| a.route == RouteKind::Web)
-}
-
-/// Exactly what will be started. Built once, shown on request, then executed unchanged.
+/// Exactly what will be started.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaunchPlan {
     pub program: PathBuf,
     /// macOS app bundle, when the system should start it as an app.
     pub bundle: Option<PathBuf>,
     pub args: Vec<OsString>,
-    pub env: Vec<(String, PathBuf)>,
+    pub env: Vec<(String, OsString)>,
     /// The folder this copy must use. Also how its process is recognised later.
     pub data_dir: PathBuf,
-    /// Folders to create first.
     pub create: Vec<PathBuf>,
+    /// Things from the real home folder that a private one still needs: (existing item, link).
+    pub links: Vec<(PathBuf, PathBuf)>,
+    pub proof: Vec<PathBuf>,
 }
 
-pub enum Target<'a> {
-    Nothing,
-    /// `window` is shown in the browser's own title, so windows can be told apart.
-    Url {
-        url: &'a str,
-        window: &'a str,
-    },
-    Folder(&'a Path),
+/// Kept from the real home folder: Git identity, SSH keys, shell setup and, on macOS, the key that
+/// the app encrypts its own files with.
+const HOME_ITEMS: [&str; 5] = [".gitconfig", ".ssh", ".zshrc", ".zprofile", "Library/Keychains"];
+
+impl LaunchPlan {
+    /// The app as it starts without RunApart.
+    pub fn normal(app: &AppIdentity) -> Self {
+        Self {
+            program: app.starter.clone(),
+            bundle: (app.packaging == Packaging::MacBundle).then(|| app.path.clone()),
+            args: Vec::new(),
+            env: Vec::new(),
+            data_dir: PathBuf::new(),
+            create: Vec::new(),
+            links: Vec::new(),
+            proof: Vec::new(),
+        }
+    }
 }
 
 impl Adapter {
-    pub fn plan(&self, app: &AppIdentity, profile_dir: &Path, target: Target<'_>) -> Result<LaunchPlan> {
-        if !profile_dir.is_absolute() {
-            return Err(Error::blocked("The profile's folder must be a full path."));
+    /// Without what is in brackets.
+    pub fn short_name(&self) -> &'static str {
+        self.name.split(" (").next().unwrap_or(self.name)
+    }
+
+    /// A copy's name with its app, unless the name says it already: "Claude 2", but "Claude, Work".
+    pub fn title(&self, label: &str) -> String {
+        let short = self.short_name();
+        if label.starts_with(short) { label.to_owned() } else { format!("{short}, {label}") }
+    }
+
+    /// `home` is the person's real home folder.
+    pub fn plan(&self, app: &AppIdentity, dir: &Path, home: Option<&Path>) -> Result<LaunchPlan> {
+        if !dir.is_absolute() {
+            return Err(Error::blocked("The copy's folder must be a full path."));
         }
-        let data_dir = profile_dir.join("d");
-        let mut create = vec![data_dir.clone()];
-        let mut args: Vec<OsString> = Vec::new();
-        let mut env = Vec::new();
         let flag = |name: &str, dir: &Path| {
             let mut arg = OsString::from(name);
             arg.push("=");
             arg.push(dir);
             arg
         };
-        match self.mechanism {
-            Mechanism::Browser { .. } => {
-                args.push(flag("--user-data-dir", &data_dir));
-                args.extend(["--no-first-run", "--no-default-browser-check", "--new-window"].map(Into::into));
-                match target {
-                    // `http://127.0.0.1` is only used by the separation check itself.
-                    Target::Url { url, window }
-                        if url.starts_with("https://") || url.starts_with("http://127.0.0.1:") =>
-                    {
-                        args.push(format!("--window-name={window}").into());
-                        args.push(url.into());
-                    }
-                    Target::Nothing => {}
-                    _ => return Err(Error::blocked("A browser profile can only open a website.")),
+        let (data_dir, own_home) = (dir.join("d"), dir.join("h"));
+        let mut args = vec![flag("--user-data-dir", &data_dir)];
+        let mut create = vec![data_dir.clone()];
+        if self.extensions {
+            args.push(flag("--extensions-dir", &dir.join("e")));
+            args.push("--new-window".into());
+            create.push(dir.join("e"));
+        }
+        if self.id == "vs-code" {
+            // Otherwise every copy also uses `.vscode-shared` in the home folder.
+            args.push(flag("--shared-data-dir", &dir.join("s")));
+        }
+        let mut env: Vec<(String, OsString)> = Vec::new();
+        for (name, value) in self.env {
+            env.push((
+                (*name).to_owned(),
+                match value {
+                    Value::Data => data_dir.clone().into(),
+                    Value::Home => own_home.clone().into(),
+                    Value::Text(text) => (*text).into(),
+                },
+            ));
+        }
+        let mut links = Vec::new();
+        if self.private_home {
+            let text = own_home.to_string_lossy().into_owned();
+            env.push(("HOME".into(), own_home.clone().into()));
+            // The app's helper then keeps the login in a file in this home folder. Otherwise every
+            // copy would use the one entry in the system's password store.
+            env.push(("SSH_CONNECTION".into(), "127.0.0.1 50000 127.0.0.1 22".into()));
+            if app.packaging == Packaging::WindowsExe {
+                env.push(("SSH_CLIENT".into(), "127.0.0.1 50000 22".into()));
+                env.push(("USERPROFILE".into(), own_home.clone().into()));
+                if let (Some(drive), Some(rest)) = (text.get(..2).filter(|d| d.ends_with(':')), text.get(2..)) {
+                    env.push(("HOMEDRIVE".into(), drive.into()));
+                    env.push(("HOMEPATH".into(), rest.into()));
                 }
-            }
-            Mechanism::Desktop { extensions_dir, env: variables } => {
-                args.push(flag("--user-data-dir", &data_dir));
-                if extensions_dir {
-                    let dir = profile_dir.join("e");
-                    args.push(flag("--extensions-dir", &dir));
-                    args.push("--new-window".into());
-                    create.push(dir);
+                if let Some(git) = home.map(|h| h.join(".gitconfig")).filter(|g| g.is_file()) {
+                    env.push(("GIT_CONFIG_GLOBAL".into(), git.into()));
                 }
-                for (name, sub) in variables {
-                    let dir = profile_dir.join(sub);
-                    if !create.contains(&dir) {
-                        create.push(dir.clone());
-                    }
-                    env.push(((*name).to_owned(), dir));
-                }
-                match target {
-                    Target::Folder(folder) if extensions_dir => {
-                        if !folder.is_absolute() || !folder.is_dir() {
-                            return Err(Error::invalid(format!("{} is not a folder.", folder.display())));
-                        }
-                        args.push(folder.into());
-                    }
-                    Target::Nothing => {}
-                    _ => return Err(Error::blocked(format!("{} cannot open that.", self.name))),
-                }
-            }
-            Mechanism::Terminal { variable, .. } => {
-                env.push((variable.to_owned(), data_dir.clone()));
+            } else if let Some(home) = home {
+                links = HOME_ITEMS
+                    .iter()
+                    .map(|item| (home.join(item), own_home.join(item)))
+                    .filter(|(real, _)| real.exists())
+                    .collect();
             }
         }
+        if self.private_home || self.env.iter().any(|(_, v)| matches!(v, Value::Home)) {
+            create.push(own_home);
+        }
         Ok(LaunchPlan {
-            program: app.executable.clone(),
+            program: app.starter.clone(),
             bundle: (app.packaging == Packaging::MacBundle).then(|| app.path.clone()),
             args,
             env,
             data_dir,
             create,
+            links,
+            proof: self.proof.iter().map(|p| p.split('/').fold(dir.to_owned(), |dir, part| dir.join(part))).collect(),
         })
     }
 
-    /// Does this installed app belong to this adapter? `Err` explains a near miss.
-    pub fn matches(&self, app: &AppIdentity) -> Result<bool> {
-        match app.packaging {
+    /// Refuses an app that only calls itself by the same name.
+    pub fn check_maker(&self, app: &AppIdentity) -> Result<()> {
+        let trusted = match app.packaging {
             Packaging::MacBundle => {
-                let Some(want) = self.mac else {
-                    return Ok(false);
-                };
-                if app.identifier != want.bundle {
-                    return Ok(false);
-                }
-                self.check_signer(app, app.signer.as_deref() == Some(want.team))
+                self.mac.is_some_and(|m| app.identifier == m.bundle && app.signer.as_deref() == Some(m.team))
             }
-            Packaging::WindowsExe | Packaging::WindowsStore => {
-                let Some(want) = self.windows else {
-                    return Ok(false);
-                };
-                if !app.identifier.eq_ignore_ascii_case(want.exe) {
-                    return Ok(false);
-                }
-                let signed = app.signer.as_deref().is_some_and(|s| s.starts_with(want.signer));
-                self.check_signer(app, signed)?;
-                if app.packaging == Packaging::WindowsStore {
-                    return Err(Error::blocked(format!(
-                        "{} was installed as a Windows package. Windows starts packaged apps itself, so RunApart \
-cannot give each copy its own folder. Use the website route.",
-                        self.name
-                    )));
-                }
-                Ok(true)
-            }
-            Packaging::LinuxExe => Ok(self.linux.iter().any(|p| Path::new(p) == app.path)),
-        }
-    }
-
-    fn check_signer(&self, app: &AppIdentity, trusted: bool) -> Result<bool> {
+            Packaging::WindowsExe => self.windows.is_some_and(|w| {
+                w.signer.is_none_or(|want| app.signer.as_deref().is_some_and(|s| s.starts_with(want)))
+            }),
+            // Windows only installs a package under this name if the maker signed it.
+            Packaging::WindowsPackage | Packaging::LinuxExe => true,
+        };
         if trusted {
-            return Ok(true);
+            return Ok(());
         }
         Err(Error::blocked(format!(
-            "This app calls itself {}, but its signature is {}. RunApart will not open it.",
-            self.name,
-            app.signer.as_deref().map_or("missing or not valid".to_owned(), |s| format!("from {s}"))
+            "The installed {} is not signed by its maker, so RunApart will not open it. Install it again from the maker's website.",
+            self.name
         )))
     }
-}
-
-/// Finds the adapter for an inspected app.
-pub fn recognise(app: &AppIdentity) -> Result<Option<&'static Adapter>> {
-    for adapter in ADAPTERS {
-        if adapter.matches(app)? {
-            return Ok(Some(adapter));
-        }
-    }
-    Ok(None)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::Catalog;
 
-    fn mac_app(bundle: &str, team: Option<&str>) -> AppIdentity {
+    fn app(packaging: Packaging, identifier: &str, signer: Option<&str>) -> AppIdentity {
         AppIdentity {
-            name: "X".into(),
             version: "1".into(),
-            identifier: bundle.into(),
-            signer: team.map(Into::into),
+            identifier: identifier.into(),
+            signer: signer.map(Into::into),
             path: "/Applications/X.app".into(),
             executable: "/Applications/X.app/Contents/MacOS/X".into(),
-            packaging: Packaging::MacBundle,
+            starter: "/Applications/X.app/Contents/MacOS/X".into(),
+            packaging,
         }
     }
 
+    fn value<'a>(plan: &'a LaunchPlan, name: &str) -> Option<&'a OsString> {
+        plan.env.iter().find(|(n, _)| n == name).map(|(_, v)| v)
+    }
+
     #[test]
-    fn adapters_are_unique_and_point_to_catalog_products() {
-        let mut seen = std::collections::HashSet::new();
+    fn two_accounts_never_share_a_folder() {
+        let dir = std::env::temp_dir().join("My \"odd\" $(id) folder; ü");
         for adapter in ADAPTERS {
-            assert!(seen.insert(adapter.id));
-            assert!(Catalog::built_in().get(adapter.id).is_some(), "{}", adapter.id);
-            assert!(Catalog::built_in().get(adapter.product).is_some(), "{}", adapter.product);
-            assert!(adapter.source.starts_with("https://"));
+            let app = app(Packaging::MacBundle, "", None);
+            let plan = |name: &str| adapter.plan(&app, &dir.join(name), None).unwrap();
+            let (a, b) = (plan("a"), plan("b"));
+            assert_ne!(a.data_dir, b.data_dir);
+            assert_eq!(a.args[0].to_str().unwrap(), format!("--user-data-dir={}", a.data_dir.display()));
+            for path in a.create.iter().chain(&a.proof) {
+                assert!(path.starts_with(dir.join("a")), "{}: {}", adapter.id, path.display());
+            }
+            // Every folder named in the start itself belongs to this account alone.
+            for (name, value) in a.env.iter().filter(|(_, v)| Path::new(v).is_absolute()) {
+                assert!(Path::new(value).starts_with(dir.join("a")), "{}: {name}", adapter.id);
+            }
+            assert!(adapter.plan(&app, Path::new("relative"), None).is_err());
         }
     }
 
     #[test]
-    fn no_untested_sign_in_is_called_separate() {
-        for adapter in ADAPTERS.iter().filter(|a| a.route != RouteKind::Web) {
-            assert_ne!(adapter.boundaries[0].0, Separate, "{}", adapter.id);
-        }
+    fn ids_are_unique_and_every_app_has_its_words() {
+        let ids: std::collections::HashSet<_> = ADAPTERS.iter().map(|a| a.id).collect();
+        assert_eq!(ids.len(), ADAPTERS.len());
+        assert!(ADAPTERS.iter().all(|a| !a.sign_in.is_empty() && !a.shared.is_empty() && !a.proof.is_empty()));
     }
 
     #[test]
-    fn an_imitation_is_refused_by_signature() {
-        let good = mac_app("com.google.Chrome", Some("EQHXZ8M8AV"));
-        assert_eq!(recognise(&good).unwrap().unwrap().id, "google-chrome");
-        for signer in [None, Some("AAAAAAAAAA")] {
-            assert!(matches!(recognise(&mac_app("com.google.Chrome", signer)), Err(Error::Blocked(_))));
-        }
-        assert!(recognise(&mac_app("com.example.other", None)).unwrap().is_none());
-    }
-
-    #[test]
-    fn similar_names_stay_different_products() {
-        let app = mac_app("com.google.antigravity", Some("EQHXZ8M8AV"));
-        let ide = mac_app("com.google.antigravity-ide", Some("EQHXZ8M8AV"));
-        assert_eq!(recognise(&app).unwrap().unwrap().id, "google-antigravity-app");
-        assert_eq!(recognise(&ide).unwrap().unwrap().id, "google-antigravity-ide");
-    }
-
-    #[test]
-    fn store_packages_are_refused_with_a_reason() {
-        let app = AppIdentity {
-            identifier: "claude.exe".into(),
-            signer: Some("Anthropic, PBC".into()),
-            packaging: Packaging::WindowsStore,
-            ..mac_app("", None)
-        };
-        let message = recognise(&app).unwrap_err().to_string();
-        assert!(message.contains("Windows package"), "{message}");
-    }
-
-    #[test]
-    fn every_value_is_one_argument_and_profiles_never_share_a_folder() {
-        let app = mac_app("com.google.Chrome", Some("EQHXZ8M8AV"));
-        let base = std::env::temp_dir().join("My \"odd\" $(id) folder; ü");
-        let chrome = get("google-chrome").unwrap();
-        let a =
-            chrome.plan(&app, &base.join("a"), Target::Url { url: "https://example.com/", window: "Work" }).unwrap();
-        let b =
-            chrome.plan(&app, &base.join("b"), Target::Url { url: "https://example.com/", window: "Work" }).unwrap();
-        assert_eq!(a.args[0].to_str().unwrap(), format!("--user-data-dir={}", base.join("a").join("d").display()));
-        assert_ne!(a.data_dir, b.data_dir);
-        assert_eq!(a.args.last().unwrap(), "https://example.com/");
-        for bad in ["--load-extension=/x", "http://example.com/", "file:///x", "javascript:x"] {
-            assert!(chrome.plan(&app, &base, Target::Url { url: bad, window: "Work" }).is_err(), "{bad}");
-        }
-        assert!(chrome.plan(&app, Path::new("relative"), Target::Nothing).is_err());
-    }
-
-    #[test]
-    fn desktop_plans_move_every_known_folder() {
-        let app = mac_app("com.anthropic.claudefordesktop", Some("Q6L2SF6YDW"));
+    fn chatgpt_moves_both_of_its_folders() {
         let dir = std::env::temp_dir().join("p");
-        let plan = get("claude-desktop").unwrap().plan(&app, &dir, Target::Nothing).unwrap();
-        assert_eq!(plan.env, vec![("CLAUDE_USER_DATA_DIR".to_owned(), dir.join("d"))]);
-        assert!(plan.args[0].to_str().unwrap().starts_with("--user-data-dir="));
-        let plan = get("vs-code").unwrap().plan(&app, &dir, Target::Nothing).unwrap();
-        assert_eq!(plan.create, vec![dir.join("d"), dir.join("e")]);
-        assert!(get("claude-desktop").unwrap().plan(&app, &dir, Target::Folder(&dir)).is_err());
+        let plan = get("chatgpt-desktop").unwrap().plan(&app(Packaging::MacBundle, "", None), &dir, None).unwrap();
+        assert_eq!(value(&plan, "CODEX_HOME").unwrap(), dir.join("h").as_os_str());
+        assert_eq!(value(&plan, "CODEX_ELECTRON_USER_DATA_PATH").unwrap(), dir.join("d").as_os_str());
+        assert_eq!(plan.proof, vec![dir.join("d"), dir.join("h")]);
+    }
+
+    #[test]
+    fn antigravity_gets_a_home_folder_of_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join(".gitconfig"), "").unwrap();
+        let dir = tmp.path().join("p");
+        let antigravity = get("google-antigravity-app").unwrap();
+        let plan = antigravity.plan(&app(Packaging::MacBundle, "", None), &dir, Some(tmp.path())).unwrap();
+        assert_eq!(value(&plan, "HOME").unwrap(), dir.join("h").as_os_str());
+        assert!(value(&plan, "SSH_CONNECTION").is_some());
+        assert_eq!(plan.links, vec![(tmp.path().join(".gitconfig"), dir.join("h").join(".gitconfig"))]);
+        let plan = antigravity.plan(&app(Packaging::WindowsExe, "", None), &dir, Some(tmp.path())).unwrap();
+        assert_eq!(value(&plan, "USERPROFILE").unwrap(), dir.join("h").as_os_str());
+        assert!(plan.links.is_empty());
+        assert_eq!(value(&plan, "GIT_CONFIG_GLOBAL").unwrap(), tmp.path().join(".gitconfig").as_os_str());
+    }
+
+    #[test]
+    fn an_imitation_is_refused() {
+        let claude = get("claude-desktop").unwrap();
+        let mac = |signer| claude.check_maker(&app(Packaging::MacBundle, "com.anthropic.claudefordesktop", signer));
+        assert!(mac(Some("Q6L2SF6YDW")).is_ok());
+        assert!(mac(None).is_err());
+        assert!(mac(Some("AAAAAAAAAA")).is_err());
+        assert!(claude.check_maker(&app(Packaging::WindowsExe, "claude.exe", Some("Someone"))).is_err());
+        assert!(claude.check_maker(&app(Packaging::WindowsExe, "claude.exe", Some("Anthropic, PBC"))).is_ok());
     }
 }

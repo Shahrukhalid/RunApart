@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, RichText, Shadow,
-    Stroke, TextStyle, Theme, Ui, vec2,
+    Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, RichText, Shadow, Stroke,
+    TextStyle, Theme, Ui, vec2,
 };
 use egui_phosphor::regular as ph;
 use runapart_core::model::{ProfileColor, ProfileIcon};
@@ -17,18 +17,14 @@ pub mod space {
     pub const M: f32 = 12.0;
     pub const L: f32 = 16.0;
     pub const XL: f32 = 24.0;
-    pub const XXL: f32 = 32.0;
 }
 
-pub const SIDEBAR: f32 = 208.0;
-pub const RAIL: f32 = 60.0;
 pub const TOOLBAR: f32 = 56.0;
 pub const ROW: f32 = 56.0;
-pub const DETAILS: f32 = 344.0;
-/// Below this width the sidebar shrinks to icons and details take the whole page.
-pub const NARROW: f32 = 900.0;
-/// Lists stop growing here, and the toolbar with them.
-pub const WIDEST: f32 = 1200.0;
+/// Free space at the sides of a narrow window.
+pub const INSET: f32 = 20.0;
+/// Wider than this, lines get hard to follow, so the column stays in the middle.
+pub const COLUMN: f32 = 760.0;
 
 pub const CONTROL_RADIUS: u8 = 8;
 pub const PANEL_RADIUS: u8 = 12;
@@ -205,7 +201,7 @@ pub fn install(ctx: &Context) {
     }
 }
 
-/// Fill of a profile's mark. White symbols stay readable on every one, in both themes.
+/// Fill of an account's mark. White symbols stay readable on every one, in both themes.
 pub fn color(c: ProfileColor) -> Color32 {
     match c {
         ProfileColor::Blue => rgb(0x2b63d9),
@@ -265,10 +261,6 @@ pub fn font(size: f32, family: FontFamily) -> FontId {
     FontId::new(size, family)
 }
 
-pub fn no_edge() -> egui::Stroke {
-    Stroke::NONE
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,6 +289,7 @@ mod tests {
                 check(p.control, back, 3.0);
             }
             check(p.on_accent, p.accent, 4.5);
+            check(p.accent, p.selected, 4.5);
         }
     }
 

@@ -6,14 +6,13 @@ $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select
 
 # The C runtime is linked in, so nothing else has to be installed.
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
-cargo build --release --locked -p runapart -p runapart-core
+cargo build --release --locked -p runapart
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 $out = 'dist\windows\RunApart'
 if (Test-Path dist) { Remove-Item dist -Recurse -Force }
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item target\release\runapart.exe "$out\RunApart.exe"
-Copy-Item target\release\runapart-cli.exe $out
 python packaging\notices.py | Out-File -Encoding utf8 "$out\THIRD-PARTY.txt"
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 

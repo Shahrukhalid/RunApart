@@ -1,9 +1,6 @@
 //! The few things each system does its own way.
 
-use std::path::{Path, PathBuf};
-
-use crate::adapter::Adapter;
-use crate::error::Result;
+use std::path::Path;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -21,15 +18,9 @@ mod linux;
 use linux as imp;
 
 pub use imp::{
-    app_icon, ask_to_close, create_shortcut, find_installed, focus, inspect, installed_apps, local_data_dir,
-    managed_data_folder, normal_data_dir, opens_at_login, reduce_motion, set_open_at_login, spawn,
+    app_icon, ask_to_close, create_shortcut, find, focus, has_window, home_dir, local_data_dir, opens_at_login,
+    reduce_motion, set_open_at_login, short_data_dir, spawn,
 };
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InstalledApp {
-    pub name: String,
-    pub path: PathBuf,
-}
 
 pub fn os_and_arch() -> (&'static str, &'static str) {
     (std::env::consts::OS, std::env::consts::ARCH)
@@ -39,19 +30,18 @@ pub fn os_version() -> String {
     sysinfo::System::long_os_version().unwrap_or_else(|_| std::env::consts::OS.to_owned())
 }
 
-/// Names of variables a child must not inherit: another profile's folder, provider keys that would
-/// silently decide which account is used, and switches that change how Electron apps start.
+/// Names of variables a copy must not inherit: another account's folder, keys that would silently
+/// decide which account is used, and switches that change how these apps start.
 pub fn must_not_inherit(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
-    const PREFIXES: [&str; 11] = [
+    const PREFIXES: [&str; 10] = [
+        "COPILOT_",
         "CLAUDE",
         "ANTHROPIC_",
         "CODEX_",
         "OPENAI_",
-        "KIMI_",
-        "MOONSHOT_",
-        "DEEPSEEK_",
         "GEMINI_",
+        "ANTIGRAVITY_",
         "CURSOR_",
         "VSCODE_",
         "ELECTRON_",
@@ -72,11 +62,6 @@ pub fn safe_file_name(text: &str) -> String {
             && (stem.starts_with("COM") || stem.starts_with("LPT"))
             && stem.ends_with(|c: char| c.is_ascii_digit()));
     if cleaned.is_empty() || reserved { format!("Profile {cleaned}").trim().to_owned() } else { cleaned.to_owned() }
-}
-
-/// Existing usual locations of an adapter's app, for one that was not chosen by hand.
-pub fn find_and_inspect(adapter: &Adapter) -> Option<Result<crate::model::AppIdentity>> {
-    find_installed(adapter).map(|path| inspect(&path))
 }
 
 pub fn exists(path: &Path) -> bool {

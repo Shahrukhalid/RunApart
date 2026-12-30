@@ -5,56 +5,34 @@ use std::process::{Command, Stdio};
 
 use uuid::Uuid;
 
-use super::InstalledApp;
 use crate::adapter::{Adapter, LaunchPlan};
 use crate::error::{Error, Result};
 use crate::model::{AppIdentity, Packaging};
 
-fn home() -> Option<PathBuf> {
+pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
 pub fn local_data_dir() -> Option<PathBuf> {
-    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| Some(home()?.join(".local/share")))
+    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| Some(home_dir()?.join(".local/share")))
 }
 
-pub fn normal_data_dir(adapter: &Adapter) -> Option<PathBuf> {
-    (!adapter.normal_data.1.is_empty()).then(|| home().map(|h| h.join(".config").join(adapter.normal_data.1)))?
-}
-
-pub fn find_installed(adapter: &Adapter) -> Option<PathBuf> {
-    adapter.linux.iter().map(PathBuf::from).find(|p| p.is_file())
-}
-
-pub fn installed_apps() -> Vec<InstalledApp> {
-    crate::adapter::ADAPTERS
-        .iter()
-        .filter_map(|a| Some(InstalledApp { name: a.name.into(), path: find_installed(a)? }))
-        .collect()
-}
-
-pub fn inspect(path: &Path) -> Result<AppIdentity> {
-    let meta = std::fs::metadata(path).map_err(Error::io(path))?;
-    if !meta.is_file() {
-        return Err(Error::invalid(format!("{} is not a program.", path.display())));
-    }
-    let name = crate::bundle::file_label(path);
-    // No version information exists in the file, so its date stands in for one.
-    let stamp =
-        meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-    Ok(AppIdentity {
-        identifier: name.clone(),
-        name,
-        version: format!("build {stamp}-{}", meta.len()),
-        signer: None,
-        path: path.to_owned(),
-        executable: std::fs::canonicalize(path).map_err(Error::io(path))?,
-        packaging: Packaging::LinuxExe,
-    })
-}
-
-pub fn managed_data_folder(_adapter: &Adapter) -> Option<String> {
+pub fn short_data_dir() -> Option<PathBuf> {
     None
+}
+
+pub fn find(adapter: &Adapter) -> Option<Result<AppIdentity>> {
+    let path = adapter.linux.iter().map(PathBuf::from).find(|p| p.is_file())?;
+    let executable = std::fs::canonicalize(&path).ok()?;
+    Some(Ok(AppIdentity {
+        version: "unknown".into(),
+        identifier: crate::bundle::file_label(&path),
+        signer: None,
+        starter: path.clone(),
+        path,
+        executable,
+        packaging: Packaging::LinuxExe,
+    }))
 }
 
 pub fn spawn(plan: &LaunchPlan) -> Result<Option<u32>> {
@@ -87,6 +65,11 @@ pub fn focus(_pid: u32) -> bool {
 pub fn ask_to_close(pid: u32) -> bool {
     // SAFETY: plain system call with a process number and a constant.
     unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) == 0 }
+}
+
+/// Being asked to quit is enough here, so an app that stays open has a reason.
+pub fn has_window(_pid: u32) -> bool {
+    true
 }
 
 pub fn reduce_motion() -> bool {
