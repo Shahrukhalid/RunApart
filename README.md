@@ -7,8 +7,8 @@
 </picture>
 </p>
 
-[![Checks](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Shahrukhalid/RunApart?color=2454CE&labelColor=0E1830)](https://github.com/Shahrukhalid/RunApart/releases/latest)
+[![Checks](https://github.com/nexonic-technologies/RunApart/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nexonic-technologies/RunApart/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/nexonic-technologies/RunApart?color=2454CE&labelColor=0E1830)](https://github.com/nexonic-technologies/RunApart/releases/latest)
 [![For macOS and Windows](https://img.shields.io/static/v1?label=for&message=macOS%20and%20Windows&color=2454CE&labelColor=0E1830)](#install)
 [![Made with Rust](https://img.shields.io/static/v1?label=made%20with&message=Rust&color=2454CE&labelColor=0E1830)](docs/ARCHITECTURE.md)
 
@@ -16,7 +16,7 @@
 
 These apps normally give you one window with one account. RunApart starts the app you already have again, as a separate copy, and keeps the copies apart. RunApart itself needs no account and does not track you.
 
-[**Download**](https://github.com/Shahrukhalid/RunApart/releases/latest) | [How it works](#how-it-works) | [Apps](#apps) | [Install](#install) | [Help](#help) | [Privacy](#privacy)
+[**Download**](https://github.com/nexonic-technologies/RunApart/releases/latest) | [How it works](#how-it-works) | [Apps](#apps) | [Install](#install) | [Help](#help) | [Privacy](#privacy)
 
 ## How it works
 
@@ -68,7 +68,7 @@ This is how it looks on a real Mac, with four Claude, three ChatGPT and one Anti
 | Grok Build (Cursor) | Yes | Yes |
 | VS Code | Yes | Yes |
 
-An app is missing? [Ask for it](https://github.com/Shahrukhalid/RunApart/issues/new?template=app-request.yml).
+An app is missing? [Ask for it](https://github.com/nexonic-technologies/RunApart/issues/new?template=app-request.yml).
 
 <details>
 <summary><b>What was tested, and what not</b></summary>
@@ -80,7 +80,7 @@ With the real apps, on macOS 15 and Windows Server 2025: separate copies of each
 | macOS | 4 | 3 | 2 |
 | Windows, beside the normal Claude and ChatGPT | 3 | 2 | 1 |
 
-These tests did not sign in. **Signing in with real accounts has not been tested by us yet**, so please [report it](https://github.com/Shahrukhalid/RunApart/issues/new?template=problem.yml) if a copy shows the wrong account.
+These tests did not sign in. **Signing in with real accounts has not been tested by us yet**, so please [report it](https://github.com/nexonic-technologies/RunApart/issues/new?template=problem.yml) if a copy shows the wrong account.
 
 </details>
 
@@ -99,7 +99,7 @@ Whether several accounts are allowed is up to each service. Please check its ter
 
 ## Install
 
-Get the file for your computer from [the latest release](https://github.com/Shahrukhalid/RunApart/releases/latest).
+Get the file for your computer from [the latest release](https://github.com/nexonic-technologies/RunApart/releases/latest).
 
 | | File | First start |
 |---|---|---|
@@ -141,7 +141,7 @@ Close the copy, open its menu with the three dots and choose **Remove**. Its fol
 <details>
 <summary><b>Something else is wrong</b></summary>
 
-**Settings, Copy support summary** copies the versions of your apps, without names or accounts. Paste it into a [problem report](https://github.com/Shahrukhalid/RunApart/issues/new?template=problem.yml).
+**Settings, Copy support summary** copies the versions of your apps, without names or accounts. Paste it into a [problem report](https://github.com/nexonic-technologies/RunApart/issues/new?template=problem.yml).
 
 </details>
 
