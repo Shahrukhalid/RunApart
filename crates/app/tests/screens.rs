@@ -1268,3 +1268,45 @@ fn audit_rename_reply_does_not_discard_another_draft() {
     tell(&mut h, Event::Renamed(Ok(())));
     assert!(has(&h, "Name of this profile"), "reply for ChatGPT closed Claude edit");
 }
+
+/// The window is closed right after a click on Open. What was asked for still starts, then the
+/// program ends, and nothing of it stays behind.
+#[test]
+fn closing_the_window_finishes_what_was_asked_for() {
+    use egui::{ViewportCommand as Command, ViewportEvent, ViewportId};
+    let step = |h: &mut Harness<'static, App>, close: bool| -> Vec<Command> {
+        let events = &mut h.input_mut().viewports.entry(ViewportId::ROOT).or_default().events;
+        events.clear();
+        if close {
+            events.push(ViewportEvent::Close);
+        }
+        h.step();
+        let commands = h.output().viewport_output[&ViewportId::ROOT].commands.clone();
+        h.input_mut().viewports.entry(ViewportId::ROOT).or_default().events.clear();
+        commands
+    };
+    // With nothing going on, it simply closes, whatever is open.
+    let mut h = harness(sample(), vec2(1040.0, 680.0));
+    assert!(!step(&mut h, true).contains(&Command::CancelClose));
+
+    act(&mut h, Action::Open(vec![id(3)]));
+    let op = last(&h, "open");
+    let commands = step(&mut h, true);
+    assert!(commands.contains(&Command::CancelClose) && commands.contains(&Command::Visible(false)), "{commands:?}");
+    assert!(!step(&mut h, false).contains(&Command::Close), "it is still starting");
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, op, Event::Opened(id(3), Ok(Opened::Started(3))));
+    assert!(step(&mut h, false).contains(&Command::Close));
+
+    // It did not work. The window comes back and says so.
+    let mut h = harness(sample(), vec2(1040.0, 680.0));
+    act(&mut h, Action::Open(vec![id(3)]));
+    let op = last(&h, "open");
+    step(&mut h, true);
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, op, Event::Opened(id(3), Err(Error::launch("The app closed again right away."))));
+    let commands = step(&mut h, false);
+    assert!(commands.contains(&Command::Visible(true)) && !commands.contains(&Command::Close), "{commands:?}");
+    h.run_steps(4);
+    assert!(has(&h, "closed again right away"));
+}

@@ -59,6 +59,7 @@ fn main() -> eframe::Result {
             let mut app = App::new(&cc.egui_ctx, engine, problem);
             app.ground = glass::lay(cc);
             app.picture = picture;
+            app.hide = cc.winit_window().cloned().map(|window| Box::new(move || window.set_visible(false)) as Box<_>);
             Ok(Box::new(app))
         }),
     )

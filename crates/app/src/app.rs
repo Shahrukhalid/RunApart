@@ -270,6 +270,14 @@ pub struct App {
     /// What was sent to the engine. Tests use it to prove that nothing is sent twice.
     sent: Vec<(&'static str, u64)>,
     looked_at: Option<Instant>,
+    /// The window is closed already, and only what was being opened is still finished.
+    leaving: bool,
+    /// Something went wrong meanwhile that a person has to see.
+    trouble: bool,
+    /// Said once: copies do not need RunApart.
+    told_free: bool,
+    /// Takes the window off the screen when the system ends the program without asking.
+    pub hide: Option<Box<dyn Fn()>>,
     was_focused: bool,
     applied: Option<Settings>,
     placed: bool,
@@ -505,6 +513,7 @@ impl App {
                     }
                 }
                 self.held = Some((ids, free));
+                self.trouble = true;
             }
             Event::NormalOpened(app, result) => {
                 if self.opening_normal.get(app) != Some(&op) {
@@ -514,7 +523,10 @@ impl App {
                 match result {
                     Ok(Opened::NotShown | Opened::PerhapsTwice) => self.say(Tone::Info, NOT_SHOWN),
                     Ok(_) => {}
-                    Err(e) => self.say(Tone::Bad, e.to_string()),
+                    Err(e) => {
+                        self.trouble = true;
+                        self.say(Tone::Bad, e.to_string());
+                    }
                 }
             }
             Event::Closed(id, result) => {
@@ -608,6 +620,7 @@ impl App {
     /// The copies that were made stay, whatever happened to the others.
     fn created(&mut self, app: &'static str, results: Vec<Result<Profile>>) {
         let mut made = VecDeque::new();
+        self.trouble |= results.iter().any(Result::is_err);
         for result in results {
             match result {
                 Ok(profile) => made.push_back(profile.id),
@@ -694,10 +707,16 @@ impl App {
         let app = self.profile(id).map(|p| p.app.clone());
         let Some(problem) = problem else {
             self.problems.remove(&id);
+            if let Some(name) = self.profile(id).map(|p| p.label.clone())
+                && !std::mem::replace(&mut self.told_free, true)
+            {
+                self.say(Tone::Good, format!("{name} is open. It stays open when you close RunApart."));
+            }
             app.iter().for_each(|app| self.queue.fine(app, id));
             return;
         };
         self.problems.insert(id, problem);
+        self.trouble = true;
         // Whatever went wrong would go wrong with the next new one too.
         if let Some(app) = app {
             self.queue.pause(&app, id, Pause::Trouble);
@@ -994,11 +1013,63 @@ impl App {
         self.send(op, "open", |j, op| j.open(op, ids, way, whatever_memory));
     }
 
+    // ---- Leaving ------------------------------------------------------------------------------
+
+    /// Open copies need nothing from RunApart, so closing its window is the end of it. Only what
+    /// was asked for a moment ago and has not started yet is finished first, with the window gone.
+    /// If that needs an answer, the window comes back.
+    fn leave(&mut self, ctx: &Context) {
+        let asked = ctx.input(|i| i.viewport().close_requested());
+        if !self.leaving {
+            if asked && self.is_starting() {
+                (self.leaving, self.trouble) = (true, false);
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            }
+        } else if self.trouble {
+            self.leaving = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        } else if !self.is_starting() {
+            if !asked {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        } else if asked {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+    }
+
+    fn is_starting(&self) -> bool {
+        // New copies are made first and opened by an action after that.
+        !(self.opening.is_empty()
+            && self.opening_normal.is_empty()
+            && self.creating.is_empty()
+            && self.actions.is_empty())
+    }
+
+    /// Quit from the menu of a Mac ends the program without asking first.
+    fn finish_starting(&mut self) {
+        let Some(ctx) = self.jobs.as_ref().map(|jobs| jobs.reply().context().clone()) else { return };
+        if !self.is_starting() {
+            return;
+        }
+        if let Some(hide) = &self.hide {
+            hide();
+        }
+        let begin = Instant::now();
+        while self.is_starting() && begin.elapsed() < Duration::from_secs(40) {
+            std::thread::sleep(Duration::from_millis(50));
+            self.receive(&ctx);
+            self.carry_out();
+        }
+    }
+
     // ---- Drawing ------------------------------------------------------------------------------
 
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.receive(&ctx);
+        self.leave(&ctx);
         self.fit_on_screen(&ctx);
         self.follow_settings(&ctx);
         self.notice_updates(&ctx);
@@ -1174,6 +1245,17 @@ fn placement(screen: egui::Vec2, window: egui::Rect) -> Option<(egui::Vec2, egui
 }
 
 impl eframe::App for App {
+    /// Also called while the window is gone.
+    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        if self.leaving {
+            self.receive(ctx);
+            self.carry_out();
+            self.leave(ctx);
+        }
+    }
+    fn on_exit(&mut self) {
+        self.finish_starting();
+    }
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
     }

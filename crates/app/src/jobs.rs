@@ -122,6 +122,10 @@ impl Reply {
         self.clock.fetch_add(1, Ordering::Relaxed)
     }
 
+    pub fn context(&self) -> &Context {
+        &self.ctx
+    }
+
     /// The same way back, for another request.
     pub fn for_request(&self, op: u64) -> Self {
         Self { op, ..self.clone() }

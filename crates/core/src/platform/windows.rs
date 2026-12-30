@@ -318,20 +318,24 @@ fn registry_text(root: HKEY, key: &str, value: &str) -> Option<String> {
 pub fn spawn(plan: &LaunchPlan) -> Result<Option<u32>> {
     const DETACHED_PROCESS: u32 = 0x8;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     let mut command = Command::new(&plan.program);
     for (name, _) in std::env::vars_os() {
         if name.to_str().is_some_and(super::must_not_inherit) {
             command.env_remove(name);
         }
     }
+    // The app has to outlive RunApart, also when RunApart was started by something that ends all it
+    // started. Not every such group lets go of its members, so the second try does without.
     let child = command
         .args(&plan.args)
         .envs(plan.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB)
         .spawn()
+        .or_else(|_| command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP).spawn())
         .map_err(Error::io(&plan.program))?;
     Ok(Some(child.id()))
 }

@@ -614,3 +614,43 @@ fn what_changed_since_the_click_counts() {
     engine.put_away(copy.id).unwrap();
     assert!(engine.open_as(copy.id, Way::Together).is_err(), "it is put away now");
 }
+
+/// RunApart in a process of its own: opens the copies of a list and ends. Started by the test below.
+#[test]
+#[ignore = "a part of copies_go_on_without_runapart"]
+fn opens_everything_and_ends() {
+    let from = |name: &str| std::env::var_os(name).map(PathBuf::from).expect(name);
+    let app = install(&from("RUNAPART_TRIAL_APP"), "honest");
+    let engine = Engine::new(DataRoot::open(from("RUNAPART_TRIAL_DATA")).unwrap()).with_stand_in(APP, app);
+    for profile in engine.metadata().unwrap().profiles {
+        assert!(matches!(engine.open(profile.id).unwrap(), Opened::Started(_)));
+    }
+}
+
+/// Nobody has to keep RunApart open for the copies it opened.
+#[test]
+fn copies_go_on_without_runapart() {
+    let desk = desk("honest");
+    let copies = [desk.add(), desk.add(), desk.add()];
+    let home = desk.normal.parent().unwrap();
+    let ended = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "--ignored", "opens_everything_and_ends"])
+        .env("RUNAPART_TRIAL_APP", home)
+        .env("RUNAPART_TRIAL_DATA", home.with_file_name("RunApart data ü"))
+        .output()
+        .unwrap();
+    let words = String::from_utf8_lossy(&ended.stdout);
+    assert!(ended.status.success() && words.contains("1 passed"), "{words}");
+
+    // The process that opened them is gone. They are not, and are still the same a while later.
+    let pids = || copies.each_ref().map(|copy| desk.pid(copy).expect("it is still open"));
+    let before = pids();
+    std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(pids(), before);
+    assert_eq!(desk.running(), 3);
+    // Opened again, RunApart knows them, does not start them twice, and can close one.
+    for copy in &copies {
+        assert!(!matches!(desk.engine.open(copy.id).unwrap(), Opened::Started(_)));
+    }
+    assert_eq!(pids(), before);
+}
