@@ -2,10 +2,12 @@
 //! save pictures: `RUNAPART_PICTURES=<folder> cargo test -p runapart --test screens`.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, PoisonError};
 
-use eframe::egui::{self, Key, Theme, vec2};
-use egui_kittest::Harness;
+use eframe::egui::{self, Key, TexturesDelta, Theme, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::{Harness, LazyRenderer, TestRenderer};
+use image::RgbaImage;
 use runapart_app::app::{Action, App, Page};
 use runapart_app::jobs::{Event, Message, Snapshot};
 use runapart_core::Error;
@@ -94,6 +96,33 @@ fn states(open: &[u128], all: u128) -> HashMap<Uuid, RunState> {
     (1..=all).map(|n| (id(n), state(n))).collect()
 }
 
+/// Starts the drawing only for a test that wants a picture, and never two at the same moment.
+/// Twenty tests that all started and stopped their own now and then brought the whole program down
+/// on Windows (0xc0000005), and drawing side by side takes too long without a graphics card.
+#[derive(Default)]
+struct OneAtATime(Option<LazyRenderer>);
+
+static DRAWING: Mutex<()> = Mutex::new(());
+
+impl TestRenderer for OneAtATime {
+    fn handle_delta(&mut self, delta: &mut TexturesDelta) {
+        let _one = DRAWING.lock().unwrap_or_else(PoisonError::into_inner);
+        self.0.get_or_insert_default().handle_delta(delta);
+    }
+
+    fn render(&mut self, ctx: &egui::Context, output: &egui::FullOutput) -> Result<RgbaImage, String> {
+        let _one = DRAWING.lock().unwrap_or_else(PoisonError::into_inner);
+        self.0.get_or_insert_default().render(ctx, output)
+    }
+}
+
+impl Drop for OneAtATime {
+    fn drop(&mut self) {
+        let _one = DRAWING.lock().unwrap_or_else(PoisonError::into_inner);
+        self.0.take();
+    }
+}
+
 fn harness(app: App, theme: Theme, size: egui::Vec2) -> Harness<'static, App> {
     let mut ready = false;
     let draw = move |ui: &mut egui::Ui, app: &mut App| {
@@ -106,7 +135,7 @@ fn harness(app: App, theme: Theme, size: egui::Vec2) -> Harness<'static, App> {
         app.show(ui);
     };
     let builder = Harness::builder().with_size(size).with_pixels_per_point(2.0).with_theme(theme);
-    let mut harness = builder.wgpu().build_ui_state(draw, app);
+    let mut harness = builder.renderer(OneAtATime::default()).build_ui_state(draw, app);
     harness.run_steps(6);
     harness
 }
