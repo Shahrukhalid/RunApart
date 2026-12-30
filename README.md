@@ -3,7 +3,7 @@
   <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/readme/still/hero-phone.svg">
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/still/hero.svg">
   <source media="(max-width: 600px)" srcset="docs/readme/hero-phone.svg">
-  <img src="docs/readme/hero.svg" alt="RunApart. The number box goes from 1 to 4, and four separate Claude windows come apart, each signed in to its own account." width="100%">
+  <img src="docs/readme/hero.svg" alt="RunApart. The number box goes from 1 to 4, and four separate Claude windows come apart, each with its own data." width="100%">
 </picture>
 </p>
 
@@ -12,9 +12,9 @@
 [![For macOS and Windows](https://img.shields.io/static/v1?label=for&message=macOS%20and%20Windows&color=2454CE&labelColor=0E1830)](#install)
 [![Made with Rust](https://img.shields.io/static/v1?label=made%20with&message=Rust&color=2454CE&labelColor=0E1830)](docs/ARCHITECTURE.md)
 
-**Open as many copies of Claude, ChatGPT, Antigravity and similar desktop apps as you like, at the same time. Each copy has its own login, chats and settings.**
+**Open as many copies of Claude, ChatGPT and similar desktop apps as you like, at the same time. Each copy keeps its data in its own folder, so you can sign in to another account in each.**
 
-These apps normally give you one window with one account. RunApart starts the app you already have again, as a separate copy, and keeps the copies apart. RunApart itself needs no account and does not track you.
+These apps normally give you one window with one account. RunApart starts the app you already have again, as a separate copy. RunApart itself needs no account and does not track you. It cannot see which account a window shows, so look at the account in each window before you use it.
 
 [**Download**](https://github.com/Shahrukhalid/RunApart/releases/latest) | [How it works](#how-it-works) | [Apps](#apps) | [Install](#install) | [Help](#help) | [Privacy](#privacy)
 
@@ -25,13 +25,13 @@ These apps normally give you one window with one account. RunApart starts the ap
   <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/readme/still/how-it-works-phone.svg">
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/still/how-it-works.svg">
   <source media="(max-width: 600px)" srcset="docs/readme/how-it-works-phone.svg">
-  <img src="docs/readme/how-it-works.svg" alt="Three steps. Choose how many copies you want. Sign in once in each, with its own account. Next time, open everything with one click." width="100%">
+  <img src="docs/readme/how-it-works.svg" alt="Three steps. Choose how many copies you want. Sign in, one after another. Next time, open everything with one click." width="100%">
 </picture>
 </p>
 
 1. **Choose how many.** Next to each app, use − and + or type the number, then click **Open new copy**.
-2. **Sign in once** in each new window, with another account.
-3. **Open everything** next time. The copies stay in your list, still signed in.
+2. **Sign in** to the new window and click **I am signed in**. The next copy opens then, so accounts do not get mixed up on the way. If a window shows the wrong account, click **Wrong account** and the others wait.
+3. **Open everything** next time. Copies that you confirmed and that were seen using their own folder start together, one after another.
 
 Copies get names like Claude 2 and Claude 3. Rename them as you like, for example to Work. There is no fixed limit; every copy needs about as much memory as the app itself.
 
@@ -48,14 +48,14 @@ Copies get names like Claude 2 and Claude 3. Rename them as you like, for exampl
 
 | One app, one account | With RunApart |
 |---|---|
-| Sign out, sign in, again and again | Every account stays open in its own window |
+| Sign out, sign in, again and again | A window for each account |
 | Work and private chats in one place | Each copy has its own chats and settings |
-| One window at a time | Claude, ChatGPT and Antigravity side by side, several of each |
+| One window at a time | Claude and ChatGPT side by side, several of each |
 | Trying another account means signing out of your main one | Your normal app stays exactly as it was |
 
-This is how it looks on a real Mac, with four Claude, three ChatGPT and one Antigravity open:
+This is how it looks on a real Mac, with four Claude, three ChatGPT and one VS Code open:
 
-![RunApart on a Mac. The Dock shows four Claude, three ChatGPT and one Antigravity, all open.](docs/on-a-mac.jpg)
+![RunApart on a Mac. The list shows four Claude, three ChatGPT and one VS Code copy, all open.](docs/on-a-mac.jpg)
 
 ## Apps
 
@@ -63,24 +63,20 @@ This is how it looks on a real Mac, with four Claude, three ChatGPT and one Anti
 |---|---|---|
 | Claude | Yes | Yes, from the current or the earlier installer |
 | ChatGPT | Yes | Yes, from the Microsoft Store |
-| Antigravity | Yes | Yes |
-| Antigravity IDE | Yes | Yes |
 | Grok Build (Cursor) | Yes | Yes |
 | VS Code | Yes | Yes |
+| Antigravity, Antigravity IDE | Not for now | Not for now |
+
+Google keeps one Antigravity login for the whole computer and has no option to give a copy its own. Until there is one, RunApart does not open copies of it. Copies you made before stay in the list with their data.
 
 An app is missing? [Ask for it](https://github.com/Shahrukhalid/RunApart/issues/new?template=app-request.yml).
 
 <details>
 <summary><b>What was tested, and what not</b></summary>
 
-With the real apps, on macOS 15 and Windows Server 2025: separate copies of each app opened together, each in its own folder, were closed and opened again.
+With the real apps, nobody signed in, on macOS 15 and Windows Server 2025: two copies of each app beside the normal one, opened, closed and opened again three times. Each start was seen writing to its own folder. Versions and details are in [Compatibility](docs/COMPATIBILITY.md).
 
-| At the same time | Claude | ChatGPT | Antigravity |
-|---|---|---|---|
-| macOS | 4 | 3 | 2 |
-| Windows, beside the normal Claude and ChatGPT | 3 | 2 | 1 |
-
-These tests did not sign in. **Signing in with real accounts has not been tested by us yet**, so please [report it](https://github.com/Shahrukhalid/RunApart/issues/new?template=problem.yml) if a copy shows the wrong account.
+**Signing in with real accounts has not been tested by us yet.** Separate folders are a good reason to expect separate logins, but no proof. Please [report it](https://github.com/Shahrukhalid/RunApart/issues/new?template=problem.yml) if a copy shows the wrong account. More in [Known limits](docs/KNOWN-LIMITATIONS.md).
 
 </details>
 
@@ -89,8 +85,6 @@ These tests did not sign in. **Signing in with real accounts has not been tested
 
 - **Claude**: Claude Code inside a copy starts fresh too, with its own sessions, memory and settings. The normal `~/.claude` is only used by your normal Claude and by the terminal.
 - **ChatGPT**: its browser extension connects to the copy that was opened last.
-- **Antigravity**: each copy keeps its login in a file in its own folder instead of the system's password store. Terminals inside a copy start in the copy's own home folder. Google's terms do not allow using several accounts to get around usage limits.
-- **Antigravity IDE on Windows** is not signed by its maker, so RunApart cannot verify who made it.
 - **Grok Build**: rules and tool connections in `.cursor` in your home folder are used by every copy.
 
 Whether several accounts are allowed is up to each service. Please check its terms.
@@ -127,14 +121,21 @@ Sign in to one new copy at a time. If your browser goes straight to an account y
 <details>
 <summary><b>An app wants to update</b></summary>
 
-Close all copies of it first. On a Mac it cannot install the update while a copy is open. Afterwards, open them again; you stay signed in.
+Close all copies of it first. On a Mac it cannot install the update while a copy is open. After an update, each copy is checked again when it opens.
+
+</details>
+
+<details>
+<summary><b>A copy is missing, or the list is gone</b></summary>
+
+Copies are never deleted without asking. Look under **Put away** at the end of the list. If the list itself is damaged or missing, RunApart offers its backup. [Recovery](docs/RECOVERY.md) has every case.
 
 </details>
 
 <details>
 <summary><b>How do I remove a copy, or everything?</b></summary>
 
-Close the copy, open its menu with the three dots and choose **Remove**. Its folder goes to the Trash or Recycle Bin. Your account itself and your normal app are not affected. To remove everything, remove your copies first and then RunApart; [Privacy](docs/PRIVACY.md) names the folders.
+Close the copy, open its menu with the three dots and choose **Remove**. Its folder goes to the Trash or Recycle Bin. **Put away** instead keeps everything and only takes it out of the list. Your account itself and your normal app are not affected. To remove everything, remove your copies first and then RunApart; [Privacy](docs/PRIVACY.md) names the folders.
 
 </details>
 
@@ -151,7 +152,7 @@ RunApart has no account and sends nothing. It does not read your logins or chang
 
 ## For developers
 
-With a current stable Rust: `cargo run --release -p runapart`. Read [Contributing](CONTRIBUTING.md), [How it is built](docs/ARCHITECTURE.md), [Design](docs/DESIGN.md) and [what comes next](NEXT.md).
+With a current stable Rust: `cargo run --release -p runapart`. Read [Contributing](CONTRIBUTING.md), [How it is built](docs/ARCHITECTURE.md), [Testing](docs/TESTING.md), [Design](docs/DESIGN.md) and [what comes next](NEXT.md). [Audit resolution](docs/AUDIT-RESOLUTION.md) shows what an outside review of 0.3.0 found and what was done.
 
 ## Licence
 

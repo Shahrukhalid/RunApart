@@ -5,9 +5,11 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crate::error::{Error, Result};
+use serde_json::Value;
+
+use crate::error::{Error, Recovery, Result};
 use crate::model::{Metadata, SCHEMA};
 use crate::paths::DataRoot;
 
@@ -46,58 +48,165 @@ impl Store {
         open_lock(&self.data.lock_file("metadata"))
     }
 
+    /// Only reads. What is wrong with the file is put right by the next change, under its lock.
     fn load(&self) -> Result<Metadata> {
         let path = self.data.metadata_file();
-        match parse(&path) {
-            Ok(Some(metadata)) => Ok(metadata),
-            Ok(None) => Ok(Metadata::default()),
-            Err(Error::Corrupt(reason)) => {
-                // The backup is the last state that was written completely.
-                match parse(&path.with_extension("json.bak")) {
-                    Ok(Some(metadata)) => {
-                        let aside = path.with_extension(format!("damaged-{}.json", crate::model::now()));
-                        let _ = fs::copy(&path, aside);
-                        Ok(metadata)
-                    }
-                    _ => Err(Error::Corrupt(reason)),
-                }
+        let damaged = match self.parse(&path) {
+            Ok(Some(metadata)) => return Ok(metadata),
+            Ok(None) => false,
+            Err(Error::Corrupt(_)) => true,
+            Err(e) => return Err(e),
+        };
+        let recovery = |backup: Option<&(PathBuf, i64, Metadata)>| {
+            let backup = backup.map(|(_, at, m)| (*at, m.profiles.len() + m.set_aside.len()));
+            Err(Error::Recover(Recovery { damaged, backup }))
+        };
+        match self.backup() {
+            // The backup is the last state that was written completely.
+            Some((path, at, mut metadata)) if damaged && path == self.data.backup_file() => {
+                metadata.recovered = Some(at);
+                Ok(metadata)
             }
-            Err(e) => Err(e),
+            Some(backup) => recovery(Some(&backup)),
+            // Folders of copies without any list: not a first start either.
+            None if damaged || self.data.has_copies() => recovery(None),
+            None => Ok(Metadata::default()),
         }
     }
 
+    /// The newest complete list from before: file, time and content.
+    fn backup(&self) -> Option<(PathBuf, i64, Metadata)> {
+        let root = self.data.root();
+        [self.data.backup_file(), root.join(BEFORE_0_3_1), root.join(BEFORE_0_3)].into_iter().find_map(|path| {
+            let metadata = self.parse(&path).ok()??;
+            let at = fs::metadata(&path).ok()?.modified().ok()?;
+            let at = at.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+            Some((path, at, metadata))
+        })
+    }
+
+    /// Goes on with the backup, or with an empty list. Nothing is deleted: a damaged list and an
+    /// unused backup are kept beside the new one.
+    pub fn recover(&self, use_backup: bool) -> Result<()> {
+        let lock = self.lock_handle()?;
+        lock.lock().map_err(Error::io(self.data.lock_file("metadata")))?;
+        // Another window may have done it in the meantime.
+        if matches!(self.parse(&self.data.metadata_file()), Ok(Some(_))) {
+            return Ok(());
+        }
+        let backup = self.backup();
+        if use_backup {
+            let (_, at, metadata) = backup.ok_or_else(|| Error::NotFound("A usable backup".into()))?;
+            return self.save(&Metadata { recovered: Some(at), ..metadata });
+        }
+        let file = self.data.backup_file();
+        if file.exists() {
+            self.keep_aside(&file, "unused")?;
+            fs::remove_file(&file).map_err(Error::io(&file))?;
+        }
+        self.save(&Metadata::default())
+    }
+
     fn save(&self, metadata: &Metadata) -> Result<()> {
+        if let Some(why) = metadata.contradiction() {
+            return Err(Error::Corrupt(format!("{why}. The change was not saved.")));
+        }
         let path = self.data.metadata_file();
         let temp = path.with_extension("json.new");
-        let text = serde_json::to_vec_pretty(metadata).map_err(|e| Error::Corrupt(e.to_string()))?;
-        {
-            let mut options = OpenOptions::new();
-            options.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut file = options.open(&temp).map_err(Error::io(&temp))?;
-            file.write_all(&text).and_then(|()| file.sync_all()).map_err(Error::io(&temp))?;
-        }
-        if first_version(&path) {
-            // Kept for good, so nothing from before the change of format is ever lost.
-            let old = path.with_file_name("profiles-before-0.3.json");
+        let metadata = Metadata { schema: SCHEMA, ..metadata.clone() };
+        write_private(&temp, &serde_json::to_vec_pretty(&metadata).map_err(|e| Error::Corrupt(e.to_string()))?)?;
+        // Kept for good, so nothing from before a change of format is ever lost.
+        let before = match schema_of(&path) {
+            Some(1) => Some(BEFORE_0_3),
+            Some(2) => Some(BEFORE_0_3_1),
+            _ => None,
+        };
+        if let Some(old) = before.map(|name| path.with_file_name(name)).filter(|old| !old.exists()) {
             fs::copy(&path, &old).map_err(Error::io(&old))?;
         }
-        if matches!(parse(&path), Ok(Some(_))) {
-            fs::copy(&path, path.with_extension("json.bak")).map_err(Error::io(&path))?;
+        match self.parse(&path) {
+            Ok(Some(_)) => {
+                let half = path.with_extension("json.bak.new");
+                fs::copy(&path, &half).map_err(Error::io(&half))?;
+                fs::rename(&half, self.data.backup_file()).map_err(Error::io(&path))?;
+            }
+            Err(Error::Corrupt(_)) => self.keep_aside(&path, "damaged")?,
+            _ => {}
         }
         fs::rename(&temp, &path).map_err(Error::io(&path))
     }
+
+    /// Copies a file to `profiles.<what>-<contents>.json`. The same contents are kept once, and at
+    /// most three different ones.
+    fn keep_aside(&self, file: &Path, what: &str) -> Result<()> {
+        let bytes = fs::read(file).map_err(Error::io(file))?;
+        let mark =
+            bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3));
+        let start = format!("profiles.{what}-");
+        let name = self.data.root().join(format!("{start}{mark:016x}.json"));
+        if name.exists() {
+            return Ok(());
+        }
+        write_private(&name, &bytes)?;
+        let mut kept: Vec<_> = fs::read_dir(self.data.root())
+            .map_err(Error::io(self.data.root()))?
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(&start) && e.path() != name)
+            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+            .collect();
+        kept.sort();
+        for (_, old) in kept.iter().rev().skip(MOST_KEPT - 1) {
+            fs::remove_file(old).map_err(Error::io(old))?;
+        }
+        Ok(())
+    }
+
+    fn parse(&self, path: &Path) -> Result<Option<Metadata>> {
+        let Some(value) = read_json(path)? else { return Ok(None) };
+        let corrupt = |e: serde_json::Error| Error::Corrupt(e.to_string());
+        let mut metadata = match value["schema"].as_u64() {
+            Some(1) => Metadata::from_first_version(value),
+            Some(n) if n > u64::from(SCHEMA) => {
+                return Err(Error::invalid(
+                    "This list was saved by a newer version of RunApart. Update RunApart to open it.",
+                ));
+            }
+            schema => {
+                let mut metadata: Metadata = serde_json::from_value(value).map_err(corrupt)?;
+                if schema == Some(2)
+                    && let Ok(Some(before)) = read_json(&self.data.root().join(BEFORE_0_3))
+                {
+                    metadata.restore_from_before(&before);
+                }
+                metadata
+            }
+        };
+        metadata.sort_out();
+        Ok(Some(metadata))
+    }
+}
+
+const BEFORE_0_3: &str = "profiles-before-0.3.json";
+const BEFORE_0_3_1: &str = "profiles-before-0.3.1.json";
+const MOST_KEPT: usize = 3;
+
+fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).map_err(Error::io(path))?;
+    file.write_all(bytes).and_then(|()| file.sync_all()).map_err(Error::io(path))
 }
 
 pub fn open_lock(path: &Path) -> Result<File> {
     OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path).map_err(Error::io(path))
 }
 
-fn parse(path: &Path) -> Result<Option<Metadata>> {
+fn read_json(path: &Path) -> Result<Option<Value>> {
     let size = match fs::metadata(path) {
         Ok(meta) => meta.len(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -106,29 +215,20 @@ fn parse(path: &Path) -> Result<Option<Metadata>> {
     if size > MAX_BYTES {
         return Err(Error::Corrupt("the file is far larger than it should be".into()));
     }
-    let bytes = fs::read(path).map_err(Error::io(path))?;
-    let corrupt = |e: serde_json::Error| Error::Corrupt(e.to_string());
-    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(corrupt)?;
-    match value["schema"].as_u64() {
-        Some(1) => Ok(Some(Metadata::from_first_version(value))),
-        Some(n) if n > u64::from(SCHEMA) => {
-            Err(Error::invalid("This list was saved by a newer version of RunApart. Update RunApart to open it."))
-        }
-        _ => serde_json::from_value(value).map(Some).map_err(corrupt),
-    }
+    let value: Value =
+        serde_json::from_slice(&fs::read(path).map_err(Error::io(path))?).map_err(|e| Error::Corrupt(e.to_string()))?;
+    // Half a file can still be valid on its own, such as a number.
+    if value.is_object() { Ok(Some(value)) } else { Err(Error::Corrupt("it is not a list of copies".into())) }
 }
 
-fn first_version(path: &Path) -> bool {
-    fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .is_some_and(|value| value["schema"] == 1)
+fn schema_of(path: &Path) -> Option<u64> {
+    read_json(path).ok()??["schema"].as_u64()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Profile, ProfileColor, ProfileIcon};
+    use crate::model::{Profile, ProfileColor, ProfileIcon, SetAside, SignIn, Why};
 
     fn store() -> (tempfile::TempDir, Store) {
         let tmp = tempfile::tempdir().unwrap();
@@ -149,6 +249,8 @@ mod tests {
                     created_at: 1,
                     last_opened: None,
                     shortcut: None,
+                    sign_in: SignIn::Pending,
+                    check: None,
                 });
                 Ok(())
             })
@@ -216,5 +318,213 @@ mod tests {
         check(&store.read().unwrap());
         let kept = store.data().metadata_file().with_file_name("profiles-before-0.3.json");
         assert_eq!(fs::read_to_string(kept).unwrap(), old);
+    }
+    fn names(store: &Store, start: &str) -> usize {
+        let all = fs::read_dir(store.data().root()).unwrap().flatten();
+        all.filter(|f| f.file_name().to_string_lossy().starts_with(start)).count()
+    }
+
+    #[test]
+    fn a_missing_list_is_not_a_first_start() {
+        let (_tmp, store) = store();
+        assert!(store.read().unwrap().profiles.is_empty(), "a first start is empty");
+        add(&store, "one");
+        add(&store, "two");
+        let list = store.data().metadata_file();
+        fs::remove_file(&list).unwrap();
+        let missing = |r: Result<Metadata>| match r {
+            Err(Error::Recover(r)) => r,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(missing(store.read()).backup.map(|(_, n)| n), Some(1));
+        assert!(store.update(|_| Ok(())).is_err(), "nothing overwrites it before the person has chosen");
+        assert!(!list.exists());
+        store.recover(true).unwrap();
+        let read = store.read().unwrap();
+        assert_eq!((read.profiles.len(), read.recovered.is_some()), (1, true));
+        store.recover(false).unwrap();
+        assert_eq!(store.read().unwrap().profiles.len(), 1, "a second answer changes nothing");
+
+        // Starting over keeps the backup under another name.
+        fs::remove_file(&list).unwrap();
+        store.recover(false).unwrap();
+        assert!(store.read().unwrap().profiles.is_empty());
+        assert_eq!(names(&store, "profiles.unused-"), 1);
+    }
+
+    #[test]
+    fn folders_without_a_list_are_noticed() {
+        let (_tmp, store) = store();
+        let dir = store.data().create_profile_dir(&crate::paths::new_token()).unwrap();
+        assert!(store.read().is_ok(), "an empty folder holds nothing to lose");
+        fs::write(dir.join("data"), "x").unwrap();
+        assert!(matches!(store.read(), Err(Error::Recover(Recovery { damaged: false, backup: None }))));
+        store.recover(false).unwrap();
+        assert!(store.read().is_ok() && dir.join("data").exists());
+    }
+
+    #[test]
+    fn reading_never_writes_and_damage_is_kept_once() {
+        let (_tmp, store) = store();
+        add(&store, "one");
+        add(&store, "two");
+        let list = store.data().metadata_file();
+        fs::write(&list, "{ half").unwrap();
+        let before = fs::read_dir(store.data().root()).unwrap().count();
+        for _ in 0..5 {
+            assert!(store.read().unwrap().recovered.is_some());
+        }
+        assert_eq!(fs::read_dir(store.data().root()).unwrap().count(), before);
+        for n in 0..6 {
+            // The same damage twice, then different ones.
+            fs::write(&list, format!("{{ half {}", n / 2)).unwrap();
+            store.update(|_| Ok(())).unwrap();
+        }
+        assert_eq!(names(&store, "profiles.damaged-"), 3);
+        for n in 10..16 {
+            fs::write(&list, format!("{{ half {n}")).unwrap();
+            store.update(|_| Ok(())).unwrap();
+        }
+        assert_eq!(names(&store, "profiles.damaged-"), 3, "never more than three");
+    }
+
+    #[test]
+    fn damage_without_a_backup_waits_for_an_answer() {
+        let (_tmp, store) = store();
+        let list = store.data().metadata_file();
+        for bad in ["", "7", "[]", "{ half"] {
+            fs::write(&list, bad).unwrap();
+            assert!(matches!(store.read(), Err(Error::Recover(Recovery { damaged: true, backup: None }))), "{bad:?}");
+        }
+        assert!(store.recover(true).is_err());
+        store.recover(false).unwrap();
+        assert!(store.read().unwrap().profiles.is_empty());
+        assert_eq!(names(&store, "profiles.damaged-"), 1);
+    }
+
+    const OLD: &str = r#"{"schema":1,"profiles":[
+        {"id":"00000000-0000-0000-0000-000000000001","app":"claude","label":"Retired","color":"green","icon":"briefcase",
+         "route":{"kind":"desktop","adapter":"claude-desktop"},"dir":"abcdefghij","created_at":5,"archived_at":123,"last_opened":9,"sign_in":"confirmed"},
+        {"id":"00000000-0000-0000-0000-000000000002","app":"claude","label":"Mixed","color":"blue","icon":"person",
+         "route":{"kind":"desktop","adapter":"claude-desktop"},"dir":"bcdefghijk","created_at":6,"sign_in":"wrong-window"},
+        {"id":"00000000-0000-0000-0000-000000000003","app":"claude","label":"Back","color":"blue","icon":"person",
+         "route":{"kind":"desktop","adapter":"claude-desktop"},"dir":"cdefghijkm","created_at":6,"archived_at":124,"last_opened":10}]}"#;
+
+    fn uuid(n: u128) -> uuid::Uuid {
+        uuid::Uuid::from_u128(n)
+    }
+
+    #[test]
+    fn archived_ones_stay_away_and_reports_stay_known() {
+        let (_tmp, store) = store();
+        fs::write(store.data().metadata_file(), OLD).unwrap();
+        for _ in 0..2 {
+            let m = store.read().unwrap();
+            assert_eq!(m.profiles.iter().map(|p| p.label.as_str()).collect::<Vec<_>>(), ["Mixed"]);
+            assert_eq!(m.profiles[0].sign_in, SignIn::WrongWindow);
+            let away = m.aside(uuid(1)).unwrap();
+            assert_eq!((away.why, away.since, away.profile.sign_in), (Why::Archived, 123, SignIn::Confirmed));
+            assert_eq!(m.set_aside.len(), 2);
+            store.update(|_| Ok(())).unwrap();
+        }
+    }
+
+    /// The list as version 0.3.0 saved it: everything active, renamed and opened since.
+    #[test]
+    fn an_upgrade_to_0_3_0_is_put_right_without_losing_newer_changes() {
+        let (_tmp, store) = store();
+        fs::write(store.data().root().join(BEFORE_0_3), OLD).unwrap();
+        let from_0_3_0 = r#"{"schema":2,"profiles":[
+            {"id":"00000000-0000-0000-0000-000000000001","app":"claude-desktop","label":"New name","color":"red","icon":"star","dir":"abcdefghij","created_at":5,"last_opened":9,"shortcut":null},
+            {"id":"00000000-0000-0000-0000-000000000002","app":"claude-desktop","label":"Mixed","color":"blue","icon":"person","dir":"bcdefghijk","created_at":6,"last_opened":50,"shortcut":null},
+            {"id":"00000000-0000-0000-0000-000000000003","app":"claude-desktop","label":"Back","color":"blue","icon":"person","dir":"cdefghijkm","created_at":6,"last_opened":60,"shortcut":null},
+            {"id":"00000000-0000-0000-0000-000000000004","app":"claude-desktop","label":"Claude 2","color":"teal","icon":"letter","dir":"defghijkmn","created_at":70,"last_opened":70,"shortcut":null}],
+            "settings":{"theme":"dark","text_scale":1.1,"reduce_motion":false}}"#;
+        fs::write(store.data().metadata_file(), from_0_3_0).unwrap();
+        let check = || {
+            let m = store.read().unwrap();
+            let labels: Vec<_> = m.profiles.iter().map(|p| p.label.as_str()).collect();
+            assert_eq!(labels, ["Mixed", "Back", "Claude 2"], "opened since, so in use");
+            assert_eq!(m.profiles[0].sign_in, SignIn::WrongWindow);
+            let away = m.aside(uuid(1)).unwrap();
+            assert_eq!((away.profile.label.as_str(), away.seen), ("New name", false));
+            assert_eq!(m.settings.text_scale, 1.1);
+        };
+        check();
+        store.update(|_| Ok(())).unwrap();
+        check();
+        let kept = store.data().root().join(BEFORE_0_3_1);
+        assert_eq!(fs::read_to_string(kept).unwrap(), from_0_3_0);
+        // Restored by the person, it stays: the old list is only used once.
+        store
+            .update(|m| {
+                let back = m.set_aside.remove(0).profile;
+                m.profiles.push(back);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(store.read().unwrap().profiles.len(), 4);
+    }
+
+    #[test]
+    fn entries_that_contradict_each_other_are_put_aside() {
+        let (_tmp, store) = store();
+        ["one", "two", "three", "four"].iter().for_each(|n| add(&store, n));
+        let mut m = store.read().unwrap();
+        m.profiles[0].sign_in = SignIn::Confirmed;
+        m.profiles[1].dir = m.profiles[0].dir.to_uppercase().to_lowercase();
+        m.profiles[2].id = m.profiles[0].id;
+        m.profiles[3].dir = "../../other".into();
+        fs::write(store.data().metadata_file(), serde_json::to_vec(&m).unwrap()).unwrap();
+        let read = store.read().unwrap();
+        assert_eq!(read, store.read().unwrap(), "the same answer every time");
+        assert_eq!(read.profiles.len(), 1);
+        assert_eq!(read.profiles[0].sign_in, SignIn::Pending, "whose login it is has to be looked at");
+        let why: Vec<_> = read.set_aside.iter().map(|a| a.why).collect();
+        assert_eq!(why, [Why::SameFolder, Why::SameId, Why::BadFolder]);
+        assert!(read.folder_shared(&read.profiles[0].dir, read.profiles[0].id));
+        assert_eq!(read.contradiction(), None);
+
+        // And such a list is never written.
+        let dir = read.profiles[0].dir.clone();
+        let copy = |m: &mut Metadata| {
+            let twin = Profile { id: uuid::Uuid::new_v4(), dir: dir.clone(), ..m.profiles[0].clone() };
+            m.profiles.push(twin);
+            Ok(())
+        };
+        assert!(matches!(store.update(copy), Err(Error::Corrupt(_))));
+        assert_eq!(store.read().unwrap(), read);
+    }
+
+    #[test]
+    fn equal_names_get_a_number() {
+        let (_tmp, store) = store();
+        ["Work", "work", "Cafe\u{301}", "Café", "a\u{202e}b", "Work (2)"].iter().for_each(|n| add(&store, n));
+        let labels: Vec<_> = store.read().unwrap().profiles.into_iter().map(|p| p.label).collect();
+        assert_eq!(labels, ["Work", "work (2)", "Café", "Café (2)", "Copy", "Work (2) (2)"]);
+    }
+
+    #[test]
+    fn a_folder_of_an_earlier_website_profile_is_never_reused() {
+        let (_tmp, store) = store();
+        add(&store, "one");
+        let refused = store.update(|m| {
+            m.retired.push(serde_json::json!({ "dir": m.profiles[0].dir }));
+            Ok(())
+        });
+        assert!(refused.is_err());
+    }
+
+    #[test]
+    fn a_put_away_copy_never_shares_a_number_with_an_active_one() {
+        let (_tmp, store) = store();
+        add(&store, "one");
+        let mut m = store.read().unwrap();
+        let twin = Profile { dir: crate::paths::new_token(), ..m.profiles[0].clone() };
+        m.set_aside.push(SetAside { profile: twin, since: 1, why: Why::Archived, seen: true });
+        fs::write(store.data().metadata_file(), serde_json::to_vec(&m).unwrap()).unwrap();
+        let read = store.read().unwrap();
+        assert_ne!(read.set_aside[0].profile.id, read.profiles[0].id);
+        assert_eq!(read.set_aside[0].why, Why::SameId);
     }
 }

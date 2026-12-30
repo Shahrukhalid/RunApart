@@ -45,7 +45,12 @@ Distances are 4, 8, 12, 16 or 24. Rows and toolbar 56. The column is at most 760
 - The number goes back to 1 after each use, so a later click does not make many by surprise. A double click makes one.
 - The first row under every app is the normal app, so nobody mistakes a copy for it.
 - Each row has one main button: Open, or Show when it is open. It is softer than the one filled button, "Open everything", which appears when copies of several apps are closed.
-- Advice for signing in stays under a new copy until it is dismissed. With several new copies only the first shows it, because signing in works best one at a time.
+- New copies open one after another, each when the one before it is signed in. The advice stays under that copy until the person says "I am signed in" or "Wrong account".
+- A row says one thing besides its state: what matters most. If all is well there is only a small check mark. It means "seen in its own folder, account confirmed by you", never "account verified".
+- Not knowing is shown as "Checking" or "Not sure", never as "Not open". Remove and Put away are off then.
+- Copies whose app is missing stay in a group of their own at the end, with everything but Open.
+- Search and filters appear above six copies. Before that they would only be in the way.
+- What cannot be undone is a separate question that names the copy, its app and its size. Its button is red and works only after a switch.
 - A problem stays under the copy that caused it, with a way forward. Only finished, harmless things use the short message at the bottom.
 - However often a button is pressed, one copy opens.
 - Escape closes what is in front. Every control can be reached with Tab.
@@ -59,4 +64,4 @@ Distances are 4, 8, 12, 16 or 24. Rows and toolbar 56. The column is at most 760
 RUNAPART_PICTURES=/tmp/pictures cargo test -p runapart --test screens
 ```
 
-This plays through every screen and saves a picture of each in three sizes and both themes, and one with large text. Look at the pictures, then at the running app.
+This plays through every screen and saves a picture of each in three sizes and both themes, and one with large text and one with Urdu names. Look at the pictures, then at the running app.

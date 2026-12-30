@@ -12,18 +12,37 @@ pub enum Error {
     NotFound(String),
     #[error("{0}")]
     Blocked(String),
-    #[error("{0} is already being opened. Wait a moment and try again.")]
+    #[error("{0} is being opened or changed already. Wait a moment and try again.")]
     Busy(String),
     #[error("{0}")]
     Launch(String),
+    /// The app did not use the folder it was given.
+    #[error("{0}")]
+    NotSeparate(String),
+    /// The system's bin did not take a folder. Nothing was deleted.
+    #[error("{0}")]
+    Bin(String),
+    #[error("The folder of {0} is missing, and with it its login and chats. RunApart did not make a new one.")]
+    FolderMissing(String),
     #[error("RunApart's saved list could not be read: {0}")]
     Corrupt(String),
+    /// The list is gone or damaged, and the person has to choose what happens.
+    #[error("RunApart's list of copies {}.", if .0.damaged { "is damaged" } else { "is missing" })]
+    Recover(Recovery),
     #[error("{}: {source}", path.display())]
     Io {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
+}
+
+/// What is there to go on with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recovery {
+    pub damaged: bool,
+    /// A complete list that was saved earlier: when, and how many copies it has.
+    pub backup: Option<(i64, usize)>,
 }
 
 impl Error {

@@ -1,5 +1,7 @@
 //! Checks for names that people type.
 
+use unicode_normalization::UnicodeNormalization;
+
 use crate::error::{Error, Result};
 
 pub const MAX_LABEL_CHARS: usize = 40;
@@ -21,7 +23,7 @@ pub fn clean_label(input: &str) -> Result<String> {
     if input.chars().any(is_hidden) {
         return Err(Error::invalid("The name contains hidden characters. Type it again instead of pasting it."));
     }
-    let label = input.split_whitespace().collect::<Vec<_>>().join(" ");
+    let label = input.split_whitespace().collect::<Vec<_>>().join(" ").nfc().collect::<String>();
     if !label.chars().any(|c| !matches!(c, '\u{200C}' | '\u{200D}' | ' ')) {
         return Err(Error::invalid("Give the copy a name."));
     }
@@ -31,9 +33,23 @@ pub fn clean_label(input: &str) -> Result<String> {
     Ok(label)
 }
 
-/// Case-insensitive comparison used to stop two accounts from sharing a name.
+/// Whether two names look the same: upper and lower case, full-width letters and accents typed in
+/// two ways count as equal.
 pub fn same_label(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
+    let fold = |s: &str| s.nfkc().collect::<String>().to_lowercase();
+    fold(a) == fold(b)
+}
+
+/// "5 minutes ago". No calendar date, so no time zone is needed.
+pub fn ago(then: i64, now: i64) -> String {
+    let seconds = now.saturating_sub(then).max(0);
+    let (n, unit) = match seconds {
+        0..60 => return "just now".into(),
+        60..3600 => (seconds / 60, "minute"),
+        3600..86_400 => (seconds / 3600, "hour"),
+        _ => (seconds / 86_400, "day"),
+    };
+    format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
 }
 
 #[cfg(test)]
@@ -54,5 +70,22 @@ mod tests {
             assert!(clean_label(bad).is_err(), "{bad:?} should be rejected");
         }
         assert!(clean_label(&"ü".repeat(40)).is_ok());
+    }
+
+    #[test]
+    fn names_that_look_the_same_are_the_same() {
+        assert!(same_label("Café", "CAFE\u{301}"));
+        assert!(same_label("Ｗork", "work"));
+        assert!(!same_label("Work", "Work 2"));
+        assert_eq!(clean_label("Cafe\u{301}").unwrap(), "Café");
+    }
+
+    #[test]
+    fn times_are_told_in_words() {
+        assert_eq!(ago(100, 110), "just now");
+        assert_eq!(ago(0, 60), "1 minute ago");
+        assert_eq!(ago(0, 7200), "2 hours ago");
+        assert_eq!(ago(0, 86_400 * 3), "3 days ago");
+        assert_eq!(ago(50, 0), "just now", "a clock that was set back");
     }
 }

@@ -32,9 +32,9 @@ use windows::Win32::UI::Shell::{
     SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW, SHGetKnownFolderPath, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, EnumWindows, GetIconInfo, GetWindowThreadProcessId, HICON, ICONINFO, IsIconic, IsWindowVisible,
-    PostMessageW, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow,
-    ShowWindow, SystemParametersInfoW, WM_CLOSE,
+    DestroyIcon, EnumWindows, FlashWindow, GetIconInfo, GetWindowThreadProcessId, HICON, ICONINFO, IsIconic,
+    IsWindowVisible, PostMessageW, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SetForegroundWindow, ShowWindow, SystemParametersInfoW, WM_CLOSE,
 };
 use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, PWSTR, w};
 
@@ -73,7 +73,7 @@ pub fn short_data_dir() -> Option<PathBuf> {
 }
 
 /// Looks for the app in its usual places and reads what it is. Never runs it.
-pub fn find(adapter: &Adapter) -> Option<Result<AppIdentity>> {
+pub fn locate(adapter: &Adapter) -> Option<AppIdentity> {
     let (program, starter, packaging, version) = adapter.windows?.places.iter().find_map(|place| {
         let file = |folder: &GUID, rest: &str| {
             let usual = known_folder(folder)?.join(rest);
@@ -94,18 +94,18 @@ pub fn find(adapter: &Adapter) -> Option<Result<AppIdentity>> {
     })?;
     let info = VersionInfo::read(&program);
     let text = |key| info.as_ref().and_then(|v| v.text(key));
-    Some(Ok(AppIdentity {
+    Some(AppIdentity {
         version: version
             .or_else(|| text("ProductVersion"))
             .or_else(|| text("FileVersion"))
             .unwrap_or_else(|| "unknown".into()),
         identifier: program.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-        signer: if packaging == Packaging::WindowsExe { verified_signer(&program) } else { None },
+        signer: None,
         path: program.clone(),
         executable: program,
         starter,
         packaging,
-    }))
+    })
 }
 
 /// Folder and version of an installed Store app.
@@ -202,31 +202,33 @@ impl VersionInfo {
             data
         };
         let mut info = Self { data, language: (0x0409, 0x04B0) };
-        if let Some((pointer, bytes)) = info.query(r"\VarFileInfo\Translation")
-            && bytes >= 4
-        {
-            // SAFETY: at least four bytes were reported at this address inside `data`.
-            info.language =
-                unsafe { (pointer.cast::<u16>().read_unaligned(), pointer.cast::<u16>().add(1).read_unaligned()) };
+        if let Some(&[a, b, c, d, ..]) = info.query(r"\VarFileInfo\Translation", 1) {
+            info.language = (u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d]));
         }
         Some(info)
     }
 
-    fn query(&self, block: &str) -> Option<(*const c_void, u32)> {
+    /// The bytes of one entry. Windows answers with an address and a length in units of `unit`
+    /// bytes. Both come from a file somebody else made, so they are only used as a range that has
+    /// to lie inside `data`.
+    fn query(&self, block: &str, unit: usize) -> Option<&[u8]> {
         let mut pointer = std::ptr::null_mut();
         let mut size = 0;
         // SAFETY: `data` is a version block and both outputs are valid for writing.
         let found =
             unsafe { VerQueryValueW(self.data.as_ptr().cast(), &HSTRING::from(block), &mut pointer, &mut size) };
-        (found.as_bool() && !pointer.is_null()).then_some((pointer.cast_const(), size))
+        if !found.as_bool() {
+            return None;
+        }
+        let start = pointer.addr().checked_sub(self.data.as_ptr().addr())?;
+        let end = start.checked_add((size as usize).checked_mul(unit)?)?;
+        self.data.get(start..end)
     }
 
     fn text(&self, key: &str) -> Option<String> {
         let (language, page) = self.language;
-        let (pointer, chars) = self.query(&format!(r"\StringFileInfo\{language:04x}{page:04x}\{key}"))?;
-        // SAFETY: for strings the size is a count of UTF-16 units inside `data`.
-        let units: Vec<u16> =
-            (0..chars as usize).map(|i| unsafe { pointer.cast::<u16>().add(i).read_unaligned() }).collect();
+        let bytes = self.query(&format!(r"\StringFileInfo\{language:04x}{page:04x}\{key}"), 2)?;
+        let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
         let text = String::from_utf16_lossy(&units);
         let text = text.trim_matches(['\0', ' ']);
         (!text.is_empty() && text.len() <= 200 && !text.chars().any(crate::text::is_hidden)).then(|| text.to_owned())
@@ -357,17 +359,32 @@ fn windows_of(pid: u32) -> Vec<HWND> {
     search.found
 }
 
-pub fn focus(pid: u32) -> bool {
+pub fn focus(pid: u32) -> super::Focus {
     let Some(window) = windows_of(pid).into_iter().next() else {
-        return false;
+        return super::Focus::NoWindow;
     };
     // SAFETY: window calls accept stale handles and report failure.
     unsafe {
         if IsIconic(window).as_bool() {
             let _ = ShowWindow(window, SW_RESTORE);
         }
-        SetForegroundWindow(window).as_bool()
+        if SetForegroundWindow(window).as_bool() {
+            return super::Focus::Shown;
+        }
+        // Windows lets only the program in front do this. A blinking taskbar button shows where it is.
+        let _ = FlashWindow(window, true);
     }
+    super::Focus::Refused
+}
+
+/// Shows a folder in the Explorer. Its exit code says nothing, so only the start is checked.
+pub fn reveal(folder: &Path) -> Result<()> {
+    Command::new("explorer.exe").arg(folder).spawn().map(drop).map_err(Error::io(folder))
+}
+
+/// Windows vouches for a package by its name, so only plain programs are looked at.
+pub fn signer(app: &AppIdentity) -> Option<String> {
+    (app.packaging == Packaging::WindowsExe).then(|| verified_signer(&app.executable))?
 }
 
 /// The same request as clicking the close button.

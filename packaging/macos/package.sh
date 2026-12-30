@@ -14,7 +14,7 @@ out=dist/macos; app="$out/RunApart.app"
 rm -rf "$out"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp target/release/runapart "$app/Contents/MacOS/"
 cp packaging/macos/RunApart.icns "$app/Contents/Resources/"
-python3 packaging/notices.py > "$app/Contents/Resources/THIRD-PARTY.txt"
+cargo run -q --locked -p runapart-tools -- notices > "$app/Contents/Resources/THIRD-PARTY.txt"
 sed "s/@VERSION@/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 

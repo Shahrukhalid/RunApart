@@ -21,10 +21,10 @@ pub fn short_data_dir() -> Option<PathBuf> {
     None
 }
 
-pub fn find(adapter: &Adapter) -> Option<Result<AppIdentity>> {
+pub fn locate(adapter: &Adapter) -> Option<AppIdentity> {
     let path = adapter.linux.iter().map(PathBuf::from).find(|p| p.is_file())?;
     let executable = std::fs::canonicalize(&path).ok()?;
-    Some(Ok(AppIdentity {
+    Some(AppIdentity {
         version: "unknown".into(),
         identifier: crate::bundle::file_label(&path),
         signer: None,
@@ -32,7 +32,7 @@ pub fn find(adapter: &Adapter) -> Option<Result<AppIdentity>> {
         path,
         executable,
         packaging: Packaging::LinuxExe,
-    }))
+    })
 }
 
 pub fn spawn(plan: &LaunchPlan) -> Result<Option<u32>> {
@@ -58,8 +58,16 @@ pub fn spawn(plan: &LaunchPlan) -> Result<Option<u32>> {
     Ok(Some(pid))
 }
 
-pub fn focus(_pid: u32) -> bool {
-    false
+pub fn signer(_app: &AppIdentity) -> Option<String> {
+    None
+}
+
+pub fn focus(_pid: u32) -> super::Focus {
+    super::Focus::NoWindow
+}
+
+pub fn reveal(_folder: &Path) -> Result<()> {
+    Err(Error::blocked("Folders can be shown on macOS and Windows."))
 }
 
 pub fn ask_to_close(pid: u32) -> bool {

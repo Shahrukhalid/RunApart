@@ -17,6 +17,7 @@ png = "0.18"
 plist = { version = "1", default-features = false }
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 trash = "5"
+unicode-normalization = "0.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

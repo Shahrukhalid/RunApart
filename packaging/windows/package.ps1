@@ -13,7 +13,7 @@ $out = 'dist\windows\RunApart'
 if (Test-Path dist) { Remove-Item dist -Recurse -Force }
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item target\release\runapart.exe "$out\RunApart.exe"
-python packaging\notices.py | Out-File -Encoding utf8 "$out\THIRD-PARTY.txt"
+cargo run -q --locked -p runapart-tools -- notices | Out-File -Encoding utf8 "$out\THIRD-PARTY.txt"
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 Compress-Archive "$out" "dist\RunApart-$version-windows-x64-portable.zip"

@@ -18,16 +18,36 @@ mod linux;
 use linux as imp;
 
 pub use imp::{
-    app_icon, ask_to_close, create_shortcut, find, focus, has_window, home_dir, local_data_dir, opens_at_login,
-    reduce_motion, set_open_at_login, short_data_dir, spawn,
+    app_icon, ask_to_close, create_shortcut, focus, has_window, home_dir, local_data_dir, locate, opens_at_login,
+    reduce_motion, reveal, set_open_at_login, short_data_dir, signer, spawn,
 };
+
+/// What came of the wish to see a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Focus {
+    Shown,
+    /// It runs, but has no window at the moment.
+    NoWindow,
+    /// It has a window, and the system did not bring it forward.
+    Refused,
+}
 
 pub fn os_and_arch() -> (&'static str, &'static str) {
     (std::env::consts::OS, std::env::consts::ARCH)
 }
 
-pub fn os_version() -> String {
-    sysinfo::System::long_os_version().unwrap_or_else(|_| std::env::consts::OS.to_owned())
+/// Asked for often and does not change while RunApart runs.
+pub fn os_version() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| sysinfo::System::long_os_version().unwrap_or_else(|_| std::env::consts::OS.to_owned()))
+}
+
+/// Memory that programs can still get, in bytes, and what this computer has.
+pub fn memory() -> Option<(u64, u64)> {
+    let mut system = sysinfo::System::new().ok()?;
+    system.refresh_memory();
+    let (free, all) = (system.available_memory(), system.total_memory());
+    (free > 0 && all > 0).then_some((free, all))
 }
 
 /// Names of variables a copy must not inherit: another account's folder, keys that would silently
