@@ -19,14 +19,14 @@
 
 | Your computer | File | |
 |---|---|---|
-| **Mac** with Apple chip, macOS 12 or later | [**Download for Mac** (.dmg)](https://github.com/Shahrukhalid/RunApart/releases/latest/download/RunApart-macos-apple-silicon.dmg) | Drag RunApart to Applications |
-| **Windows** 10 (22H2) or 11, 64-bit | [**Download for Windows** (setup)](https://github.com/Shahrukhalid/RunApart/releases/latest/download/RunApart-windows-x64-setup.exe) | Installs for you only, without administrator rights |
-| **Windows**, without installing | [**Portable** (.zip)](https://github.com/Shahrukhalid/RunApart/releases/latest/download/RunApart-windows-x64-portable.zip) | Unpack and start |
+| **Mac** with Apple chip, macOS 12 or later | [**Download for Mac** (.dmg)](https://github.com/nexonic-technologies/RunApart/releases/latest/download/RunApart-macos-apple-silicon.dmg) | Drag RunApart to Applications |
+| **Windows** 10 (22H2) or 11, 64-bit | [**Download for Windows** (setup)](https://github.com/nexonic-technologies/RunApart/releases/latest/download/RunApart-windows-x64-setup.exe) | Installs for you only, without administrator rights |
+| **Windows**, without installing | [**Portable** (.zip)](https://github.com/nexonic-technologies/RunApart/releases/latest/download/RunApart-windows-x64-portable.zip) | Unpack and start |
 
-The first start needs [one extra click](#install), because the downloads are not signed yet. All versions: [Releases](https://github.com/Shahrukhalid/RunApart/releases).
+The first start needs [one extra click](#install), because the downloads are not signed yet. All versions: [Releases](https://github.com/nexonic-technologies/RunApart/releases).
 
-[![Checks](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Shahrukhalid/RunApart?color=0A5CFF&labelColor=141A3C)](https://github.com/Shahrukhalid/RunApart/releases/latest)
+[![Checks](https://github.com/nexonic-technologies/RunApart/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nexonic-technologies/RunApart/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/nexonic-technologies/RunApart?color=0A5CFF&labelColor=141A3C)](https://github.com/nexonic-technologies/RunApart/releases/latest)
 [![For macOS and Windows](https://img.shields.io/static/v1?label=for&message=macOS%20and%20Windows&color=0A5CFF&labelColor=141A3C)](#install)
 [![MIT licence](https://img.shields.io/static/v1?label=licence&message=MIT&color=0A5CFF&labelColor=141A3C)](LICENSE)
 [![Made with Rust](https://img.shields.io/static/v1?label=made%20with&message=Rust&color=0A5CFF&labelColor=141A3C)](docs/ARCHITECTURE.md)
@@ -90,14 +90,14 @@ This is how it looks on a real Mac, light and dark. The colours come from the wa
 
 Google keeps one Antigravity login for the whole computer and has no option to give a copy its own. Until there is one, RunApart does not open copies of it. Copies you made before stay in the list with their data.
 
-Gemini, Copilot, Perplexity, Kimi, Zed and others were looked at too: [what happened](docs/COMPATIBILITY.md#looked-at-and-not-offered). An app is missing? [Ask for it](https://github.com/Shahrukhalid/RunApart/issues/new?template=app-request.yml).
+Gemini, Copilot, Perplexity, Kimi, Zed and others were looked at too: [what happened](docs/COMPATIBILITY.md#looked-at-and-not-offered). An app is missing? [Ask for it](https://github.com/nexonic-technologies/RunApart/issues/new?template=app-request.yml).
 
 <details>
 <summary><b>What was tested, and what not</b></summary>
 
 With the real apps, nobody signed in, on macOS 15 and Windows Server 2025: two copies of each app beside the normal one, opened, closed and opened again three times. Each start was seen writing to its own folder. Versions and details are in [Compatibility](docs/COMPATIBILITY.md).
 
-**Signing in with real accounts has not been tested by us yet.** Separate folders are a good reason to expect separate logins, but no proof. Please [report it](https://github.com/Shahrukhalid/RunApart/issues/new?template=problem.yml) if a copy shows the wrong account. More in [Known limits](docs/KNOWN-LIMITATIONS.md).
+**Signing in with real accounts has not been tested by us yet.** Separate folders are a good reason to expect separate logins, but no proof. Please [report it](https://github.com/nexonic-technologies/RunApart/issues/new?template=problem.yml) if a copy shows the wrong account. More in [Known limits](docs/KNOWN-LIMITATIONS.md).
 
 </details>
 
@@ -177,7 +177,7 @@ Close the copy, open its menu with the three dots and choose **Remove**. Its fol
 <details>
 <summary><b>Something else is wrong</b></summary>
 
-**Settings, Copy support summary** copies the versions of your apps, without names or accounts. Paste it into a [problem report](https://github.com/Shahrukhalid/RunApart/issues/new?template=problem.yml).
+**Settings, Copy support summary** copies the versions of your apps, without names or accounts. Paste it into a [problem report](https://github.com/nexonic-technologies/RunApart/issues/new?template=problem.yml).
 
 </details>
 

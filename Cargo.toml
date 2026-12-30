@@ -8,7 +8,7 @@ edition = "2024"
 rust-version = "1.95"
 authors = ["Shahrukh Khalid"]
 license = "MIT"
-repository = "https://github.com/Shahrukhalid/RunApart"
+repository = "https://github.com/nexonic-technologies/RunApart"
 publish = false
 
 [workspace.dependencies]

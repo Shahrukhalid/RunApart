@@ -42,6 +42,7 @@ Under the hood:
 
 - Everything is Rust now, also the Windows installer, the packages and the shortcuts. Shortcuts on a Mac made by earlier versions are replaced by themselves
 - A smaller download, by about a third: only the letters, symbols and parts that are used. RunApart is in English; the extra typeface for Arabic script is gone, and such names now use the typeface of your system
+- The project moved to [nexonic-technologies](https://github.com/nexonic-technologies/RunApart). Old links lead there
 - RunApart is open source, under the MIT licence. The text is in every download
 - Everything is prepared for signed downloads
 
