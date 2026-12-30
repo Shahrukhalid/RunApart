@@ -14,6 +14,12 @@ pub const PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload"));
 
 pub type Result<T> = std::result::Result<T, String>;
 
+/// The same folder without doubled or trailing separators. The earlier installer wrote one at the
+/// end, and with a second one the running program was not recognised any more.
+pub fn plain(folder: &std::path::Path) -> std::path::PathBuf {
+    folder.components().collect()
+}
+
 /// What was asked for on the command line. The words are those of the installer before 0.4, so
 /// scripts and package managers go on working.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -34,7 +40,7 @@ impl Wishes {
                 wishes.silent = true;
             } else if upper.starts_with("/DIR=") {
                 wishes.folder =
-                    Some(arg[5..].trim_matches('"').into()).filter(|p: &std::path::PathBuf| p.is_absolute());
+                    Some(plain(arg[5..].trim_matches('"').as_ref())).filter(|p: &std::path::PathBuf| p.is_absolute());
             } else if upper.starts_with("/TASKS=") {
                 wishes.desktop = Some(upper.contains("DESKTOPICON"));
             }
@@ -57,6 +63,17 @@ mod tests {
         assert_eq!(wishes, Wishes { silent: true, folder: Some(folder.into()), desktop: Some(true) });
         assert_eq!(read(&["/TASKS="]).desktop, Some(false));
         assert_eq!(read(&["/DIR=relative"]).folder, None);
+    }
+
+    #[test]
+    fn folders_are_written_in_one_way() {
+        let (odd, good) = if cfg!(windows) {
+            (r"C:\Some where\\RunApart\\", r"C:\Some where\RunApart")
+        } else {
+            ("/some where//RunApart//", "/some where/RunApart")
+        };
+        assert_eq!(plain(odd.as_ref()).as_os_str(), good);
+        assert_eq!(Wishes::read([format!("/DIR={odd}")]).folder.unwrap().as_os_str(), good);
     }
 
     #[test]

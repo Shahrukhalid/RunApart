@@ -635,14 +635,17 @@ fn copies_go_on_without_runapart() {
     let desk = desk("honest");
     let copies = [desk.add(), desk.add(), desk.add()];
     let home = desk.normal.parent().unwrap();
+    // Into a file. The end of a pipe would only be seen once the copies that inherited it are gone.
+    let words = home.join("words");
     let ended = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "--ignored", "opens_everything_and_ends"])
         .env("RUNAPART_TRIAL_APP", home)
         .env("RUNAPART_TRIAL_DATA", home.with_file_name("RunApart data ü"))
-        .output()
+        .stdout(std::fs::File::create(&words).unwrap())
+        .status()
         .unwrap();
-    let words = String::from_utf8_lossy(&ended.stdout);
-    assert!(ended.status.success() && words.contains("1 passed"), "{words}");
+    let words = std::fs::read_to_string(&words).unwrap();
+    assert!(ended.success() && words.contains("1 passed"), "{words}");
 
     // The process that opened them is gone. They are not, and are still the same a while later.
     let pids = || copies.each_ref().map(|copy| desk.pid(copy).expect("it is still open"));

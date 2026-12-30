@@ -29,7 +29,7 @@ fn folder(id: &GUID) -> Result<PathBuf> {
 
 /// Where it is installed now, if it is.
 pub fn installed() -> Option<PathBuf> {
-    let folder = PathBuf::from(text(ENTRY, "InstallLocation")?.trim_matches('"'));
+    let folder = crate::plain(Path::new(text(ENTRY, "InstallLocation")?.trim_matches('"')));
     folder.join(PROGRAM).is_file().then_some(folder)
 }
 
@@ -96,7 +96,9 @@ pub fn install(wishes: &Wishes, files: &[File]) -> Result<PathBuf> {
         return Err("Choose another folder. That one holds your profiles.".into());
     }
     for old in before.iter().chain([&place]) {
-        close(&old.join(PROGRAM))?;
+        // Written like the system writes it, so a program that runs from there is recognised.
+        let program = old.join(PROGRAM);
+        close(&runapart_core::paths::canonical(&program).unwrap_or(program))?;
     }
     let desktop = wishes.desktop.unwrap_or_else(has_desktop_link);
     files::install(&place, files)?;
@@ -149,7 +151,7 @@ fn register(place: &Path, files: &[File]) -> Result<()> {
 /// Removes the program and everything Windows knows about it. The profiles stay.
 pub fn uninstall(place: &Path) -> Result<()> {
     let program = place.join(PROGRAM);
-    close(&program)?;
+    close(&runapart_core::paths::canonical(&program).unwrap_or_else(|_| program.clone()))?;
     for path in [start_link()?, desktop_link()?] {
         if links_to(&path, &program) {
             let _ = std::fs::remove_file(&path);
