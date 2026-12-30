@@ -27,6 +27,7 @@ pub fn lay(window: &impl raw_window_handle::HasWindowHandle) -> Ground {
     #[cfg(target_os = "macos")]
     let laid = {
         use window_vibrancy as v;
+        let Some(window) = &Behind::of(window) else { return Ground::Solid };
         v::apply_liquid_glass(window, v::LiquidGlassOptions::default()).or_else(|_| {
             let state = v::NSVisualEffectState::Active;
             v::apply_vibrancy(window, v::NSVisualEffectMaterial::UnderWindowBackground, Some(state), None)
@@ -46,6 +47,29 @@ pub fn lay(window: &impl raw_window_handle::HasWindowHandle) -> Ground {
         window_vibrancy::apply_acrylic(window, None)
     };
     if laid.is_ok() { Ground::Glass } else { Ground::Solid }
+}
+
+/// Stands for the place behind the content of a window, because glass is laid into what it is given.
+#[cfg(target_os = "macos")]
+struct Behind(raw_window_handle::AppKitWindowHandle);
+
+#[cfg(target_os = "macos")]
+impl Behind {
+    fn of(window: &impl raw_window_handle::HasWindowHandle) -> Option<Self> {
+        let raw_window_handle::RawWindowHandle::AppKit(handle) = window.window_handle().ok()?.as_raw() else {
+            return None;
+        };
+        let outer = runapart_core::platform::behind_content(handle.ns_view)?;
+        Some(Self(raw_window_handle::AppKitWindowHandle::new(outer)))
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl raw_window_handle::HasWindowHandle for Behind {
+    fn window_handle(&self) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        // SAFETY: the view belongs to the window that is being set up, which outlives this.
+        Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(self.0.into()) })
+    }
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]

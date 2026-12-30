@@ -6,8 +6,11 @@ use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use block2::RcBlock;
+use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
+use objc2_app_kit::{
+    NSApplicationActivationOptions, NSRunningApplication, NSView, NSWorkspace, NSWorkspaceOpenConfiguration,
+};
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSString, NSURL};
 use uuid::Uuid;
 
@@ -178,6 +181,16 @@ pub fn has_window(_pid: u32) -> bool {
 
 pub fn reduce_motion() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
+/// The view that holds the content of a window. What is put into it at the bottom lies behind
+/// everything the window shows. Inside the content view it would lie on top: what RunApart draws
+/// there is a layer under all views.
+pub fn behind_content(view: std::ptr::NonNull<std::ffi::c_void>) -> Option<std::ptr::NonNull<std::ffi::c_void>> {
+    MainThreadMarker::new()?;
+    // SAFETY: the caller has the view from its own window, which is there, and this is the main thread.
+    let outer = unsafe { view.cast::<NSView>().as_ref().superview() }?;
+    std::ptr::NonNull::new(Retained::as_ptr(&outer).cast_mut().cast())
 }
 
 pub fn reduce_transparency() -> bool {

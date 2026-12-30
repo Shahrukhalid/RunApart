@@ -95,7 +95,10 @@ fn try_program(program: &Path, folder: &Path) -> Result<()> {
         }
         println!("Started with a list of format {schema}, which is unchanged.");
     }
-    stay_open(program, &folder.join("open data"))
+    stay_open(program, &folder.join("open data"))?;
+    #[cfg(target_os = "macos")]
+    on_the_screen(program, &folder.join("screen data"))?;
+    Ok(())
 }
 
 fn start(program: &Path, data: &Path) -> Command {
@@ -131,6 +134,55 @@ fn judge(picture: &Path) -> Result<()> {
         return Err(format!("There is nothing in the window: only {} colours.", colours.len()).into());
     }
     Ok(())
+}
+
+/// What a person sees, with glass. The program's own picture only holds what it draws, not what the
+/// system puts over it. Glass is off on build machines, so it is switched on there first.
+#[cfg(target_os = "macos")]
+fn on_the_screen(program: &Path, data: &Path) -> Result<()> {
+    if std::env::var_os("CI").is_none() {
+        println!("Not tried: the look on the screen. That changes a setting, so only build machines do it.");
+        return Ok(());
+    }
+    let setting = ["write", "com.apple.universalaccess", "reduceTransparency", "-bool", "false"];
+    run("sudo", ["defaults"].iter().chain(&setting), &[])?;
+    run("defaults", setting, &[])?;
+    fs::create_dir_all(data)?;
+    fs::write(data.join("profiles.json"), LISTS[2].1.replace("\"system\"", "\"light\""))?;
+    let mut child = start(program, data).spawn()?;
+    std::thread::sleep(Duration::from_secs(10));
+    let picture = Path::new("dist/smoke-screen.png");
+    let taken = run("screencapture", ["-x".as_ref(), picture.as_os_str()], &[]);
+    child.kill()?;
+    child.wait()?;
+    taken?;
+    let dots = accent_dots(picture)?;
+    if dots < 1000 {
+        return Err(format!("The main button is not to be seen on the screen, only {dots} dots of its colour.").into());
+    }
+    println!("On the screen, with glass, its main button is there: {dots} dots.");
+    Ok(())
+}
+
+/// How many dots have the most frequent strong blue. A plain button has thousands of the same.
+#[cfg(any(target_os = "macos", test))]
+fn accent_dots(picture: &Path) -> Result<usize> {
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(picture)?));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info()?;
+    let mut pixels = vec![0; reader.output_buffer_size().ok_or("The picture is too large.")?];
+    let info = reader.next_frame(&mut pixels)?;
+    let mut counts = std::collections::HashMap::<[u8; 3], usize>::new();
+    for dot in pixels[..info.buffer_size()].chunks(info.color_type.samples()) {
+        if let [r, g, b, ..] = *dot
+            && b > 200
+            && r < 90
+            && g < 140
+        {
+            *counts.entry([r, g, b]).or_default() += 1;
+        }
+    }
+    Ok(counts.into_values().max().unwrap_or(0))
 }
 
 /// Left alone it stays open, and it goes when it is asked to, like every other app.
@@ -278,6 +330,21 @@ mod tests {
         assert!(judge(&picture("black.png", |_, _| [0, 0, 0, 255])).is_err());
         assert!(judge(&picture("two.png", |x, _| [if x < 400 { 0 } else { 255 }, 0, 0, 255])).is_err());
         judge(&picture("full.png", |x, y| [(x % 256) as u8, (y % 256) as u8, 9, 255])).unwrap();
+    }
+
+    #[test]
+    fn a_button_is_told_from_a_blue_picture() {
+        let tmp = tempfile::tempdir().unwrap();
+        let save = |name: &str, dot: fn(u32, u32) -> [u8; 3]| {
+            let path = tmp.path().join(name);
+            let mut encoder = png::Encoder::new(fs::File::create(&path).unwrap(), 400, 300);
+            encoder.set_color(png::ColorType::Rgb);
+            let pixels: Vec<u8> = (0..300).flat_map(|y| (0..400).flat_map(move |x| dot(x, y))).collect();
+            encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+            accent_dots(&path).unwrap()
+        };
+        assert!(save("sky.png", |x, y| [(x % 90) as u8, (y % 140) as u8, 201 + (x % 50) as u8]) < 100);
+        assert_eq!(save("button.png", |x, y| if x < 100 && y < 30 { [10, 92, 255] } else { [240; 3] }), 3000);
     }
 
     /// What the packaged program is tried with is what the engine understands.

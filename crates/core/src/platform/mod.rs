@@ -32,10 +32,10 @@ pub enum Focus {
     Refused,
 }
 
+#[cfg(target_os = "macos")]
+pub use imp::{behind_content, is_old_shortcut, profile_of_shortcut, shortcut_target};
 #[cfg(windows)]
 pub use imp::{clear_ground, has_backdrop, known_folder, windows_build, write_link};
-#[cfg(target_os = "macos")]
-pub use imp::{is_old_shortcut, profile_of_shortcut, shortcut_target};
 
 pub fn os_and_arch() -> (&'static str, &'static str) {
     (std::env::consts::OS, std::env::consts::ARCH)
