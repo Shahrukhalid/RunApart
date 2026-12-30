@@ -162,6 +162,11 @@ pub enum Action {
     AskNew,
     /// Which apps work with RunApart, and where to get them.
     AskApps,
+    /// What RunApart is and who makes it.
+    About,
+    ShowFile(PathBuf),
+    /// A program or a shortcut that was dropped on the window.
+    Dropped(PathBuf),
     Rename(Uuid),
     Save,
     /// Exactly these, because the person asked for each of them.
@@ -252,6 +257,7 @@ pub struct App {
     /// The first question of all, answered in the panel itself.
     pub(crate) first: Option<NewDialog>,
     pub(crate) apps_open: bool,
+    pub(crate) about: bool,
     pub(crate) drawer_shown: bool,
     /// What had the keyboard before a dialog opened. It gets it back.
     focus: Option<Id>,
@@ -676,7 +682,11 @@ impl App {
         let usable = |id: &String| self.installed(id).is_some_and(|i| i.problem.is_none());
         let first = self.snap.iter().flat_map(|s| &s.installed).find(|i| i.problem.is_none());
         let app = self.app.clone().filter(usable).or(first.map(|i| i.adapter.id.to_owned()))?;
-        Some(NewDialog { app, count: "1".into() })
+        self.choice_of(&app)
+    }
+
+    pub(crate) fn choice_of(&self, app: &str) -> Option<NewDialog> {
+        Some(NewDialog { app: app.to_owned(), count: "1".into() })
     }
 
     /// Something changed that may have kept a line waiting.
@@ -801,7 +811,7 @@ impl App {
         self.details = self.details.take().filter(|d| d.id != id);
     }
 
-    fn say(&mut self, tone: Tone, words: impl Into<String>) {
+    pub(crate) fn say(&mut self, tone: Tone, words: impl Into<String>) {
         self.toast = Some(Toast { tone, words: words.into(), since: Instant::now(), undo: None });
     }
 
@@ -840,6 +850,11 @@ impl App {
             Action::OpenLink(url) => self.link = Some(url),
             Action::AskNew => self.new = self.first_choice(),
             Action::AskApps => self.apps_open = true,
+            Action::About => self.about = true,
+            Action::ShowFile(file) => {
+                self.job("file", |j, op| j.change(op, move |_| platform::reveal(&file).map(|()| String::new())));
+            }
+            Action::Dropped(path) => self.dropped(&path),
             Action::New(app) => {
                 // A double click makes one copy. The next click adds one more to the line.
                 if !self.is_creating(app) {
@@ -1113,6 +1128,7 @@ impl App {
         self.dialogs(&ctx);
         self.keep_focus(&ctx);
         self.show_toast(&ctx);
+        self.watch_for_drops(&ctx);
         self.carry_out();
         self.take_picture(&ctx);
         if let Some(url) = self.link.take() {
@@ -1143,6 +1159,7 @@ impl App {
     pub(crate) fn asking(&self) -> bool {
         self.new.is_some()
             || self.apps_open
+            || self.about
             || self.rename.is_some()
             || self.remove.is_some()
             || self.erase.is_some()

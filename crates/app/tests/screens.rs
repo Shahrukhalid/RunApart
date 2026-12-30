@@ -221,7 +221,10 @@ fn sent(h: &Harness<'static, App>, what: &str) -> usize {
 }
 
 fn picture(h: &mut Harness<'static, App>, name: &str) {
+    // One after another: several at once take too long where the processor has to draw them.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     if let Some(dir) = std::env::var_os("RUNAPART_PICTURES") {
+        let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         h.render().expect("render").save(std::path::Path::new(&dir).join(format!("{name}.png"))).expect("save");
     }
 }
@@ -1383,4 +1386,110 @@ fn parallel_stale_version_needs_individual_review() {
     click_id(&mut h, "open-ready");
     assert!(opening(&h) > 0);
     assert!(!has(&h, "Opening… ChatGPT, Client"), "Changed app version was queued with the batch");
+}
+
+// ---- The buttons at the top right -----------------------------------------------------------------
+
+/// The theme has one small button beside the settings, on every page and in the smallest window.
+#[test]
+fn the_theme_has_a_button_beside_the_settings() {
+    let mut h = harness(sample(), SMALL);
+    let mut fresh = snapshot(accounts());
+    fresh.metadata.settings = Settings::default();
+    tell(&mut h, Event::Loaded(Ok(Box::new(fresh))));
+    for page in [Page::Accounts, Page::Settings] {
+        act(&mut h, Action::Go(page));
+        let (theme, settings) = (by_id(&h, "theme").unwrap().rect(), by_id(&h, "settings").unwrap().rect());
+        assert!(theme.right() <= settings.left() && settings.left() - theme.right() < 12.0, "{theme:?} {settings:?}");
+        assert!(settings.right() <= SMALL.x && theme.width() >= 32.0 && theme.top() == settings.top());
+        assert!(settings.right() > SMALL.x - 40.0, "at the right end");
+    }
+    act(&mut h, Action::Go(Page::Accounts));
+    assert!(has(&h, "Theme: System"), "the default follows the computer");
+    click_id(&mut h, "theme");
+    for (tag, on) in [("theme.system", true), ("theme.light", false), ("theme.dark", false)] {
+        let item = by_id(&h, tag).unwrap();
+        assert_eq!(item.accesskit_node().toggled().is_some_and(|t| t == egui::accesskit::Toggled::True), on, "{tag}");
+    }
+    picture(&mut h, "theme-menu");
+    click_id(&mut h, "theme.dark");
+    assert_eq!(sent(&h, "settings"), 1, "it is saved");
+    h.run_steps(4);
+    assert_eq!(h.ctx.theme(), Theme::Dark, "at once");
+    assert!(has(&h, "Theme: Dark"));
+    // The page of settings shows the same choice, and a change there shows here.
+    act(&mut h, Action::Go(Page::Settings));
+    click(&mut h, "Appearance: Light");
+    h.run_steps(4);
+    assert!(has(&h, "Theme: Light") && h.ctx.theme() == Theme::Light);
+}
+
+/// With "System" the window changes with the computer, and with a choice it does not.
+#[test]
+fn only_the_system_theme_follows_the_computer() {
+    let mut h = harness(sample(), SMALL);
+    let computer = |h: &mut Harness<'static, App>, theme| {
+        h.input_mut().system_theme = Some(theme);
+        h.run_steps(4);
+        h.ctx.theme()
+    };
+    act(&mut h, Action::Settings(Settings { theme: ThemeChoice::System, ..Settings::default() }));
+    act(&mut h, Action::AskNew);
+    assert_eq!(computer(&mut h, Theme::Dark), Theme::Dark, "also with a dialog open");
+    assert!(has(&h, "Open new copy"), "and nothing else is lost");
+    assert_eq!(computer(&mut h, Theme::Light), Theme::Light);
+    act(&mut h, Action::Settings(Settings { theme: ThemeChoice::Light, ..Settings::default() }));
+    assert_eq!(computer(&mut h, Theme::Dark), Theme::Light);
+}
+
+#[derive(Debug)]
+struct Dragged(std::path::PathBuf);
+
+impl egui::DroppedFile for Dragged {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        panic!("its content is nobody's business")
+    }
+}
+
+/// An app can be dragged into the window instead of being chosen.
+#[test]
+fn an_app_can_be_dropped_on_the_window() {
+    let mut h = harness(sample(), TALL);
+    let drop = |h: &mut Harness<'static, App>, path: &str| {
+        h.input_mut().dropped_files = vec![std::sync::Arc::new(Dragged(path.into()))];
+        h.step();
+        h.input_mut().dropped_files.clear();
+        h.run_steps(6);
+    };
+    h.input_mut().hovered_files = vec![egui::HoveredFile::default()];
+    h.run_steps(3);
+    picture(&mut h, "drop");
+    h.input_mut().hovered_files.clear();
+    drop(&mut h, "/Applications/ChatGPT.app");
+    assert!(h.query_by_label("Open new copy").is_some());
+    press(&mut h, Key::Escape);
+    drop(&mut h, "/Users/x/Downloads/Claude.app");
+    assert!(has(&h, "Install Claude first"));
+    drop(&mut h, "/Applications/Paint Shop.app");
+    assert!(has(&h, "RunApart does not support Paint Shop yet"));
+    assert_eq!(sent(&h, "create"), 0, "dropping alone opens nothing");
+}
+
+/// Who made it, which version it is, and where to go from there.
+#[test]
+fn about_tells_who_and_which_version() {
+    for size in [SMALL, NORMAL] {
+        let mut h = harness(sample(), size);
+        click_id(&mut h, "about");
+        for words in ["RunApart", "Nexonic Technologies", "Developed by Shahrukh Khalid", "Website", "MIT licence"] {
+            assert!(has(&h, words), "{words}");
+        }
+        assert!(has(&h, &format!("Version {}", runapart_core::VERSION)));
+        picture(&mut h, if size == SMALL { "about-small" } else { "about" });
+        press(&mut h, Key::Escape);
+        assert!(!has(&h, "Developed by Shahrukh Khalid"));
+    }
 }

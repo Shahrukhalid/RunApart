@@ -1,6 +1,8 @@
 //! The screens. They only draw what `App` knows and queue actions; nothing is decided here.
 
+mod about;
 mod dialogs;
+mod drop;
 mod first;
 mod home;
 mod list;

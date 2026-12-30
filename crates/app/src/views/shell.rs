@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, Align, Align2, Key, Label, Layout, Modifiers, Rect, Role, Sense, Stroke, Ui, pos2, vec2};
 use egui_phosphor::regular as ph;
-use runapart_core::model::ThemeChoice;
+use runapart_core::model::{Settings, ThemeChoice};
 
 use crate::app::{Action, App, Page, Section, search_id};
 use crate::glass::{self, Ground};
@@ -151,25 +151,16 @@ impl App {
                     entries.push((section.tag(), section.name(), section.glyph(), on, go, count));
                 }
             }
-            let settings = if self.page == Page::Settings { Page::Accounts } else { Page::Settings };
-            entries.push(("settings", "Settings", ph::GEAR_SIX, self.page == Page::Settings, Action::Go(settings), 0));
             for (tag, name, glyph, on, action, count) in entries {
                 if rail_button(ui, tag, name, glyph, on, count) {
                     self.actions.push_back(action);
                 }
             }
         });
-        let Some(settings) = self.snap.as_ref().map(|s| s.metadata.settings.clone()) else { return };
-        let dark = ui.ctx().theme() == egui::Theme::Dark;
         let bottom = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 60.0), rect.max);
         parts::inside(ui, bottom, Layout::top_down(Align::Center), |ui| {
-            let (glyph, name, theme) = if dark {
-                (ph::SUN, "Switch to light", ThemeChoice::Light)
-            } else {
-                (ph::MOON, "Switch to dark", ThemeChoice::Dark)
-            };
-            if rail_button(ui, "theme", name, glyph, false, 0) {
-                self.actions.push_back(Action::Settings(runapart_core::model::Settings { theme, ..settings }));
+            if rail_button(ui, "about", "About RunApart", ph::INFO, false, 0) {
+                self.actions.push_back(Action::About);
             }
         });
     }
@@ -181,6 +172,10 @@ impl App {
         let some = list && self.snap.as_ref().is_some_and(|s| !s.metadata.profiles.is_empty());
         let usable = list && self.snap.as_ref().is_some_and(|s| s.installed.iter().any(|i| i.problem.is_none()));
         parts::inside(ui, line, Layout::right_to_left(Align::Center), |ui| {
+            // Always there, also on the page of settings.
+            self.settings_button(ui);
+            self.theme_button(ui);
+            ui.add_space(4.0);
             if usable {
                 let new = parts::filled(ui, true, &format!("{}  New profile", ph::PLUS), vec2(0.0, 38.0));
                 parts::tag(&new, "new-profile");
@@ -204,6 +199,40 @@ impl App {
             let field = Rect::from_min_size(pos2(rect.left(), line.bottom() - 10.0), vec2(rect.width(), 36.0));
             self.search_in(ui, field);
         }
+    }
+
+    fn settings_button(&mut self, ui: &mut Ui) {
+        let on = self.page == Page::Settings;
+        let button = parts::round_button(ui, ph::GEAR_SIX, if on { "Back to your profiles" } else { "Settings" }, on);
+        parts::tag(&button, "settings");
+        if button.clicked() {
+            self.actions.push_back(Action::Go(if on { Page::Accounts } else { Page::Settings }));
+        }
+    }
+
+    /// One small button for the theme. It shows what is chosen, not what a click would do.
+    fn theme_button(&mut self, ui: &mut Ui) {
+        let Some(settings) = self.snap.as_ref().map(|s| s.metadata.settings.clone()) else { return };
+        let choices = [
+            (ThemeChoice::System, "System", ph::MONITOR),
+            (ThemeChoice::Light, "Light", ph::SUN),
+            (ThemeChoice::Dark, "Dark", ph::MOON),
+        ];
+        let (_, now, glyph) = choices.into_iter().find(|(c, ..)| *c == settings.theme).unwrap_or(choices[0]);
+        let button = parts::round_button(ui, glyph, &format!("Theme: {now}"), false);
+        parts::tag(&button, "theme");
+        egui::Popup::menu(&button).align(egui::RectAlign::BOTTOM_END).accessible_name("Theme").show(|ui| {
+            ui.set_width(168.0);
+            ui.spacing_mut().item_spacing.y = 1.0;
+            for (theme, words, glyph) in choices {
+                let item = parts::menu_choice(ui, theme == settings.theme, glyph, words);
+                parts::tag(&item, format!("theme.{}", words.to_lowercase()));
+                if item.clicked() {
+                    self.actions.push_back(Action::Settings(Settings { theme, ..settings.clone() }));
+                    ui.close();
+                }
+            }
+        });
     }
 
     fn search_in(&mut self, ui: &mut Ui, field: Rect) {

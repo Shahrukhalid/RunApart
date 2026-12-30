@@ -18,9 +18,9 @@ impl App {
 
         parts::heading(ui, "Display");
         parts::group(ui, |ui| {
-            setting(ui, "Appearance", "Automatic follows your computer", |ui| {
+            setting(ui, "Appearance", "System follows your computer", |ui| {
                 let choices =
-                    [(ThemeChoice::System, "Automatic"), (ThemeChoice::Light, "Light"), (ThemeChoice::Dark, "Dark")];
+                    [(ThemeChoice::System, "System"), (ThemeChoice::Light, "Light"), (ThemeChoice::Dark, "Dark")];
                 parts::segmented(ui, "Appearance", &mut settings.theme, &choices);
             });
             parts::divider(ui);
@@ -115,13 +115,20 @@ impl App {
                 if parts::secondary(ui, true, "Copy support summary").clicked() {
                     self.actions.push_back(Action::CopyReport);
                 }
-                ui.hyperlink_to("Request an app", super::dialogs::REQUEST);
-                ui.hyperlink_to("Project page", "https://github.com/Shahrukhalid/RunApart");
+                ui.hyperlink_to("Request an app", runapart_core::links::REQUEST_APP);
+                ui.hyperlink_to("Project page", runapart_core::links::PROJECT);
             });
             ui.add_space(space::XS);
         });
         ui.add_space(space::M);
-        parts::small(ui, format!("RunApart {} by Shahrukh Khalid, Nexonic Technologies", runapart_core::VERSION));
+        ui.horizontal_wrapped(|ui| {
+            parts::small(ui, format!("RunApart {} by Nexonic Technologies", runapart_core::VERSION));
+            let about = parts::quiet(ui, "About RunApart");
+            parts::tag(&about, "about");
+            if about.clicked() {
+                self.actions.push_back(Action::About);
+            }
+        });
     }
 }
 

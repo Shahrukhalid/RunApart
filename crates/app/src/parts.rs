@@ -181,6 +181,19 @@ pub fn icon_button(ui: &mut Ui, glyph: &str, label: &str) -> Response {
     response.on_hover_text(label)
 }
 
+/// A symbol on a piece of round glass, for the few controls that are always in reach.
+pub fn round_button(ui: &mut Ui, glyph: &str, label: &str, on: bool) -> Response {
+    let p = colors();
+    let (rect, response) = ui.allocate_exact_size(vec2(38.0, 38.0), Sense::click());
+    let place = crate::glass::pill(ui, rect, &response, if on { p.selected } else { p.button }, 19);
+    let ink = if on && !p.dark { p.accent_ink } else { p.ink };
+    let font = theme::font(20.0, egui::FontFamily::Proportional);
+    ui.painter().text(place.center(), Align2::CENTER_CENTER, glyph, font, ink);
+    ring(ui, &response, 19);
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label));
+    response.on_hover_text(label)
+}
+
 /// The keyboard focus outline: two points, outside the control, with a gap so it shows on any fill.
 pub fn ring(ui: &Ui, response: &Response, radius: u8) {
     if response.has_focus() {

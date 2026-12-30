@@ -14,6 +14,39 @@ const HALVES: [(Rect, [f32; 4], Color32); 2] = [
     (Rect { min: pos2(0.530, 0.30), max: pos2(0.785, 0.80) }, [0.025, 0.13, 0.13, 0.025], FAR),
 ];
 
+/// The mark of Nexonic Technologies: a hexagon with an N, in the measures of the original.
+pub fn company(ui: &mut Ui, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let at = |x: f32, y: f32| rect.min + vec2(x - 5.0, y - 5.0) * (size / 260.0);
+    // Darker at the upper left, lighter at the lower right.
+    let shade = |x: f32, y: f32| {
+        let t = ((x + y) / 540.0).clamp(0.0, 1.0);
+        let mix = |a: f32, b: f32| (a + (b - a) * t).round() as u8;
+        Color32::from_rgb(mix(80.0, 138.0), mix(70.0, 94.0), mix(228.0, 247.0))
+    };
+    let corners = [(135.0, 9.0), (243.0, 72.0), (243.0, 198.0), (135.0, 260.0), (27.0, 198.0), (27.0, 72.0)];
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(at(135.0, 135.0), shade(135.0, 135.0));
+    for (x, y) in corners {
+        mesh.colored_vertex(at(x, y), shade(x, y));
+    }
+    (0..6).for_each(|n| mesh.add_triangle(0, 1 + n, 1 + (n + 1) % 6));
+    ui.painter().add(mesh);
+    // A thin line of the same colours makes the edge smooth.
+    for n in 0..6 {
+        let ((ax, ay), (bx, by)) = (corners[n], corners[(n + 1) % 6]);
+        let colour = shade((ax + bx) / 2.0, (ay + by) / 2.0);
+        ui.painter().line_segment([at(ax, ay), at(bx, by)], egui::Stroke::new(1.0, colour));
+    }
+    let bar = |points: Vec<(f32, f32)>| {
+        let points = points.into_iter().map(|(x, y)| at(x, y)).collect();
+        egui::Shape::convex_polygon(points, Color32::WHITE, egui::Stroke::NONE)
+    };
+    ui.painter().add(bar(vec![(90.0, 74.0), (111.0, 74.0), (111.0, 188.0), (90.0, 188.0)]));
+    ui.painter().add(bar(vec![(158.0, 74.0), (179.0, 74.0), (179.0, 188.0), (158.0, 188.0)]));
+    ui.painter().add(bar(vec![(90.0, 74.0), (112.0, 74.0), (179.0, 188.0), (157.0, 188.0)]));
+}
+
 pub fn draw(ui: &mut Ui, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same((size * 0.24) as u8), TILE);

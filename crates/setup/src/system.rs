@@ -135,7 +135,7 @@ fn register(place: &Path, files: &[File]) -> Result<()> {
         ("DisplayVersion", VERSION.to_owned()),
         ("DisplayIcon", place.join(PROGRAM).display().to_string()),
         ("Publisher", "Nexonic Technologies".to_owned()),
-        ("URLInfoAbout", "https://github.com/Shahrukhalid/RunApart".to_owned()),
+        ("URLInfoAbout", runapart_core::links::PROJECT.to_owned()),
         ("InstallLocation", format!("{}\\", place.display())),
         ("UninstallString", uninstall.clone()),
         ("QuietUninstallString", format!("{uninstall} /SILENT")),

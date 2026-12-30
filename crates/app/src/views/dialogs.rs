@@ -3,6 +3,7 @@ use eframe::egui::{self, Context, Key, Margin, Role, TextEdit, vec2};
 use egui_phosphor::regular as ph;
 use runapart_core::adapter::ADAPTERS;
 use runapart_core::engine::{Goes, Installed, human_size};
+use runapart_core::links;
 use runapart_core::model::Profile;
 use runapart_core::text::MAX_LABEL_CHARS;
 use uuid::Uuid;
@@ -12,8 +13,6 @@ use crate::app::{Action, App, MOST_COPIES, NewDialog};
 use crate::parts::{self, Tone, dialog, dialog_buttons};
 use crate::theme::{self, colors, space};
 
-pub(crate) const REQUEST: &str = "https://github.com/Shahrukhalid/RunApart/issues/new?template=app-request.yml";
-
 fn width(ctx: &Context) -> f32 {
     440.0_f32.min(ctx.content_rect().width() - 80.0)
 }
@@ -22,6 +21,7 @@ impl App {
     pub(crate) fn dialogs(&mut self, ctx: &Context) {
         self.new_dialog(ctx);
         self.apps_dialog(ctx);
+        self.about_dialog(ctx);
         self.rename_dialog(ctx);
         self.remove_dialog(ctx);
         self.erase_dialog(ctx);
@@ -141,7 +141,7 @@ impl App {
                     self.actions.push_back(Action::LookAgain);
                 }
                 if parts::quiet(ui, "Request an app").clicked() {
-                    self.actions.push_back(Action::OpenLink(REQUEST));
+                    self.actions.push_back(Action::OpenLink(links::REQUEST_APP));
                 }
             });
         });

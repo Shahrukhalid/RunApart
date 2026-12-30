@@ -34,7 +34,7 @@ Glass colours are veils: a colour and how much it covers.
 
 The veil over the window is as thin as reading allows. The glass was measured on macOS over a black and a white wallpaper, and tests lay the veils over these extremes and hold ordinary text at a contrast of 4.5:1 or more, focus and control edges at 3:1. Colour never carries a meaning alone.
 
-Themes: Automatic follows the computer and is the default. The sun or moon at the foot of the rail changes it.
+Themes: System follows the computer and is the default. The small button at the top right, beside Settings, shows what is chosen and has System, Light and Dark in its menu. Settings has the same choice.
 
 ## Type
 
@@ -61,6 +61,7 @@ Distances are 4, 8, 12, 16, 24 or 32. Between the edge of the window and the pan
 - New copies open one after another, each when the one before it is signed in. The advice stays under that copy until the person says "I am signed in" or "Wrong account".
 - A row says one thing besides its state: what matters most. Nothing ever says "account verified".
 - Not knowing is shown as "Checking" or "Not sure", never as "Closed". Remove and Put away are off then.
+- An app can be dragged onto the window. That only chooses it; nothing is copied or changed.
 - What cannot be undone is a separate question that names the copy, its app and its size. Its button is red and works only after a switch.
 - A problem stays under the copy that caused it, with a way forward. Only finished, harmless things use the short message at the bottom.
 - However often a button is pressed, one copy opens.

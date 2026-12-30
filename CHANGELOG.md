@@ -7,8 +7,9 @@ Not released yet.
 A new window:
 
 - **Glass.** Your desktop shines through, with the glass of macOS and of Windows 11. A rail, your apps on the left, the profiles beside them
-- **Light, dark, or automatic**, which follows your computer. Less transparency and less motion are switches in Settings, and what you set in the system counts too
-- **New profile** at the top asks which app and how many. Search is always there
+- **Light, dark, or System**, which follows your computer and is the default. The small button at the top right changes it. Less transparency and less motion are switches in Settings, and what you set in the system counts too
+- **New profile** at the top asks which app and how many. You can also drag an app onto the window. Search is always there
+- **About RunApart**: the version, who makes it, and where to get help
 - It fits small windows, can be used with the keyboard alone, and draws nothing while nothing changes
 
 You do not need to keep RunApart open:
