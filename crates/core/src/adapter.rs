@@ -55,8 +55,13 @@ pub struct Adapter {
     pub linux: &'static [&'static str],
     /// Editors keep extensions in a folder of their own.
     pub extensions: bool,
-    /// The login lives in the home folder, so each copy gets a home folder of its own.
-    pub private_home: bool,
+    /// Counts up when RunApart changes how it starts this app. Earlier checks then no longer count.
+    pub revision: u32,
+    /// Why no separate copies are opened at the moment.
+    pub paused: Option<&'static str>,
+    /// Asked again on the same folder, the app shows the window it hid in the notification area and
+    /// starts nothing new. Only set where that was tried.
+    pub hands_over: bool,
     pub env: &'static [(&'static str, Value)],
     /// Inside the copy's folder. Each must hold something soon after the start, or the app ignored
     /// its folder and could be showing the normal account.
@@ -67,7 +72,7 @@ pub struct Adapter {
     pub shared: &'static str,
 }
 
-const ONE_AT_A_TIME: &str = "Sign in to one new copy at a time. If your browser goes straight to an account you already use, sign out on that page first.";
+const ONE_AT_A_TIME: &str = "If your browser goes straight to an account you already use, sign out on that page first.";
 
 pub const ADAPTERS: &[Adapter] = &[
     Adapter {
@@ -88,7 +93,9 @@ pub const ADAPTERS: &[Adapter] = &[
         }),
         linux: &[],
         extensions: false,
-        private_home: false,
+        revision: 2,
+        paused: None,
+        hands_over: true,
         // The second one is for Claude Code inside the app.
         env: &[("CLAUDE_USER_DATA_DIR", Value::Data), ("CLAUDE_CONFIG_DIR", Value::Home)],
         proof: &["d"],
@@ -109,7 +116,9 @@ pub const ADAPTERS: &[Adapter] = &[
         }),
         linux: &[],
         extensions: false,
-        private_home: false,
+        revision: 2,
+        paused: None,
+        hands_over: true,
         env: &[
             ("CODEX_HOME", Value::Home),
             ("CODEX_ELECTRON_USER_DATA_PATH", Value::Data),
@@ -130,11 +139,13 @@ pub const ADAPTERS: &[Adapter] = &[
         }),
         linux: &[],
         extensions: false,
-        private_home: true,
+        revision: 2,
+        paused: Some(ONE_GOOGLE_LOGIN),
+        hands_over: false,
         env: &[],
-        proof: &["d", "h/.gemini"],
+        proof: &["d"],
         sign_in: ONE_AT_A_TIME,
-        shared: ANTIGRAVITY_NOTE,
+        shared: ONE_GOOGLE_LOGIN,
     },
     Adapter {
         id: "google-antigravity-ide",
@@ -146,11 +157,13 @@ pub const ADAPTERS: &[Adapter] = &[
         }),
         linux: &[],
         extensions: true,
-        private_home: true,
+        revision: 2,
+        paused: Some(ONE_GOOGLE_LOGIN),
+        hands_over: false,
         env: &[],
-        proof: &["d", "h/.gemini"],
+        proof: &["d"],
         sign_in: ONE_AT_A_TIME,
-        shared: ANTIGRAVITY_NOTE,
+        shared: ONE_GOOGLE_LOGIN,
     },
     Adapter {
         id: "cursor",
@@ -163,7 +176,9 @@ pub const ADAPTERS: &[Adapter] = &[
         }),
         linux: &[],
         extensions: true,
-        private_home: false,
+        revision: 2,
+        paused: None,
+        hands_over: false,
         env: &[],
         proof: &["d"],
         sign_in: ONE_AT_A_TIME,
@@ -182,7 +197,9 @@ pub const ADAPTERS: &[Adapter] = &[
         }),
         linux: &["/usr/share/code/code"],
         extensions: true,
-        private_home: false,
+        revision: 2,
+        paused: None,
+        hands_over: false,
         env: &[("COPILOT_HOME", Value::Home)],
         proof: &["d"],
         sign_in: ONE_AT_A_TIME,
@@ -190,7 +207,8 @@ pub const ADAPTERS: &[Adapter] = &[
     },
 ];
 
-const ANTIGRAVITY_NOTE: &str = "Each copy keeps its login in its own folder instead of the system's password store. Google's terms do not allow using several accounts to get around usage limits.";
+/// https://antigravity.google/docs/cli/install, "unified authentication layer".
+const ONE_GOOGLE_LOGIN: &str = "Google keeps one Antigravity login for the whole computer and offers no way to give a copy its own. Signing in to one copy could change the account in all others, so RunApart does not open copies of it for now.";
 
 pub fn get(id: &str) -> Option<&'static Adapter> {
     ADAPTERS.iter().find(|a| a.id == id)
@@ -206,15 +224,11 @@ pub struct LaunchPlan {
     pub env: Vec<(String, OsString)>,
     /// The folder this copy must use. Also how its process is recognised later.
     pub data_dir: PathBuf,
+    /// The program whose process uses that folder.
+    pub executable: PathBuf,
     pub create: Vec<PathBuf>,
-    /// Things from the real home folder that a private one still needs: (existing item, link).
-    pub links: Vec<(PathBuf, PathBuf)>,
     pub proof: Vec<PathBuf>,
 }
-
-/// Kept from the real home folder: Git identity, SSH keys, shell setup and, on macOS, the key that
-/// the app encrypts its own files with.
-const HOME_ITEMS: [&str; 5] = [".gitconfig", ".ssh", ".zshrc", ".zprofile", "Library/Keychains"];
 
 impl LaunchPlan {
     /// The app as it starts without RunApart.
@@ -225,8 +239,8 @@ impl LaunchPlan {
             args: Vec::new(),
             env: Vec::new(),
             data_dir: PathBuf::new(),
+            executable: app.executable.clone(),
             create: Vec::new(),
-            links: Vec::new(),
             proof: Vec::new(),
         }
     }
@@ -244,10 +258,15 @@ impl Adapter {
         if label.starts_with(short) { label.to_owned() } else { format!("{short}, {label}") }
     }
 
-    /// `home` is the person's real home folder.
-    pub fn plan(&self, app: &AppIdentity, dir: &Path, home: Option<&Path>) -> Result<LaunchPlan> {
+    pub fn plan(&self, app: &AppIdentity, dir: &Path) -> Result<LaunchPlan> {
         if !dir.is_absolute() {
             return Err(Error::blocked("The copy's folder must be a full path."));
+        }
+        if self.extensions && portable_data(app).is_some_and(|d| d.exists()) {
+            return Err(Error::blocked(format!(
+                "{} is set up as a portable app. It then keeps everything beside the app and ignores other folders, so copies would not be separate.",
+                self.name
+            )));
         }
         let flag = |name: &str, dir: &Path| {
             let mut arg = OsString::from(name);
@@ -278,32 +297,7 @@ impl Adapter {
                 },
             ));
         }
-        let mut links = Vec::new();
-        if self.private_home {
-            let text = own_home.to_string_lossy().into_owned();
-            env.push(("HOME".into(), own_home.clone().into()));
-            // The app's helper then keeps the login in a file in this home folder. Otherwise every
-            // copy would use the one entry in the system's password store.
-            env.push(("SSH_CONNECTION".into(), "127.0.0.1 50000 127.0.0.1 22".into()));
-            if app.packaging == Packaging::WindowsExe {
-                env.push(("SSH_CLIENT".into(), "127.0.0.1 50000 22".into()));
-                env.push(("USERPROFILE".into(), own_home.clone().into()));
-                if let (Some(drive), Some(rest)) = (text.get(..2).filter(|d| d.ends_with(':')), text.get(2..)) {
-                    env.push(("HOMEDRIVE".into(), drive.into()));
-                    env.push(("HOMEPATH".into(), rest.into()));
-                }
-                if let Some(git) = home.map(|h| h.join(".gitconfig")).filter(|g| g.is_file()) {
-                    env.push(("GIT_CONFIG_GLOBAL".into(), git.into()));
-                }
-            } else if let Some(home) = home {
-                links = HOME_ITEMS
-                    .iter()
-                    .map(|item| (home.join(item), own_home.join(item)))
-                    .filter(|(real, _)| real.exists())
-                    .collect();
-            }
-        }
-        if self.private_home || self.env.iter().any(|(_, v)| matches!(v, Value::Home)) {
+        if self.env.iter().any(|(_, v)| matches!(v, Value::Home)) {
             create.push(own_home);
         }
         Ok(LaunchPlan {
@@ -312,8 +306,8 @@ impl Adapter {
             args,
             env,
             data_dir,
+            executable: app.executable.clone(),
             create,
-            links,
             proof: self.proof.iter().map(|p| p.split('/').fold(dir.to_owned(), |dir, part| dir.join(part))).collect(),
         })
     }
@@ -333,10 +327,27 @@ impl Adapter {
         if trusted {
             return Ok(());
         }
-        Err(Error::blocked(format!(
+        Err(Error::blocked(self.not_trusted()))
+    }
+
+    pub fn not_trusted(&self) -> String {
+        format!(
             "The installed {} is not signed by its maker, so RunApart will not open it. Install it again from the maker's website.",
             self.name
-        )))
+        )
+    }
+}
+
+/// Where VS Code and apps made from it look for portable data, which wins over any folder they are
+/// given. https://code.visualstudio.com/docs/setup/portable
+fn portable_data(app: &AppIdentity) -> Option<PathBuf> {
+    match app.packaging {
+        Packaging::MacBundle => {
+            let name = app.path.file_stem()?.to_str()?;
+            let short = if name.starts_with("Visual Studio Code") { "code" } else { "cursor" };
+            Some(app.path.with_file_name(format!("{short}-portable-data")))
+        }
+        _ => Some(app.executable.with_file_name("data")),
     }
 }
 
@@ -365,7 +376,7 @@ mod tests {
         let dir = std::env::temp_dir().join("My \"odd\" $(id) folder; ü");
         for adapter in ADAPTERS {
             let app = app(Packaging::MacBundle, "", None);
-            let plan = |name: &str| adapter.plan(&app, &dir.join(name), None).unwrap();
+            let plan = |name: &str| adapter.plan(&app, &dir.join(name)).unwrap();
             let (a, b) = (plan("a"), plan("b"));
             assert_ne!(a.data_dir, b.data_dir);
             assert_eq!(a.args[0].to_str().unwrap(), format!("--user-data-dir={}", a.data_dir.display()));
@@ -376,7 +387,7 @@ mod tests {
             for (name, value) in a.env.iter().filter(|(_, v)| Path::new(v).is_absolute()) {
                 assert!(Path::new(value).starts_with(dir.join("a")), "{}: {name}", adapter.id);
             }
-            assert!(adapter.plan(&app, Path::new("relative"), None).is_err());
+            assert!(adapter.plan(&app, Path::new("relative")).is_err());
         }
     }
 
@@ -390,26 +401,43 @@ mod tests {
     #[test]
     fn chatgpt_moves_both_of_its_folders() {
         let dir = std::env::temp_dir().join("p");
-        let plan = get("chatgpt-desktop").unwrap().plan(&app(Packaging::MacBundle, "", None), &dir, None).unwrap();
+        let plan = get("chatgpt-desktop").unwrap().plan(&app(Packaging::MacBundle, "", None), &dir).unwrap();
         assert_eq!(value(&plan, "CODEX_HOME").unwrap(), dir.join("h").as_os_str());
         assert_eq!(value(&plan, "CODEX_ELECTRON_USER_DATA_PATH").unwrap(), dir.join("d").as_os_str());
         assert_eq!(plan.proof, vec![dir.join("d"), dir.join("h")]);
     }
 
+    /// Its login is shared by design, so nothing may pretend otherwise.
     #[test]
-    fn antigravity_gets_a_home_folder_of_its_own() {
+    fn antigravity_is_paused_and_no_trick_moves_its_login() {
+        let dir = std::env::temp_dir().join("p");
+        for id in ["google-antigravity-app", "google-antigravity-ide"] {
+            let adapter = get(id).unwrap();
+            assert!(adapter.paused.is_some_and(|why| why.contains("one Antigravity login")));
+            for packaging in [Packaging::MacBundle, Packaging::WindowsExe] {
+                assert!(adapter.plan(&app(packaging, "", None), &dir).unwrap().env.is_empty());
+            }
+        }
+        for adapter in ADAPTERS {
+            let plan = adapter.plan(&app(Packaging::WindowsExe, "", None), &dir).unwrap();
+            let moved = ["HOME", "USERPROFILE", "SSH_CONNECTION", "SSH_CLIENT"].map(|name| value(&plan, name));
+            assert!(moved.iter().all(Option::is_none), "{}", adapter.id);
+        }
+    }
+
+    #[test]
+    fn a_portable_editor_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join(".gitconfig"), "").unwrap();
+        let exe = AppIdentity { executable: tmp.path().join("Code.exe"), ..app(Packaging::WindowsExe, "", None) };
+        let mac =
+            AppIdentity { path: tmp.path().join("Visual Studio Code.app"), ..app(Packaging::MacBundle, "", None) };
         let dir = tmp.path().join("p");
-        let antigravity = get("google-antigravity-app").unwrap();
-        let plan = antigravity.plan(&app(Packaging::MacBundle, "", None), &dir, Some(tmp.path())).unwrap();
-        assert_eq!(value(&plan, "HOME").unwrap(), dir.join("h").as_os_str());
-        assert!(value(&plan, "SSH_CONNECTION").is_some());
-        assert_eq!(plan.links, vec![(tmp.path().join(".gitconfig"), dir.join("h").join(".gitconfig"))]);
-        let plan = antigravity.plan(&app(Packaging::WindowsExe, "", None), &dir, Some(tmp.path())).unwrap();
-        assert_eq!(value(&plan, "USERPROFILE").unwrap(), dir.join("h").as_os_str());
-        assert!(plan.links.is_empty());
-        assert_eq!(value(&plan, "GIT_CONFIG_GLOBAL").unwrap(), tmp.path().join(".gitconfig").as_os_str());
+        let code = get("vs-code").unwrap();
+        assert!(code.plan(&exe, &dir).is_ok() && code.plan(&mac, &dir).is_ok());
+        std::fs::create_dir(tmp.path().join("data")).unwrap();
+        std::fs::create_dir(tmp.path().join("code-portable-data")).unwrap();
+        assert!(code.plan(&exe, &dir).is_err() && code.plan(&mac, &dir).is_err());
+        assert!(get("claude-desktop").unwrap().plan(&exe, &dir).is_ok(), "only editors have it");
     }
 
     #[test]

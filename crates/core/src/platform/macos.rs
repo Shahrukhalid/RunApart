@@ -1,7 +1,8 @@
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use block2::RcBlock;
@@ -36,38 +37,47 @@ fn app_folders() -> Vec<PathBuf> {
     folders
 }
 
-fn is_app(path: &Path) -> bool {
-    path.extension() == Some(OsStr::new("app")) && path.is_dir()
+/// Every app in the Applications folders with what its own file says about it.
+fn all_apps() -> Vec<(PathBuf, crate::bundle::BundleInfo)> {
+    let folders = app_folders().into_iter().flat_map(|f| std::fs::read_dir(f).into_iter().flatten().flatten());
+    folders
+        .map(|entry| entry.path())
+        .filter(|path| path.extension() == Some(OsStr::new("app")))
+        .filter_map(|path| crate::bundle::read(&path).ok().map(|info| (path, info)))
+        .collect()
 }
 
-fn all_app_paths() -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    for folder in app_folders() {
-        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if is_app(&path) {
-                found.push(path);
-            }
-        }
-    }
-    found
-}
+/// Where each app was last time. Looked at first, so the folders are only searched when an app has
+/// moved or is new.
+static PLACES: Mutex<BTreeMap<&'static str, PathBuf>> = Mutex::new(BTreeMap::new());
 
 /// Looks for the app in the Applications folders and reads what it is. Never runs it.
-pub fn find(adapter: &Adapter) -> Option<Result<AppIdentity>> {
+pub fn locate(adapter: &Adapter) -> Option<AppIdentity> {
     let want = adapter.mac?.bundle;
-    let (path, info) = all_app_paths()
-        .into_iter()
-        .find_map(|p| crate::bundle::read(&p).ok().filter(|info| info.identifier == want).map(|info| (p, info)))?;
-    Some(Ok(AppIdentity {
+    let mut places = PLACES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let known = places.get(want).cloned();
+    let there = known.and_then(|p| crate::bundle::read(&p).ok().map(|info| (p, info)));
+    let (path, info) = match there.filter(|(_, info)| info.identifier == want) {
+        Some(found) => found,
+        None => {
+            let found = all_apps().into_iter().find(|(_, info)| info.identifier == want)?;
+            places.insert(want, found.0.clone());
+            found
+        }
+    };
+    Some(AppIdentity {
         version: info.version,
-        signer: verified_team(&path, &info.identifier),
+        signer: None,
         identifier: info.identifier,
         starter: info.executable.clone(),
         executable: info.executable,
         path,
         packaging: Packaging::MacBundle,
-    }))
+    })
+}
+
+pub fn signer(app: &AppIdentity) -> Option<String> {
+    verified_team(&app.path, &app.identifier)
 }
 
 /// The Apple developer team that signed the app, only if the signature checks out.
@@ -144,8 +154,17 @@ fn running(pid: u32) -> Option<Retained<NSRunningApplication>> {
     NSRunningApplication::runningApplicationWithProcessIdentifier(pid as libc::pid_t)
 }
 
-pub fn focus(pid: u32) -> bool {
-    running(pid).is_some_and(|app| app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows))
+pub fn focus(pid: u32) -> super::Focus {
+    match running(pid) {
+        Some(app) if app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows) => super::Focus::Shown,
+        _ => super::Focus::Refused,
+    }
+}
+
+/// Shows a folder in the Finder.
+pub fn reveal(folder: &Path) -> Result<()> {
+    let shown = Command::new("/usr/bin/open").arg("-R").arg(folder).status().map_err(Error::io(folder))?;
+    if shown.success() { Ok(()) } else { Err(Error::launch("The Finder did not open the folder.")) }
 }
 
 pub fn ask_to_close(pid: u32) -> bool {
@@ -187,9 +206,16 @@ pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<Path
     plist::Value::Dictionary(info).to_file_xml(&file).map_err(|e| Error::launch(e.to_string()))?;
     let script = bin.join("open-profile");
     let quoted = program.replace('\'', r"'\''");
-    std::fs::write(&script, format!("#!/bin/sh\nexec '{quoted}' --open {profile}\n")).map_err(Error::io(&script))?;
+    std::fs::write(&script, shortcut_script(&quoted, profile)).map_err(Error::io(&script))?;
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).map_err(Error::io(&script))?;
     Ok(app)
+}
+
+/// The second line is for a RunApart that was moved after the shortcut was made.
+fn shortcut_script(quoted: &str, profile: Uuid) -> String {
+    format!(
+        "#!/bin/sh\n[ -x '{quoted}' ] && exec '{quoted}' --open {profile}\nexec /usr/bin/open -n -b com.nexonictechnologies.runapart --args --open {profile}\n"
+    )
 }
 
 /// The app's own icon file, read as data. Nothing is started.

@@ -1,9 +1,10 @@
 //! Finds which running program belongs to which account, by the folder named in its own command
 //! line. Process numbers alone are never trusted, because systems reuse them.
 
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -20,7 +21,7 @@ pub struct Proc {
     pub args: Vec<OsString>,
 }
 
-/// Remembered after a launch, to notice a survivor whose command line cannot be read.
+/// Remembered after a launch, to recognise that very process again.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunRecord {
     pub pid: u32,
@@ -38,6 +39,8 @@ pub enum RunState {
 #[derive(Clone, Debug, Default)]
 pub struct Table {
     procs: Vec<Proc>,
+    /// Which process started which: child, parent.
+    parents: HashMap<u32, u32>,
 }
 
 impl Table {
@@ -65,17 +68,18 @@ impl Table {
         if !procs.iter().any(|p| p.pid == own) {
             return Err(failed());
         }
-        Ok(Self { procs })
+        let parent = |p: &sysinfo::Process| Some((p.pid().as_u32(), p.parent()?.as_u32()));
+        Ok(Self { procs, parents: system.processes().values().filter_map(parent).collect() })
     }
 
     #[cfg(test)]
     pub fn from_procs(procs: Vec<Proc>) -> Self {
-        Self { procs }
+        Self { procs, parents: HashMap::new() }
     }
 
-    /// The main process that was told to use exactly this folder.
-    pub fn owner_of(&self, data_dir: &Path) -> Option<&Proc> {
-        self.procs.iter().filter(|p| is_main(p) && uses_dir(p, data_dir)).min_by_key(|p| (p.start, p.pid))
+    /// The main processes that were told to use exactly this folder. One, if all is well.
+    fn owners_of(&self, data_dir: &Path) -> Vec<&Proc> {
+        self.procs.iter().filter(|p| is_main(p) && uses_dir(p, data_dir)).collect()
     }
 
     /// Main processes of an app, whatever folder they use.
@@ -87,24 +91,67 @@ impl Table {
         self.procs.iter().find(|p| p.pid == pid)
     }
 
-    fn alive(&self, record: &RunRecord) -> bool {
-        self.procs.iter().any(|p| p.pid == record.pid && p.start == record.start)
+    /// A copy counts as open only if folder, program and number fit together. `programs` are the
+    /// places the app may run from: where it is installed, and where this copy was started from.
+    /// Anything that leaves a doubt is `Unknown`, so nothing is shown, closed or removed by mistake.
+    pub fn state_of(&self, data_dir: &Path, record: Option<&RunRecord>, programs: &[PathBuf]) -> RunState {
+        let started_by_us = |p: &Proc| record.is_some_and(|r| r.pid == p.pid && r.start == p.start);
+        match self.owners_of(data_dir).as_slice() {
+            [one] => match &one.exe {
+                Some(exe) if programs.iter().any(|p| same_path(p, exe)) => RunState::Running(one.pid),
+                None if started_by_us(one) => RunState::Running(one.pid),
+                _ => RunState::Unknown("A program that RunApart does not know is using this copy's folder.".into()),
+            },
+            [] if self.procs.iter().any(started_by_us) => RunState::Unknown(
+                "A program started for this copy is still running, but it cannot be confirmed.".into(),
+            ),
+            // A helper can outlive the main window and still hold files.
+            [] if self.procs.iter().any(|p| mentions_dir(p, data_dir)) => {
+                RunState::Unknown("A background helper is still using this copy. Wait a moment.".into())
+            }
+            [] => RunState::Stopped,
+            _ => RunState::Unknown(
+                "More than one program is using this copy's folder. Close the one you do not need in its own window."
+                    .into(),
+            ),
+        }
     }
 
+    /// For tests that are not about which program it is.
+    #[cfg(test)]
     pub fn state(&self, data_dir: &Path, record: Option<&RunRecord>) -> RunState {
-        if let Some(owner) = self.owner_of(data_dir) {
-            return RunState::Running(owner.pid);
+        let programs: Vec<PathBuf> = self.procs.iter().filter_map(|p| p.exe.clone()).collect();
+        self.state_of(data_dir, record, &programs)
+    }
+
+    /// Whether a copy started this process, directly or through others. Editors run parts of
+    /// themselves as programs of their own, which do not name the copy's folder.
+    fn belongs_to_a_copy(&self, p: &Proc, ours: impl Fn(&Path) -> bool) -> bool {
+        let mut child = p;
+        for _ in 0..16 {
+            let parent = self.parents.get(&child.pid).and_then(|pid| self.by_pid(*pid));
+            // An older number that was given out again is not the parent.
+            let Some(parent) = parent.filter(|parent| parent.start <= child.start) else { return false };
+            if given_dirs(parent).any(&ours) {
+                return true;
+            }
+            child = parent;
         }
-        if record.is_some_and(|r| self.alive(r)) {
-            return RunState::Unknown(
-                "A program started for this copy is still running, but it cannot be confirmed.".into(),
-            );
+        false
+    }
+
+    /// Main processes of an app that belong to none of the folders in `ours`. An unreadable command
+    /// line is a doubt, not a no.
+    pub fn original(&self, executable: &Path, ours: impl Fn(&Path) -> bool) -> RunState {
+        let mut unclear = false;
+        for p in self.of_app(executable) {
+            if p.args.is_empty() {
+                unclear = true;
+            } else if !given_dirs(p).any(&ours) && !self.belongs_to_a_copy(p, &ours) {
+                return RunState::Running(p.pid);
+            }
         }
-        // A helper can outlive the main window and still hold files.
-        if self.procs.iter().any(|p| mentions_dir(p, data_dir)) {
-            return RunState::Unknown("A background helper is still using this copy. Wait a moment.".into());
-        }
-        RunState::Stopped
+        if unclear { RunState::Unknown("It cannot be seen which folder it uses.".into()) } else { RunState::Stopped }
     }
 }
 
@@ -115,17 +162,19 @@ fn is_main(p: &Proc) -> bool {
     })
 }
 
-fn uses_dir(p: &Proc, dir: &Path) -> bool {
+/// The folders a process was told to keep its data in.
+fn given_dirs(p: &Proc) -> impl Iterator<Item = &Path> {
     const FLAG: &str = "--user-data-dir";
-    p.args.iter().enumerate().any(|(i, arg)| {
+    p.args.iter().enumerate().filter_map(|(i, arg)| {
         if arg == FLAG {
-            return p.args.get(i + 1).is_some_and(|v| same_path(Path::new(v), dir));
+            return p.args.get(i + 1).map(Path::new);
         }
-        arg.to_str()
-            .and_then(|a| a.strip_prefix(FLAG))
-            .and_then(|a| a.strip_prefix('='))
-            .is_some_and(|v| same_path(Path::new(v), dir))
+        arg.to_str()?.strip_prefix(FLAG)?.strip_prefix('=').map(Path::new)
     })
+}
+
+fn uses_dir(p: &Proc, dir: &Path) -> bool {
+    given_dirs(p).any(|given| same_path(given, dir))
 }
 
 fn mentions_dir(p: &Proc, dir: &Path) -> bool {
@@ -148,113 +197,196 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Starts a plan and waits until its own process is up and stays up.
+/// A process that RunApart started, and whether it was seen writing to every folder it was given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Started {
+    pub pid: u32,
+    pub start: u64,
+    pub exe: Option<PathBuf>,
+    pub kept: bool,
+}
+
+impl Started {
+    fn of(proc: &Proc, kept: bool) -> Self {
+        Self { pid: proc.pid, start: proc.start, exe: proc.exe.clone(), kept }
+    }
+}
+
+/// How long an app may take to write to its folders for the first time.
+const WRITING: Duration = Duration::from_secs(25);
+
+/// Starts a plan and waits until its own process is up, stays up and writes to its folders.
 ///
-/// An app that hands the request to a copy that is already open disappears again, so a process
-/// that merely appeared does not count.
-pub fn start(plan: &LaunchPlan, settle: Duration) -> Result<Proc> {
+/// Only what changes after the start counts. Files from an earlier session prove nothing: an app
+/// that ignores its folder leaves them as they are.
+pub fn start(plan: &LaunchPlan, settle: Duration) -> Result<Started> {
     for dir in &plan.create {
         crate::paths::create_private(dir)?;
     }
-    link_home(&plan.links)?;
+    let before: Vec<Traces> = plan.proof.iter().map(|dir| traces(dir)).collect();
+    let was_used = before.iter().any(|t| !t.is_empty());
     let spawned = platform::spawn(plan)?;
     let begin = Instant::now();
     let mut seen: Option<(Proc, Instant)> = None;
     loop {
         std::thread::sleep(Duration::from_millis(200));
         let table = Table::scan()?;
-        match (table.owner_of(&plan.data_dir).cloned(), &seen) {
-            (Some(owner), Some((first, since))) if first.pid == owner.pid => {
-                let used = !plan.proof.iter().any(|dir| is_empty(dir));
-                if since.elapsed() >= settle && used {
-                    return Ok(owner);
+        let owners: Vec<Proc> = table.owners_of(&plan.data_dir).into_iter().cloned().collect();
+        let known =
+            |p: &Proc| Some(p.pid) == spawned || p.exe.as_deref().is_some_and(|exe| same_path(exe, &plan.executable));
+        match (owners.as_slice(), &seen) {
+            ([owner], Some((first, since))) if first.pid == owner.pid && first.start == owner.start => {
+                if since.elapsed() < settle {
+                    continue;
                 }
-                if since.elapsed() >= settle + Duration::from_secs(25) {
-                    stop_ours(&owner, Duration::from_secs(5));
-                    return Err(Error::launch(
-                        "The app opened but did not use its own folder, so RunApart closed it again. This version may have changed how it works. Your normal app was not touched.",
-                    ));
+                if plan.proof.iter().zip(&before).all(|(dir, before)| changed(before, &traces(dir))) {
+                    return Ok(Started::of(owner, true));
                 }
+                if since.elapsed() < settle + WRITING {
+                    continue;
+                }
+                if was_used {
+                    // Perhaps it had nothing to write. There may be work in it, so it stays open and
+                    // the person is told.
+                    return Ok(Started::of(owner, false));
+                }
+                let gone = stop_ours(owner, Duration::from_secs(5));
+                return Err(Error::NotSeparate(format!(
+                    "The app opened but did not use its own folder, so {}. This version may have changed how it works. Your normal app was not touched.",
+                    if gone { "RunApart closed it again" } else { "please close its new window yourself" }
+                )));
             }
-            (Some(owner), _) => seen = Some((owner, Instant::now())),
-            (None, Some(_)) if begin.elapsed() > Duration::from_secs(6) => {
+            ([owner], _) if known(owner) => seen = Some((owner.clone(), Instant::now())),
+            ([_], _) if begin.elapsed() > Duration::from_secs(10) => {
+                return Err(Error::launch("Another program is using this copy's folder. Nothing was changed."));
+            }
+            ([_, _, ..], _) if begin.elapsed() > Duration::from_secs(30) => {
+                return Err(Error::launch(
+                    "Two programs are using this copy's folder. Close the one you do not need in its own window.",
+                ));
+            }
+            ([], Some(_)) if begin.elapsed() > Duration::from_secs(6) => {
                 return Err(Error::launch(
                     "The app closed again right away. It probably passed the request to a copy that was already open.",
                 ));
             }
-            (None, None)
+            ([], None)
                 if begin.elapsed() > Duration::from_secs(8)
                     && spawned.is_some_and(|pid| !table.procs.iter().any(|p| p.pid == pid)) =>
             {
                 return Err(Error::launch("The app closed again before its window appeared. Nothing was changed."));
             }
-            (None, None) if begin.elapsed() > Duration::from_secs(30) => {
+            ([], None) if begin.elapsed() > Duration::from_secs(30) => {
                 // The program is there but ignores the folder it was given.
                 if let Some(stray) = table.procs.iter().find(|p| Some(p.pid) == spawned) {
                     stop_ours(stray, Duration::from_secs(5));
                 }
-                return Err(Error::launch(if spawned.is_some() {
-                    "The app did not start with its own folder. Nothing was changed."
+                return Err(if spawned.is_some() {
+                    Error::NotSeparate("The app did not start with its own folder. Nothing was changed.".into())
                 } else {
-                    "The app did not start in time. If the system asks whether to open it, answer that first and try again."
-                }));
+                    Error::launch(
+                        "The app did not start in time. If the system asks whether to open it, answer that first and try again.",
+                    )
+                });
             }
             _ => {}
         }
     }
 }
 
-/// A private home folder still needs a few things from the real one. A link that exists stays.
-fn link_home(links: &[(PathBuf, PathBuf)]) -> Result<()> {
-    for (real, link) in links {
-        if platform::exists(link) {
-            continue;
+/// Asks an app that is open on this folder to show its window, by starting it there once more. It
+/// passes the request on and goes away. If it does not, the new one is closed again: it was only
+/// just started, so nothing can be lost in it.
+pub fn ask_again(plan: &LaunchPlan) -> Result<bool> {
+    let before: HashSet<(u32, u64)> = Table::scan()?.procs.iter().map(|p| (p.pid, p.start)).collect();
+    platform::spawn(plan)?;
+    let begin = Instant::now();
+    let mut appeared = false;
+    // The normal app has no folder of its own in its command line.
+    let normal = plan.data_dir.as_os_str().is_empty();
+    loop {
+        std::thread::sleep(Duration::from_millis(300));
+        let table = Table::scan()?;
+        let all = if normal { table.of_app(&plan.executable) } else { table.owners_of(&plan.data_dir) };
+        let new = |p: &&&Proc| !before.contains(&(p.pid, p.start)) && !(normal && given_dirs(p).next().is_some());
+        match all.iter().find(new) {
+            Some(extra) if begin.elapsed() > Duration::from_secs(8) => {
+                stop_ours(extra, Duration::from_secs(3));
+                return Ok(false);
+            }
+            Some(_) => appeared = true,
+            None if appeared || begin.elapsed() > Duration::from_secs(3) => return Ok(true),
+            None => {}
         }
-        if let Some(parent) = link.parent() {
-            std::fs::create_dir_all(parent).map_err(Error::io(parent))?;
-        }
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(real, link).map_err(Error::io(link))?;
-        #[cfg(not(unix))]
-        let _ = real;
     }
-    Ok(())
 }
 
-fn is_empty(dir: &Path) -> bool {
-    std::fs::read_dir(dir).map_or(true, |mut d| d.next().is_none())
+/// What lies in a folder and when it last changed, down to three levels.
+type Traces = HashMap<PathBuf, (Option<SystemTime>, u64)>;
+
+fn traces(dir: &Path) -> Traces {
+    const DEPTH: usize = 3;
+    const MOST: usize = 4000;
+    let mut found = Traces::new();
+    let mut level = vec![dir.to_owned()];
+    for _ in 0..DEPTH {
+        let mut next = Vec::new();
+        for entry in level.iter().flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten()) {
+            // Links are looked at, not followed.
+            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
+            if found.len() >= MOST {
+                return found;
+            }
+            if meta.is_dir() && !crate::paths::is_link(&meta) {
+                next.push(entry.path());
+            }
+            found.insert(entry.path(), (meta.modified().ok(), meta.len()));
+        }
+        level = next;
+    }
+    found
+}
+
+fn changed(before: &Traces, now: &Traces) -> bool {
+    now.iter().any(|(path, state)| before.get(path) != Some(state))
+}
+
+/// Looks only at this one process, which is much cheaper than reading all of them.
+fn is_alive(system: &mut System, proc: &Proc) -> bool {
+    let pid = sysinfo::Pid::from_u32(proc.pid);
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
+    system.process(pid).is_some_and(|p| {
+        p.start_time() == proc.start
+            && !matches!(p.status(), sysinfo::ProcessStatus::Zombie | sysinfo::ProcessStatus::Dead)
+    })
 }
 
 pub fn wait_gone(proc: &Proc, limit: Duration) -> bool {
     let begin = Instant::now();
-    loop {
-        let record = RunRecord { pid: proc.pid, start: proc.start };
-        if Table::scan().is_ok_and(|table| !table.alive(&record)) {
-            return true;
-        }
+    let Ok(mut system) = System::new() else { return false };
+    while is_alive(&mut system, proc) {
         if begin.elapsed() > limit {
             return false;
         }
         std::thread::sleep(Duration::from_millis(200));
     }
+    true
 }
 
-/// Closes a copy that ignored its folder right after the start. Asks first; ends it only if it does
-/// not react. Never used on a working copy: people close their own windows.
-pub fn stop_ours(proc: &Proc, patience: Duration) {
+/// Asks a process to quit and ends it if it does not. Returns whether it is gone. Only used where
+/// nothing can be lost, right after a start, and when the person confirmed it.
+pub fn stop_ours(proc: &Proc, patience: Duration) -> bool {
     platform::ask_to_close(proc.pid);
     if wait_gone(proc, patience) {
-        return;
+        return true;
     }
-    let Ok(mut system) = System::new() else {
-        return;
-    };
-    let pid = sysinfo::Pid::from_u32(proc.pid);
-    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
-    if let Some(p) = system.process(pid).filter(|p| p.start_time() == proc.start) {
+    let Ok(mut system) = System::new() else { return false };
+    if is_alive(&mut system, proc)
+        && let Some(p) = system.process(sysinfo::Pid::from_u32(proc.pid))
+    {
         p.kill();
     }
-    wait_gone(proc, Duration::from_secs(5));
+    wait_gone(proc, Duration::from_secs(5))
 }
 
 #[cfg(test)]
@@ -288,5 +420,74 @@ mod tests {
         let dir = Path::new("/data/p/aaa/d");
         assert_eq!(table.state(dir, Some(&RunRecord { pid: 10, start: 5 })), RunState::Stopped);
         assert!(matches!(table.state(dir, Some(&RunRecord { pid: 10, start: 900 })), RunState::Unknown(_)));
+    }
+
+    const DIR: &str = "/data/p/aaa/d";
+    fn main_on(pid: u32, start: u64, exe: &str) -> Proc {
+        Proc { exe: Some(exe.into()), ..proc(pid, start, &["app", "--user-data-dir=/data/p/aaa/d"]) }
+    }
+
+    #[test]
+    fn two_programs_on_one_folder_are_never_guessed_between() {
+        let dir = Path::new(DIR);
+        let two = Table::from_procs(vec![main_on(8, 10, "/app/x"), main_on(9, 10, "/app/x")]);
+        for record in [None, Some(RunRecord { pid: 9, start: 10 }), Some(RunRecord { pid: 8, start: 10 })] {
+            assert!(matches!(two.state_of(dir, record.as_ref(), &["/app/x".into()]), RunState::Unknown(_)));
+        }
+        // An app that starts itself again leaves one behind, and that one counts.
+        let after = Table::from_procs(vec![main_on(9, 12, "/app/x")]);
+        let record = RunRecord { pid: 8, start: 10 };
+        assert_eq!(after.state_of(dir, Some(&record), &["/app/x".into()]), RunState::Running(9));
+    }
+
+    #[test]
+    fn another_program_on_the_folder_is_not_our_app() {
+        let dir = Path::new(DIR);
+        let table = Table::from_procs(vec![main_on(8, 10, "/tmp/other")]);
+        assert!(matches!(table.state_of(dir, None, &["/app/x".into()]), RunState::Unknown(_)));
+        // An app that was updated in the meantime still runs from its earlier place.
+        assert_eq!(table.state_of(dir, None, &["/app/x".into(), "/tmp/other".into()]), RunState::Running(8));
+        // Without a readable program only the exact process RunApart started counts.
+        let hidden = Table::from_procs(vec![Proc { exe: None, ..main_on(8, 10, "") }]);
+        let state = |start| hidden.state_of(dir, Some(&RunRecord { pid: 8, start }), &["/app/x".into()]);
+        assert_eq!(state(10), RunState::Running(8));
+        assert!(matches!(state(11), RunState::Unknown(_)));
+    }
+
+    #[test]
+    fn the_normal_app_is_told_from_copies_and_from_doubts() {
+        let app = Path::new("/app/chrome");
+        let ours = |p: &Path| p.starts_with("/data/p");
+        let state = |procs: Vec<Proc>| Table::from_procs(procs).original(app, ours);
+        let copy = || proc(1, 5, &["chrome", "--user-data-dir=/data/p/aaa/d"]);
+        assert_eq!(state(vec![copy()]), RunState::Stopped);
+        assert_eq!(state(vec![copy(), proc(2, 5, &["chrome"])]), RunState::Running(2));
+        assert_eq!(state(vec![proc(3, 5, &["chrome", "--user-data-dir=/elsewhere"])]), RunState::Running(3));
+        assert!(matches!(state(vec![copy(), proc(4, 5, &[])]), RunState::Unknown(_)));
+
+        // A copy's own helper, started through a shell in between, is not the normal app.
+        let mut table =
+            Table::from_procs(vec![copy(), proc(20, 6, &["sh"]), proc(21, 7, &["chrome", "/app/worker.js"])]);
+        table.parents = [(20, 1), (21, 20)].into();
+        assert_eq!(table.original(app, ours), RunState::Stopped);
+        table.procs[0].start = 8;
+        // That number was given out again since.
+        assert!(matches!(table.original(app, ours), RunState::Running(_)));
+    }
+
+    #[test]
+    fn only_changes_count_as_traces() {
+        let tmp = tempfile::tempdir().unwrap();
+        let deep = tmp.path().join("a/b");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("old"), "x").unwrap();
+        let before = traces(tmp.path());
+        assert!(!changed(&before, &traces(tmp.path())));
+        std::fs::write(deep.join("old"), "xy").unwrap();
+        assert!(changed(&before, &traces(tmp.path())));
+        let before = traces(tmp.path());
+        std::fs::write(tmp.path().join("new"), "").unwrap();
+        assert!(changed(&before, &traces(tmp.path())));
+        assert!(!changed(&Traces::new(), &traces(&tmp.path().join("missing"))));
     }
 }

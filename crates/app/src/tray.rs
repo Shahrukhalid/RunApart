@@ -1,16 +1,17 @@
 //! Menu bar (macOS) and notification area (Windows): what is open, and the accounts used last.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{Context, ViewportCommand};
 use runapart_core::adapter;
-use runapart_core::engine::Engine;
-use runapart_core::model::Metadata;
+use runapart_core::engine::{Engine, Opened};
 use runapart_core::process::RunState;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use uuid::Uuid;
+
+use crate::jobs::{Event, Reply, Snapshot};
 
 const SHOW: &str = "show";
 const QUIT: &str = "quit";
@@ -19,8 +20,16 @@ const MOST: usize = 10;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Lines {
-    open: Vec<(Uuid, String)>,
-    others: Vec<(Uuid, String)>,
+    open: Vec<Line>,
+    others: Vec<Line>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Line {
+    id: Uuid,
+    words: String,
+    /// False when its app is not there.
+    works: bool,
 }
 
 pub struct Tray {
@@ -29,7 +38,7 @@ pub struct Tray {
 }
 
 impl Tray {
-    pub fn new(ctx: &Context, engine: Engine) -> Option<Self> {
+    pub fn new(ctx: &Context, engine: Engine, reply: Reply) -> Option<Self> {
         let mac = cfg!(target_os = "macos");
         let pixels = if mac { crate::icon::template_pixels(36) } else { crate::icon::pixels(32) };
         let edge = if mac { 36 } else { 32 };
@@ -48,19 +57,22 @@ impl Tray {
             QUIT => ctx.send_viewport_cmd(ViewportCommand::Close),
             id => {
                 let Ok(id) = id.parse::<Uuid>() else { return };
-                let (engine, ctx, busy) = (engine.clone(), ctx.clone(), Arc::clone(&busy));
+                let (engine, ctx, busy, reply) = (engine.clone(), ctx.clone(), Arc::clone(&busy), reply.clone());
                 if busy.lock().is_ok_and(|mut b| !b.insert(id)) {
                     return;
                 }
                 std::thread::spawn(move || {
-                    // Anything that needs an answer is handled in the window.
-                    if engine.open(id).is_err() {
+                    let result = engine.open(id);
+                    // Anything that needs an answer is handled in the window, which says why.
+                    let fine = matches!(result, Ok(Opened::Started(_) | Opened::AlreadyOpen));
+                    reply.look(&engine);
+                    reply.tell(Event::Opened(id, result));
+                    if !fine {
                         show(&ctx);
                     }
                     if let Ok(mut busy) = busy.lock() {
                         busy.remove(&id);
                     }
-                    ctx.request_repaint();
                 });
             }
         })));
@@ -68,16 +80,20 @@ impl Tray {
     }
 
     /// Rebuilds the menu when something in it changed.
-    pub fn update(&mut self, metadata: &Metadata, states: &HashMap<Uuid, RunState>) {
-        let mut accounts: Vec<_> = metadata.profiles.iter().collect();
+    pub fn update(&mut self, snap: &Snapshot, state: impl Fn(Uuid) -> Option<RunState>) {
+        let mut accounts: Vec<_> = snap.metadata.profiles.iter().collect();
         accounts.sort_by_key(|p| std::cmp::Reverse(p.last_opened));
         let mut lines = Lines::default();
         for p in accounts {
-            let line = (p.id, adapter::get(&p.app).map_or_else(|| p.label.clone(), |a| a.title(&p.label)));
-            if matches!(states.get(&p.id), Some(RunState::Running(_))) {
-                lines.open.push(line);
-            } else if lines.others.len() < MOST {
-                lines.others.push(line);
+            let words = adapter::get(&p.app).map_or_else(|| p.label.clone(), |a| a.title(&p.label));
+            let works = snap.installed.iter().any(|i| i.adapter.id == p.app && i.problem.is_none());
+            match state(p.id) {
+                Some(RunState::Running(_)) => lines.open.push(Line { id: p.id, words, works: true }),
+                Some(RunState::Unknown(_)) => {
+                    lines.others.push(Line { id: p.id, words: format!("{words} (not sure if open)"), works });
+                }
+                _ if lines.others.len() < MOST => lines.others.push(Line { id: p.id, words, works }),
+                _ => {}
             }
         }
         if lines != self.shown
@@ -102,9 +118,9 @@ fn menu(lines: &Lines) -> tray_icon::menu::Result<Menu> {
             continue;
         }
         menu.append(&MenuItem::new(title, false, None))?;
-        for (id, label) in list {
+        for Line { id, words, works } in list {
             // `&` marks a shortcut letter in menus, so a real one is written twice.
-            menu.append(&MenuItem::with_id(id.to_string(), label.replace('&', "&&"), true, None))?;
+            menu.append(&MenuItem::with_id(id.to_string(), words.replace('&', "&&"), *works, None))?;
         }
         menu.append(&PredefinedMenuItem::separator())?;
     }

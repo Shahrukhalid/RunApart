@@ -65,6 +65,12 @@ pub fn filled(ui: &mut Ui, enabled: bool, label: &str, size: Vec2) -> Response {
     coloured(ui, enabled, label, size, p.accent, p.on_accent)
 }
 
+/// For what cannot be undone.
+pub fn danger(ui: &mut Ui, enabled: bool, label: &str) -> Response {
+    let p = palette(ui);
+    coloured(ui, enabled, label, vec2(0.0, 36.0), p.danger, p.panel)
+}
+
 /// The main action of one row. Softer than `filled`, because there is one in every row.
 pub fn tonal(ui: &mut Ui, enabled: bool, label: &str, size: Vec2) -> Response {
     let p = palette(ui);
@@ -309,6 +315,42 @@ pub fn number_box(ui: &mut Ui, text: &mut String, most: usize, label: &str) -> b
     field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
 }
 
+/// A field to search in, with a button to empty it.
+pub fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) {
+    let p = palette(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+    let radius = CornerRadius::same(theme::CONTROL_RADIUS);
+    ui.painter().rect(rect, radius, p.panel, Stroke::new(1.0, p.control), StrokeKind::Inside);
+    let font = theme::font(16.0, egui::FontFamily::Proportional);
+    let at = pos2(rect.left() + 18.0, rect.center().y);
+    ui.painter().text(at, Align2::CENTER_CENTER, ph::MAGNIFYING_GLASS, font, p.muted);
+    let clear = Rect::from_min_max(pos2(rect.right() - 34.0, rect.top()), rect.max);
+    let font = theme::field_font(text);
+    let edit = egui::TextEdit::singleline(text)
+        .id(id)
+        .hint_text(label)
+        .frame(Frame::NONE.inner_margin(Margin::ZERO))
+        .align(Align2::LEFT_CENTER)
+        .font(font);
+    let field =
+        ui.put(Rect::from_min_max(pos2(rect.left() + 34.0, rect.top()), pos2(clear.left(), rect.bottom())), edit);
+    name(&field, Role::TextInput, label);
+    if field.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        text.clear();
+    }
+    if !text.is_empty() {
+        let response = ui.interact(clear, id.with("clear"), Sense::click());
+        let font = theme::font(14.0, egui::FontFamily::Proportional);
+        ui.painter().text(clear.center(), Align2::CENTER_CENTER, ph::X, font, p.muted);
+        name(&response, Role::Button, "Empty the search");
+        ring(ui, &response, theme::CONTROL_RADIUS);
+        if response.clicked() {
+            text.clear();
+        }
+    }
+    ring(ui, &Response { rect, ..field }, theme::CONTROL_RADIUS);
+}
+
 /// What a number box stands for: at least one, and not more than makes sense.
 pub fn number_in(text: &str, most: usize) -> usize {
     text.parse().unwrap_or(1).clamp(1, most)
@@ -518,4 +560,8 @@ pub fn group<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 pub fn count(n: usize, what: &str) -> String {
     if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
+}
+
+pub fn count_copies(n: usize) -> String {
+    if n == 1 { "1 copy was".into() } else { format!("{n} copies were") }
 }

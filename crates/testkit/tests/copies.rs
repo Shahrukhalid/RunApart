@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use runapart_core::engine::{Draft, Opened};
-use runapart_core::model::{AppIdentity, Packaging, Profile};
+use runapart_core::engine::{Closed, Draft, Opened};
+use runapart_core::model::{AppIdentity, Packaging, Profile, Separation, SignIn, Why};
 use runapart_core::paths::DataRoot;
 use runapart_core::process::{self, RunState, Table};
 use runapart_core::{Engine, Error};
@@ -74,6 +74,17 @@ impl Desk {
         let proc = table.of_app(&self.app.executable).into_iter().find(|p| p.pid == pid).unwrap().clone();
         process::stop_ours(&proc, Duration::from_secs(5));
     }
+    /// How often the stand-in really ran.
+    fn starts(&self) -> usize {
+        std::fs::read_to_string(self.normal.with_file_name("starts")).map_or(0, |s| s.lines().count())
+    }
+    fn saved(&self, profile: &Profile) -> Profile {
+        self.engine.metadata().unwrap().profile(profile.id).expect("it is in the list").clone()
+    }
+    /// Everything of this app that runs, copies and normal ones.
+    fn running(&self) -> usize {
+        Table::scan().unwrap().of_app(&self.app.executable).len()
+    }
     fn dir(&self, profile: &Profile) -> PathBuf {
         self.engine.data().profile_dir(&profile.dir).unwrap()
     }
@@ -110,10 +121,13 @@ fn five_accounts_of_one_app_run_at_the_same_time() {
     pids.dedup();
     assert_eq!(pids.len(), 5);
 
-    // Opening again brings it forward; it never starts a second copy on the same folder.
+    // Opening again never leaves a second one on the same folder. The stand-in has no window that
+    // could be shown, except to macOS.
     let before = desk.pid(&accounts[1]);
-    assert_eq!(desk.engine.open(accounts[1].id).unwrap(), Opened::AlreadyOpen);
+    let again = if cfg!(target_os = "macos") { Opened::AlreadyOpen } else { Opened::NotShown };
+    assert_eq!(desk.engine.open(accounts[1].id).unwrap(), again);
     assert_eq!(desk.pid(&accounts[1]), before);
+    assert_eq!(desk.running(), 5);
     // After a restart RunApart recognises the same copies.
     let restarted = Engine::new(desk.engine.data().clone());
     assert_eq!(restarted.states().unwrap()[&accounts[2].id], RunState::Running(desk.pid(&accounts[2]).unwrap()));
@@ -138,14 +152,7 @@ fn several_apps_with_several_accounts_run_at_the_same_time() {
             s.spawn(|| assert!(matches!(desk.engine.open(account.id).unwrap(), Opened::Started(_))));
         }
     });
-    let states = desk.engine.states().unwrap();
-    let pids: std::collections::HashSet<_> = accounts
-        .iter()
-        .map(|a| match states[&a.id] {
-            RunState::Running(pid) => pid,
-            ref other => panic!("{} is {other:?}", a.label),
-        })
-        .collect();
+    let pids: std::collections::HashSet<_> = accounts.iter().filter_map(|a| desk.pid(a)).collect();
     assert_eq!(pids.len(), 4);
 }
 
@@ -163,17 +170,15 @@ fn the_normal_app_opens_beside_the_accounts() {
     assert!(desk.engine.originals_running(&apps).unwrap().contains(APP));
     assert_eq!(Table::scan().unwrap().of_app(&desk.app.executable).len(), 2);
 
-    // Asked again it is brought forward. Without a window, as in the notification area, the app
-    // itself is asked: a real one shows its window then, the stand-in just starts once more.
+    // Asked again it is brought forward, or at least no second one stays.
     desk.engine.open_normal(APP).unwrap();
-    let expected = if cfg!(target_os = "macos") { 2 } else { 3 };
-    assert_eq!(Table::scan().unwrap().of_app(&desk.app.executable).len(), expected);
+    assert_eq!(desk.running(), 2);
 
     // Closing the account leaves the normal app alone.
-    desk.engine.close(account.id).unwrap();
+    desk.close(&account);
     assert_eq!(desk.pid(&account), None);
     assert!(copy.is_some() && desk.engine.originals_running(&apps).unwrap().contains(APP));
-    desk.engine.close(account.id).unwrap();
+    assert_eq!(desk.engine.close(account.id).unwrap(), Closed::Gone, "it is closed already");
 }
 
 #[test]
@@ -207,19 +212,246 @@ fn a_copy_that_ignores_its_folder_is_closed_again() {
         let desk = desk(mode);
         let account = desk.add();
         let answer = desk.engine.open(account.id);
-        assert!(matches!(answer, Err(Error::Launch(_))), "{mode}: {answer:?}");
+        assert!(matches!(answer, Err(Error::NotSeparate(_))), "{mode}: {answer:?}");
+        assert_eq!(desk.starts(), 1, "{mode} did run");
+        let revision = runapart_core::adapter::get(APP).unwrap().revision;
+        assert_eq!(desk.saved(&account).separation(revision, Some("1.0")), Separation::Failed);
+        assert!(!desk.saved(&account).may_open_with_others());
         assert!(Table::scan().unwrap().of_app(&desk.app.executable).is_empty(), "{mode} must not stay open");
         assert_eq!(desk.engine.metadata().unwrap().profiles[0].last_opened, None);
     }
 }
 
 #[test]
-fn a_copy_that_hands_over_to_another_one_is_reported() {
+fn a_copy_that_hands_over_to_the_normal_app_is_reported() {
     let desk = desk("single");
-    let accounts = [desk.add(), desk.add()];
-    for account in &accounts {
-        assert!(desk.engine.open(account.id).is_err());
+    desk.engine.open_normal(APP).unwrap();
+    let account = desk.add();
+    let answer = desk.engine.open(account.id);
+    assert!(matches!(&answer, Err(Error::Launch(why)) if why.contains("closed again")), "{answer:?}");
+    assert_eq!((desk.starts(), desk.running()), (2, 1), "it ran, went away, and the normal one stayed");
+    assert_eq!(desk.saved(&account).last_opened, None);
+}
+
+/// Files from last time are no proof. The copy may hold work, so it stays open, with a warning.
+#[test]
+fn old_files_do_not_count_as_a_check() {
+    let desk = desk("quiet");
+    let account = desk.add();
+    let revision = runapart_core::adapter::get(APP).unwrap().revision;
+    let seen = |version| desk.saved(&account).separation(revision, Some(version));
+    assert_eq!(seen("1.0"), Separation::Unverified);
+    assert!(matches!(desk.engine.open(account.id).unwrap(), Opened::Started(_)));
+    assert_eq!(seen("1.0"), Separation::Verified);
+    assert_eq!(seen("1.1"), Separation::NeedsReview, "after an update it has to be seen again");
+    assert_eq!(desk.saved(&account).separation(revision + 1, Some("1.0")), Separation::NeedsReview);
+    assert!(!desk.saved(&account).may_open_with_others(), "nobody has confirmed the account");
+    desk.engine.set_sign_in(account.id, SignIn::Confirmed).unwrap();
+    assert!(desk.saved(&account).may_open_with_others());
+
+    desk.close(&account);
+    assert!(matches!(desk.engine.open(account.id).unwrap(), Opened::Unconfirmed(_)));
+    assert_eq!((seen("1.0"), desk.running()), (Separation::Failed, 1));
+    assert!(!desk.saved(&account).may_open_with_others());
+    // It is all still known after a restart of RunApart.
+    let again = Engine::new(desk.engine.data().clone()).metadata().unwrap();
+    assert_eq!(again.profile(account.id), Some(&desk.saved(&account)));
+}
+
+#[test]
+fn a_hidden_window_is_asked_for_only_where_that_is_known_to_work() {
+    if cfg!(target_os = "macos") {
+        return;
     }
+    let desk = desk("polite");
+    let account = desk.add();
+    desk.engine.open(account.id).unwrap();
+    let pid = desk.pid(&account);
+    assert_eq!(desk.engine.open(account.id).unwrap(), Opened::AlreadyOpen);
+    assert_eq!((desk.starts(), desk.pid(&account), desk.running()), (2, pid, 1));
+}
+
+#[test]
+fn closing_never_ends_a_program_by_force() {
+    let desk = desk(if cfg!(target_os = "linux") { "busy" } else { "honest" });
+    let account = desk.add();
+    desk.engine.open(account.id).unwrap();
+    let expected = if cfg!(windows) {
+        Closed::Background
+    } else if cfg!(target_os = "linux") {
+        Closed::Waiting
+    } else {
+        Closed::Gone
+    };
+    assert_eq!(desk.engine.close(account.id).unwrap(), expected);
+    assert_eq!(desk.pid(&account).is_some(), expected != Closed::Gone);
+    // That takes a decision of its own, and is only called done when it is.
+    desk.engine.end(account.id).unwrap();
+    assert_eq!((desk.pid(&account), desk.running()), (None, 0));
+}
+
+#[test]
+fn a_program_that_ended_by_itself_is_simply_closed() {
+    let desk = desk("honest");
+    let account = desk.add();
+    desk.engine.open(account.id).unwrap();
+    desk.close(&account);
+    // The note about the last start is still there, and its number may belong to anyone now.
+    assert!(desk.engine.data().run_file(&account.dir).exists());
+    assert_eq!(desk.engine.states().unwrap()[&account.id], RunState::Stopped);
+    desk.engine.put_away(account.id).unwrap();
+}
+
+#[test]
+fn a_put_away_copy_does_not_open_and_comes_back_whole() {
+    let desk = desk("honest");
+    let account = desk.add();
+    desk.engine.open(account.id).unwrap();
+    assert!(desk.engine.put_away(account.id).is_err(), "not while it is open");
+    desk.close(&account);
+    let before = desk.saved(&account);
+    desk.engine.put_away(account.id).unwrap();
+    assert!(desk.engine.metadata().unwrap().profiles.is_empty());
+    assert!(desk.engine.open(account.id).is_err());
+    assert_eq!(desk.starts(), 1);
+    // Its name was taken in the meantime.
+    assert_eq!(desk.add().label, before.label);
+    let back = desk.engine.restore(account.id).unwrap();
+    assert_eq!(back, Profile { label: format!("{} (2)", before.label), ..before });
+    assert!(desk.dir(&account).join("d/Preferences").exists());
+}
+
+#[test]
+fn a_missing_folder_is_never_replaced_by_an_empty_one() {
+    let desk = desk("honest");
+    let account = desk.add();
+    desk.engine.open(account.id).unwrap();
+    desk.engine.set_sign_in(account.id, SignIn::Confirmed).unwrap();
+    desk.close(&account);
+    let folder = desk.dir(&account);
+    std::fs::rename(&folder, folder.with_file_name("elsewhere")).unwrap();
+    assert!(matches!(desk.engine.open(account.id), Err(Error::FolderMissing(_))));
+    assert!(!folder.exists() && desk.starts() == 1);
+    desk.engine.start_afresh(account.id).unwrap();
+    assert_eq!(desk.saved(&account).sign_in, SignIn::Pending);
+    assert!(desk.engine.start_afresh(account.id).is_err(), "there is a folder now");
+    assert!(matches!(desk.engine.open(account.id).unwrap(), Opened::Started(_)));
+}
+
+#[test]
+fn opening_and_removing_at_the_same_moment_never_mix() {
+    let desk = desk("honest");
+    for round in 0..3 {
+        let account = desk.add();
+        let (opened, removed) = std::thread::scope(|s| {
+            let open = s.spawn(|| desk.engine.open(account.id));
+            std::thread::sleep(Duration::from_millis(round * 5));
+            let remove = s.spawn(|| desk.engine.remove(account.id, true));
+            (open.join().unwrap(), remove.join().unwrap())
+        });
+        let listed = desk.engine.metadata().unwrap().profile(account.id).is_some();
+        match (&opened, &removed) {
+            (Ok(_), Err(_)) => {
+                assert!(listed && desk.dir(&account).exists() && desk.pid(&account).is_some());
+                desk.close(&account);
+            }
+            (Err(_), Ok(())) => assert!(!listed && !desk.dir(&account).exists(), "it was not made again"),
+            (Err(_), Err(_)) => panic!("one of them has to win: {opened:?} {removed:?}"),
+            (Ok(_), Ok(())) => panic!("an open copy was removed"),
+        }
+    }
+}
+
+#[test]
+fn many_requests_for_new_copies_at_once_get_different_names_and_folders() {
+    let desk = desk("honest");
+    std::thread::scope(|s| (0..6).for_each(|_| drop(s.spawn(|| (0..20).for_each(|_| drop(desk.add()))))));
+    let all = desk.engine.metadata().unwrap().profiles;
+    let count = |of: fn(&Profile) -> &str| all.iter().map(of).collect::<std::collections::HashSet<_>>().len();
+    assert_eq!((all.len(), count(|p| &p.label), count(|p| &p.dir)), (120, 120, 120));
+    let begin = std::time::Instant::now();
+    assert!(desk.engine.states().unwrap().values().all(|s| *s == RunState::Stopped));
+    assert!(begin.elapsed() < Duration::from_secs(5), "{:?} for 120 copies", begin.elapsed());
+}
+
+#[test]
+fn an_entry_without_a_folder_of_its_own_only_loses_its_line() {
+    let desk = desk("honest");
+    let (first, second) = (desk.add(), desk.add());
+    std::fs::write(desk.dir(&first).join("chat"), "work").unwrap();
+    let mut list = desk.engine.metadata().unwrap();
+    list.profiles[1].dir = first.dir.clone();
+    std::fs::write(desk.engine.data().metadata_file(), serde_json::to_vec(&list).unwrap()).unwrap();
+    let read = desk.engine.metadata().unwrap();
+    assert_eq!(read.aside(second.id).unwrap().why, Why::SameFolder);
+    // Restored it gets an empty folder, removed it leaves the other one's data alone.
+    let back = desk.engine.restore(second.id).unwrap();
+    assert!(back.dir != first.dir && desk.dir(&back).exists());
+    std::fs::write(desk.engine.data().metadata_file(), serde_json::to_vec(&list).unwrap()).unwrap();
+    desk.engine.remove(second.id, true).unwrap();
+    assert_eq!(std::fs::read_to_string(desk.dir(&first).join("chat")).unwrap(), "work");
+    assert_eq!(desk.engine.metadata().unwrap().profiles.len(), 1);
+}
+
+#[test]
+fn a_removal_that_was_cut_short_is_undone() {
+    let desk = desk("honest");
+    let account = desk.add();
+    std::fs::write(desk.dir(&account).join("chat"), "work").unwrap();
+    let holding = desk.engine.data().holding_dir(&account.dir).unwrap();
+    std::fs::rename(desk.dir(&account), holding.join("RunApart ChatGPT 2")).unwrap();
+    desk.engine.finish_interrupted_removals().unwrap();
+    assert_eq!(std::fs::read_to_string(desk.dir(&account).join("chat")).unwrap(), "work");
+    assert!(!holding.exists());
+}
+
+/// What docs/RECOVERY.md tells people to do after a removal by mistake.
+#[test]
+fn a_folder_from_the_bin_works_in_a_new_copy() {
+    let desk = desk("honest");
+    let account = desk.add();
+    desk.engine.open(account.id).unwrap();
+    std::fs::write(desk.dir(&account).join("d/chat"), "work").unwrap();
+    desk.close(&account);
+    let bin = desk.normal.with_file_name("RunApart ChatGPT 2");
+    std::fs::rename(desk.dir(&account), &bin).unwrap();
+    desk.engine.remove(account.id, false).unwrap();
+    let new = desk.add();
+    std::fs::remove_dir_all(desk.dir(&new)).unwrap();
+    std::fs::rename(&bin, desk.dir(&new)).unwrap();
+    assert!(matches!(desk.engine.open(new.id).unwrap(), Opened::Started(_)));
+    assert_eq!(std::fs::read_to_string(desk.dir(&new).join("d/chat")).unwrap(), "work");
+}
+
+#[test]
+fn paused_and_unknown_apps_get_no_copies() {
+    let desk = desk("honest");
+    for app in ["google-antigravity-app", "google-antigravity-ide", "something-else"] {
+        assert!(matches!(desk.engine.create_next(app), Err(Error::Blocked(_))), "{app}");
+    }
+}
+
+/// Writes into the real Desktop or Applications folder, so only on the build machines.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn a_shortcut_follows_the_name_and_goes_with_the_copy() {
+    if std::env::var_os("CI").is_none() {
+        return;
+    }
+    let desk = desk("honest");
+    let program = std::env::current_exe().unwrap();
+    let account = desk.add();
+    let draft = |label: &str| Draft { label: label.into(), color: account.color, icon: account.icon };
+    desk.engine.edit(account.id, &draft("Shortcut trial A")).unwrap();
+    let first = desk.engine.create_shortcut(account.id, &program).unwrap();
+    assert!(first.exists());
+    desk.engine.edit(account.id, &draft("Shortcut trial فاطمہ")).unwrap();
+    desk.engine.rename_shortcut(account.id, &program).unwrap();
+    let second = desk.saved(&account).shortcut.unwrap();
+    assert!(second.exists() && !first.exists());
+    assert!(second.to_string_lossy().contains("فاطمہ"));
+    desk.engine.remove(account.id, true).unwrap();
+    assert!(!second.exists());
 }
 
 #[test]

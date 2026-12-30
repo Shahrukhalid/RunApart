@@ -50,6 +50,9 @@ impl DataRoot {
     pub fn metadata_file(&self) -> PathBuf {
         self.root.join("profiles.json")
     }
+    pub fn backup_file(&self) -> PathBuf {
+        self.root.join("profiles.json.bak")
+    }
     pub fn lock_file(&self, name: &str) -> PathBuf {
         self.root.join("locks").join(format!("{name}.lock"))
     }
@@ -95,11 +98,37 @@ impl DataRoot {
         self.profile_dir(token)
     }
 
-    /// An empty folder that a removed account passes through on its way out.
-    pub fn holding_dir(&self) -> Result<PathBuf> {
-        let dir = self.root.join("bin").join(new_token());
+    /// Where a removed copy passes through on its way out. Named after its folder, so a removal
+    /// that was interrupted can be undone.
+    pub fn holding_dir(&self, token: &str) -> Result<PathBuf> {
+        if !valid_token(token) {
+            return Err(Error::blocked("The profile's folder name is not one RunApart created."));
+        }
+        let dir = self.root.join("bin").join(token);
         create_private(&dir)?;
         Ok(dir)
+    }
+
+    /// Whether a path lies in the area where copies have their folders.
+    pub fn holds(&self, path: &Path) -> bool {
+        [self.root.join("p"), self.homes.clone()].iter().any(|area| {
+            if cfg!(windows) {
+                let fold = |p: &Path| p.to_string_lossy().to_lowercase().replace('/', "\\");
+                fold(path).starts_with(&format!("{}\\", fold(area)))
+            } else {
+                path.starts_with(area)
+            }
+        })
+    }
+
+    /// Whether there is a folder of a copy with something in it.
+    pub fn has_copies(&self) -> bool {
+        [self.root.join("p"), self.homes.clone()].iter().any(|area| {
+            fs::read_dir(area).into_iter().flatten().flatten().any(|e| {
+                e.file_name().to_str().is_some_and(valid_token)
+                    && fs::read_dir(e.path()).is_ok_and(|mut inside| inside.next().is_some())
+            })
+        })
     }
 }
 

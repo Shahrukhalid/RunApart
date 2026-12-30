@@ -2,7 +2,8 @@
 
 use eframe::egui::{ViewportBuilder, vec2};
 use runapart_app::{App, icon, theme};
-use runapart_core::{Engine, Error};
+use runapart_core::engine::Opened;
+use runapart_core::{Engine, Result};
 use uuid::Uuid;
 
 fn main() -> eframe::Result {
@@ -18,14 +19,14 @@ fn main() -> eframe::Result {
         }
     };
     // `--open <id>` is what shortcuts use. The window appears only if something needs attention.
-    let mut problem: Option<(Uuid, Error)> = None;
+    let mut problem: Option<(Uuid, Result<Opened>)> = None;
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some("--open")
         && let Some(id) = args.next().and_then(|id| id.parse::<Uuid>().ok())
     {
         match engine.open(id) {
-            Ok(_) => return Ok(()),
-            Err(e) => problem = Some((id, e)),
+            Ok(Opened::Started(_) | Opened::AlreadyOpen) => return Ok(()),
+            other => problem = Some((id, other)),
         }
     }
     let options = eframe::NativeOptions {

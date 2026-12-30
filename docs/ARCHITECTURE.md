@@ -7,6 +7,7 @@ It starts an app that is already installed once more, with another data folder.
 | `crates/core` | All rules: which apps, how each gets its own folder, starting and recognising copies, the saved list |
 | `crates/app` | The window, the tray menu and `--open <id>` for shortcuts, drawn with egui |
 | `crates/testkit` | A stand-in app that behaves well or badly, for the tests. Not shipped |
+| `crates/tools` | Licence list, authorship check and the pictures of the README. Not shipped |
 
 Everything goes through `engine::Engine`.
 
@@ -20,29 +21,54 @@ Everything goes through `engine::Engine`.
 | Grok Build | `--user-data-dir` |
 | VS Code | `--user-data-dir`, `--shared-data-dir`, `COPILOT_HOME` |
 | ChatGPT | `--user-data-dir`, `CODEX_HOME`, `CODEX_ELECTRON_USER_DATA_PATH`. Its own updater is off in copies |
-| Antigravity, Antigravity IDE | `--user-data-dir` and a private home folder. `SSH_CONNECTION` is set, which makes it keep the login in a file there instead of in the password store that all copies share |
+| Antigravity, Antigravity IDE | Paused: the maker offers no way. See [Compatibility](COMPATIBILITY.md) |
 
-VS Code based apps also get their own extensions folder. On macOS the private home folder links to your Git identity, SSH keys, shell setup and keychain, so terminals inside the app still work. On Windows Git is pointed to your own settings.
+VS Code based apps also get their own extensions folder.
+
+Each entry has a `revision`. It goes up when RunApart changes how it starts the app, and earlier checks no longer count.
 
 ## Opening a copy
 
-**Open new copies** makes as many entries as chosen, each with the next free name ("Claude 2") and an empty folder, and opens them one after another.
-
-1. Take the copy's lock. A second request at the same moment is refused.
-2. Look for a running program that was started with this folder. If there is one, bring it forward and stop here. If it is unclear, stop.
+1. Take the copy's lock and read its entry again. A second request at the same moment, to open, put away or remove it, is refused.
+2. Look at what is running (see below). If the copy is open, bring it forward and stop here. If that is unclear, stop.
 3. Find the app and verify who made it.
-4. Start it without API keys and other account settings from the environment.
-5. Wait until the copy is up and has written to every folder it was given. If it did not, it would be using the normal login, so it is closed again and the reason is shown.
+4. If the folder of a copy that was used before is gone, stop. No empty one takes its place.
+5. Note which files are in its folders and when they changed.
+6. Start it without API keys and other account settings from the environment.
+7. Wait until its own process is up, stays up, and something in **every** folder it was given is new or changed. That is the proof, and it is noted with the version of the app, the system and the way of starting.
 
-Step 5 runs every time. An app update that ignores the folders is noticed at once.
+Without proof after 25 seconds: a new copy is closed again, because it would be using the normal login. One that was used before may hold work, so it stays open and the person is told.
 
-Process numbers are reused by the system, so a copy is recognised by the folder in its command line. If the list of programs cannot be read, the state is "Not sure", never "Not open".
+## Which program is it?
+
+`process.rs` calls a copy open only if one main process was told to use exactly its folder **and** runs from where the app is installed or where this copy was started. Process number and start time must fit too where the program cannot be read. Two processes on one folder, an unknown program, a leftover helper or a list that cannot be read give "Not sure". Nothing is shown, closed or removed then.
+
+If a window cannot be brought forward, the app is not started again. The exception is an app that hid its window in the notification area and is known to show it when asked again (`hands_over`). RunApart then checks that no second process stays.
+
+**Close** asks the app to quit and tells what came of it. `Engine::end` ends it by force, and only the confirmed question calls that.
+
+## New copies and signing in
+
+A click on **Open 3 new copies** makes three entries and opens the first. `App::waiting` opens the next one when the one before it is confirmed. **Wrong account** empties that line. The answers are saved with the copy.
+
+Together with others (**Open all**, **Open everything**) only copies start that were confirmed and once seen in their own folder. They start one after another. The first one that does not keep to its folder stops the others of that app. So after an app update, one copy goes first. Below about 1 GB of free memory the rest waits for an answer.
 
 ## Data
 
-One file, `profiles.json`, changed under a lock and replaced in one step, with a backup of the previous version. The list from before 0.3 is kept as `profiles-before-0.3.json`.
+One file, `profiles.json`, changed under a lock and replaced in one step, with a backup of the previous version. Reading never writes.
+
+- `Metadata::sort_out` runs at every read. Entries that contradict each other are put aside, with the same result each time, and nothing is lost.
+- `Metadata::contradiction` runs before every save. A list that would mix up two copies is never written.
+- A missing list with a backup or with folders of copies is a question to the person, not a first start. [Recovery](RECOVERY.md) has all cases.
+- Lists from before are kept as `profiles-before-0.3.json` and `profiles-before-0.3.1.json`.
 
 Every copy has a folder with a short random name in `.runapart` in the home folder. On macOS, apps put sockets inside it and those paths may have at most 103 characters. On Windows, what a packaged app writes to `AppData` is moved into the package's own folder, so the copies have to be somewhere else.
+
+## The window
+
+`jobs.rs` does everything slow on other threads. Each answer carries the number of its request, so a late one never closes another dialog, and a time, so an older list never replaces a newer one. One look at the running programs serves the rows, the normal apps and the menu bar, and the window draws again only when something is different.
+
+What was not looked at yet is "Checking". When the list of programs cannot be read, every row is "Not sure".
 
 ## Decisions
 
@@ -51,4 +77,6 @@ Every copy has a folder with a short random name in `.runapart` in the home fold
 - **macOS starts apps through NSWorkspace**, so permission requests belong to the app and not to RunApart.
 - **Claude and ChatGPT on Windows are app packages** and start through their alias, so they keep their identity.
 - **The normal app has its own Open button**, because on macOS its icon only brings forward whichever copy is open.
-- **Closing** asks the app to quit. If it stays open with a window, it may be asking something, so it is left alone. If it only stays in the notification area, it is ended.
+- **Nothing is ended by force** without a question that says what can be lost.
+- **No undocumented tricks for logins.** A folder or variable the maker's app accepts, or none.
+- **The person confirms the account.** RunApart could only find out by reading logins, and it never does.
