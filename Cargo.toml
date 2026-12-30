@@ -28,8 +28,11 @@ dbg_macro = "deny"
 todo = "deny"
 undocumented_unsafe_blocks = "deny"
 
+# Measured on a Mac and on Windows, see docs/TESTING.md: a third smaller than with speed first, and
+# it starts as fast. "z" is smaller still, but starts slower on a Mac.
 [profile.release]
-lto = "thin"
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"

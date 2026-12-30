@@ -46,6 +46,20 @@ fn cargo(trial: bool) -> Vec<&'static str> {
     words
 }
 
+/// What people download stays small. A new library that breaks this is looked at before it goes in.
+const MOST: [(&str, u64); 4] =
+    [(".dmg", 4_600_000), ("-setup.exe", 5_000_000), ("-portable.zip", 4_800_000), ("RunApart.exe", 9_000_000)];
+
+fn is_small(file: &Path) -> Result<()> {
+    let name = file.to_string_lossy();
+    let size = fs::metadata(file)?.len();
+    println!("{name}: {size} bytes");
+    match MOST.iter().find(|(end, most)| name.ends_with(end) && size > *most) {
+        Some((_, most)) => Err(format!("{name} has {size} bytes, more than {most}. See MOST in package.rs.").into()),
+        None => Ok(()),
+    }
+}
+
 /// The licences of everything inside, as one text.
 fn papers(folder: &Path) -> Result<()> {
     fs::copy("LICENSE", folder.join("LICENSE.txt"))?;
@@ -143,7 +157,7 @@ fn macos(trial: bool) -> Result<()> {
         _ => "signed with a Developer ID and checked by Apple",
     };
     println!("{} ({kind})", image.display());
-    Ok(())
+    is_small(&image)
 }
 
 fn sign(path: &Path, signature: &Signature, runtime: bool) -> Result<()> {
@@ -245,8 +259,8 @@ fn windows_pack() -> Result<()> {
     run("cargo", words, &[STATIC, ("RUNAPART_PAYLOAD", &payload)])?;
     let setup = format!("dist/RunApart-{version}-windows-x64-setup.exe");
     fs::copy("target/release/setup.exe", &setup)?;
-    println!("{zip}\n{setup}");
-    Ok(())
+    [&zip, &setup].into_iter().try_for_each(|file| is_small(Path::new(file)))?;
+    is_small(&program.join("RunApart.exe"))
 }
 
 fn write_zip(zip: &Path, folder: &Path, inside: &str, without: &[&str]) -> Result<()> {
