@@ -877,6 +877,25 @@ impl Engine {
         self.store.update(|m| with(m, id, |p| p.shortcut = Some(new)))
     }
 
+    /// Gives shortcuts from versions up to 0.3.1 their present form. They kept working, so one that
+    /// cannot be changed stays as it is.
+    #[cfg(target_os = "macos")]
+    pub fn renew_shortcuts(&self, program: &Path) {
+        for profile in self.metadata().map(|m| m.profiles).unwrap_or_default() {
+            let Some(old) = profile.shortcut.filter(|s| is_our_shortcut(s, profile.id) && platform::is_old_shortcut(s))
+            else {
+                continue;
+            };
+            let aside = old.with_extension("old");
+            if std::fs::rename(&old, &aside).is_err() {
+                continue;
+            }
+            let name = old.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let made = platform::create_shortcut(&name, program, profile.id).is_ok_and(|new| new == old);
+            let _ = if made { paths::remove_tree(&aside) } else { std::fs::rename(&aside, &old) };
+        }
+    }
+
     /// A support summary without names, folders or account details.
     pub fn report(&self) -> Result<Vec<(String, String)>> {
         let metadata = self.metadata()?;
@@ -944,7 +963,10 @@ fn is_our_shortcut(path: &Path, id: Uuid) -> bool {
         let needle: Vec<u8> = id.to_string().encode_utf16().flat_map(u16::to_le_bytes).collect();
         return std::fs::read(path).is_ok_and(|bytes| bytes.windows(needle.len()).any(|w| w == needle));
     }
-    std::fs::read_to_string(path.join("Contents/MacOS/open-profile")).is_ok_and(|s| s.contains(&id.to_string()))
+    #[cfg(target_os = "macos")]
+    return platform::profile_of_shortcut(path) == Some(id);
+    #[cfg(not(target_os = "macos"))]
+    false
 }
 
 fn remove_shortcut(path: &Path, id: Uuid) {

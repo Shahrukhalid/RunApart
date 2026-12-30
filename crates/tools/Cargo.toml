@@ -14,9 +14,19 @@ name = "tools"
 path = "src/main.rs"
 
 [dependencies]
+runapart-core.workspace = true
 serde_json.workspace = true
 harfrust = "0.15"
+png = "0.18"
+sha2 = "0.11"
 skrifa = "0.49"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+runapart-setup = { path = "../setup" }
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

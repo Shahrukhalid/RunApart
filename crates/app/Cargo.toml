@@ -16,11 +16,16 @@ name = "runapart_app"
 name = "runapart"
 path = "src/main.rs"
 
+[[bin]]
+name = "open-profile"
+path = "src/bin/open-profile.rs"
+
 [dependencies]
 runapart-core.workspace = true
 uuid.workspace = true
 eframe = "0.38"
 egui-phosphor = { version = "0.15", features = ["regular"] }
+png = "0.18"
 rfd = "0.18"
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
@@ -32,7 +37,6 @@ window-vibrancy = "0.9"
 winresource = "0.1"
 
 [dev-dependencies]
-png = "0.18"
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
 tempfile = "3"
 

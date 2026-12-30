@@ -240,6 +240,9 @@ pub struct App {
     pub(crate) app: Option<String>,
     pub(crate) order: Order,
     pub(crate) room: Option<crate::views::Room>,
+    /// Where a picture of the window goes, when the packaged program is tried out.
+    pub picture: Option<PathBuf>,
+    frames: u32,
     /// What the system gives for the ground of the window.
     pub ground: Ground,
     /// The first question of all, answered in the panel itself.
@@ -1007,8 +1010,28 @@ impl App {
         self.keep_focus(&ctx);
         self.show_toast(&ctx);
         self.carry_out();
+        self.take_picture(&ctx);
         if let Some(url) = self.link.take() {
             ctx.open_url(egui::OpenUrl::new_tab(url));
+        }
+    }
+
+    /// Once everything is on the screen: a picture of it, as the graphics card drew it, and the end.
+    fn take_picture(&mut self, ctx: &Context) {
+        let Some(path) = &self.picture else { return };
+        ctx.request_repaint();
+        if self.snap.is_some() || self.recovery.is_some() || self.failure.is_some() {
+            self.frames += 1;
+        }
+        if self.frames == 30 {
+            let path = path.clone();
+            ctx.request_screenshot(move |image| {
+                let saved = crate::icon::save_png(&path, image.resolution(), image.pixels());
+                if let Err(e) = &saved {
+                    eprintln!("{}: {e}", path.display());
+                }
+                std::process::exit(i32::from(saved.is_err()));
+            });
         }
     }
 

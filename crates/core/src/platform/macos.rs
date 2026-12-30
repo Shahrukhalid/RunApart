@@ -184,42 +184,99 @@ pub fn reduce_transparency() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
 }
 
-/// A tiny app in ~/Applications/RunApart that asks RunApart to open one account.
+/// The program inside a shortcut. It lies next to RunApart's own.
+const LAUNCHER: &str = "open-profile";
+const PROFILE_KEY: &str = "RunApartProfile";
+const PROGRAM_KEY: &str = "RunApartProgram";
+const BUNDLE: &str = "com.nexonictechnologies.runapart";
+
+/// A tiny app in ~/Applications/RunApart that asks RunApart to open one account. Which one, and
+/// where RunApart is, are entries in its information file, never part of a command.
 pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let program = steady_path(program)?;
     let home = home_dir().ok_or_else(|| Error::invalid("Your home folder was not found."))?;
-    let app = home.join("Applications/RunApart").join(format!("{}.app", super::safe_file_name(name)));
+    create_shortcut_in(&home.join("Applications/RunApart"), name, program, profile)
+}
+
+fn create_shortcut_in(folder: &Path, name: &str, program: &Path, profile: Uuid) -> Result<PathBuf> {
+    let program_text = steady_path(program)?;
+    // Beside the program, or one folder up for a test program.
+    let launcher = [program.parent(), program.parent().and_then(Path::parent)]
+        .into_iter()
+        .flatten()
+        .map(|dir| dir.join(LAUNCHER))
+        .find(|file| file.is_file())
+        .ok_or_else(|| Error::blocked("A part of RunApart is missing. Download RunApart again."))?;
+    let app = folder.join(format!("{}.app", super::safe_file_name(name)));
     if super::exists(&app) {
         return Err(Error::invalid(format!("{} already exists.", app.display())));
     }
-    let bin = app.join("Contents/MacOS");
-    std::fs::create_dir_all(&bin).map_err(Error::io(&bin))?;
-    let mut info = plist::Dictionary::new();
-    for (key, value) in [
-        ("CFBundleIdentifier", format!("com.nexonictechnologies.runapart.shortcut.{}", profile.simple())),
-        ("CFBundleName", name.to_owned()),
-        ("CFBundleExecutable", "open-profile".to_owned()),
-        ("CFBundlePackageType", "APPL".to_owned()),
-        ("CFBundleShortVersionString", "1".to_owned()),
-    ] {
-        info.insert(key.to_owned(), value.into());
+    let made = (|| {
+        let bin = app.join("Contents/MacOS");
+        std::fs::create_dir_all(&bin).map_err(Error::io(&bin))?;
+        let mut info = plist::Dictionary::new();
+        for (key, value) in [
+            ("CFBundleIdentifier", format!("{BUNDLE}.shortcut.{}", profile.simple())),
+            ("CFBundleName", name.to_owned()),
+            ("CFBundleExecutable", LAUNCHER.to_owned()),
+            ("CFBundlePackageType", "APPL".to_owned()),
+            ("CFBundleShortVersionString", "2".to_owned()),
+            (PROFILE_KEY, profile.to_string()),
+            (PROGRAM_KEY, program_text.to_owned()),
+        ] {
+            info.insert(key.to_owned(), value.into());
+        }
+        info.insert("LSUIElement".to_owned(), true.into());
+        let file = app.join("Contents/Info.plist");
+        plist::Value::Dictionary(info).to_file_xml(&file).map_err(|e| Error::launch(e.to_string()))?;
+        let to = bin.join(LAUNCHER);
+        std::fs::copy(&launcher, &to).map(drop).map_err(Error::io(&to))
+    })();
+    if let Err(e) = made {
+        let _ = crate::paths::remove_tree(&app);
+        return Err(e);
     }
-    info.insert("LSUIElement".to_owned(), true.into());
-    let file = app.join("Contents/Info.plist");
-    plist::Value::Dictionary(info).to_file_xml(&file).map_err(|e| Error::launch(e.to_string()))?;
-    let script = bin.join("open-profile");
-    let quoted = program.replace('\'', r"'\''");
-    std::fs::write(&script, shortcut_script(&quoted, profile)).map_err(Error::io(&script))?;
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).map_err(Error::io(&script))?;
+    // Signed for this Mac as one bundle, like every app made on it. It works without, too.
+    let _ = Command::new("/usr/bin/codesign").args(["--force", "--sign", "-"]).arg(&app).output();
     Ok(app)
 }
 
-/// The second line is for a RunApart that was moved after the shortcut was made.
-fn shortcut_script(quoted: &str, profile: Uuid) -> String {
-    format!(
-        "#!/bin/sh\n[ -x '{quoted}' ] && exec '{quoted}' --open {profile}\nexec /usr/bin/open -n -b com.nexonictechnologies.runapart --args --open {profile}\n"
-    )
+/// Which profile a shortcut stands for, if RunApart made it: the entry in its information file, or
+/// the one line that versions up to 0.3.1 wrote.
+pub fn profile_of_shortcut(app: &Path) -> Option<Uuid> {
+    let info = plist::Value::from_file(app.join("Contents/Info.plist")).ok()?;
+    let info = info.as_dictionary()?;
+    let text = |key: &str| info.get(key).and_then(plist::Value::as_string);
+    let owner = text("CFBundleIdentifier")?.strip_prefix(BUNDLE)?.strip_prefix(".shortcut.")?.parse::<Uuid>().ok()?;
+    let named: Uuid = match text(PROFILE_KEY) {
+        Some(id) => id.parse().ok()?,
+        None => {
+            let script = std::fs::read_to_string(app.join("Contents/MacOS").join(LAUNCHER)).ok()?;
+            let last = script.starts_with("#!/bin/sh\n").then(|| script.trim_end().rsplit(" --open ").next())??;
+            last.parse().ok()?
+        }
+    };
+    (owner == named).then_some(owner)
+}
+
+/// Whether a shortcut still has the form that versions up to 0.3.1 gave it.
+pub fn is_old_shortcut(app: &Path) -> bool {
+    std::fs::read(app.join("Contents/MacOS").join(LAUNCHER)).is_ok_and(|bytes| bytes.starts_with(b"#!"))
+}
+
+/// For the program inside a shortcut: RunApart and the profile that its own bundle names. When
+/// RunApart was moved after the shortcut was made, the system knows where it is now.
+pub fn shortcut_target() -> Option<(PathBuf, Uuid)> {
+    let own = std::env::current_exe().ok()?;
+    let app = own.ancestors().find(|p| p.extension().is_some_and(|e| e == "app"))?;
+    let id = profile_of_shortcut(app)?;
+    let info = plist::Value::from_file(app.join("Contents/Info.plist")).ok()?;
+    let noted = info.as_dictionary()?.get(PROGRAM_KEY).and_then(plist::Value::as_string).map(PathBuf::from);
+    if let Some(program) = noted.filter(|p| p.is_absolute() && p.is_file()) {
+        return Some((program, id));
+    }
+    let place = NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&NSString::from_str(BUNDLE))?;
+    let program = PathBuf::from(place.path()?.to_string()).join("Contents/MacOS/runapart");
+    program.is_file().then_some((program, id))
 }
 
 /// The app's own icon file, read as data. Nothing is started.
@@ -272,4 +329,67 @@ fn steady_path(program: &Path) -> Result<&str> {
         return Err(Error::invalid("Move RunApart to your Applications folder first, then try again."));
     }
     Ok(program)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn program(dir: &Path) -> PathBuf {
+        let program = dir.join("Run Apart's folder ü").join("runapart");
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        for file in [&program, &program.with_file_name(LAUNCHER)] {
+            std::fs::write(file, "a program").unwrap();
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        program
+    }
+
+    #[test]
+    fn a_shortcut_names_its_profile_as_data() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (program, id) = (program(tmp.path()), Uuid::new_v4());
+        for name in ["Claude, Work", "کام $(id) \"quoted\" 'x'"] {
+            let app = create_shortcut_in(&tmp.path().join("made"), name, &program, id).unwrap();
+            assert_eq!(profile_of_shortcut(&app), Some(id));
+            assert!(!is_old_shortcut(&app));
+            assert!(create_shortcut_in(&tmp.path().join("made"), name, &program, id).is_err(), "nothing is replaced");
+        }
+        // Without its launcher nothing half made stays behind.
+        std::fs::remove_file(program.with_file_name(LAUNCHER)).unwrap();
+        assert!(create_shortcut_in(&tmp.path().join("other"), "X", &program, id).is_err());
+        assert!(!tmp.path().join("other/X.app").exists());
+    }
+
+    /// Those of versions up to 0.3.1, and apps that only look alike.
+    #[test]
+    fn old_shortcuts_are_known_and_strangers_are_not() {
+        let tmp = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let make = |name: &str, bundle: &str, script: &str| {
+            let app = tmp.path().join(name);
+            std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+            let mut info = plist::Dictionary::new();
+            info.insert("CFBundleIdentifier".into(), bundle.into());
+            plist::Value::Dictionary(info).to_file_xml(app.join("Contents/Info.plist")).unwrap();
+            std::fs::write(app.join("Contents/MacOS").join(LAUNCHER), script).unwrap();
+            app
+        };
+        let ours = format!("{BUNDLE}.shortcut.{}", id.simple());
+        let script = format!(
+            "#!/bin/sh\n[ -x '/Applications/RunApart.app/x' ] && exec '/x' --open {id}\nexec /usr/bin/open -n -b {BUNDLE} --args --open {id}\n"
+        );
+        let old = make("old.app", &ours, &script);
+        assert_eq!(profile_of_shortcut(&old), Some(id));
+        assert!(is_old_shortcut(&old));
+        let other = Uuid::new_v4();
+        assert_eq!(
+            profile_of_shortcut(&make("a.app", &ours, &script.replace(&id.to_string(), &other.to_string()))),
+            None
+        );
+        assert_eq!(profile_of_shortcut(&make("b.app", "com.example.app", &script)), None);
+        assert_eq!(profile_of_shortcut(&make("c.app", &ours, "something else")), None);
+        assert_eq!(profile_of_shortcut(tmp.path()), None);
+    }
 }

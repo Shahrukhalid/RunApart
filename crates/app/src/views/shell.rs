@@ -50,7 +50,10 @@ impl App {
         self.drag_by_the_head(ui, whole);
 
         let inner = whole.shrink(theme::INSET);
-        let rail = Rect::from_min_size(inner.min, vec2(theme::RAIL, inner.height()));
+        // The system's own window buttons float above the rail on a Mac.
+        let full = ui.input(|i| i.viewport().fullscreen.unwrap_or(false));
+        let free = if cfg!(target_os = "macos") && !full { 26.0 / ui.ctx().zoom_factor() } else { 0.0 };
+        let rail = Rect::from_min_max(inner.min + vec2(0.0, free), pos2(inner.left() + theme::RAIL, inner.bottom()));
         let list = self.snap.is_some() && self.recovery.is_none();
         self.rail(ui, rail, list);
         let mut rest = Rect::from_min_max(pos2(rail.right() + theme::INSET, inner.top()), inner.max);
@@ -127,13 +130,10 @@ impl App {
 
     fn rail(&mut self, ui: &mut Ui, rect: Rect, list: bool) {
         glass::sheet(ui.painter(), rect, theme::PANEL_RADIUS, colors().rail);
-        // The system's own window buttons lie on the upper end of the rail on a Mac.
-        let full = ui.input(|i| i.viewport().fullscreen.unwrap_or(false));
-        let top = if cfg!(target_os = "macos") && !full { 32.0 / ui.ctx().zoom_factor() } else { 14.0 };
         let small = rect.height() < 440.0;
         parts::inside(ui, rect, Layout::top_down(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.y = if small { 2.0 } else { 8.0 };
-            ui.add_space(top);
+            ui.add_space(12.0);
             crate::icon::draw_on_glass(ui, 46.0);
             ui.add_space(if small { 4.0 } else { 18.0 });
             let here = self.page == Page::Accounts && list;

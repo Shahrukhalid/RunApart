@@ -204,6 +204,10 @@ impl Jobs {
     pub fn finish_interrupted_removals(&self) {
         self.run(0, |engine, reply| {
             let result = engine.finish_interrupted_removals();
+            #[cfg(target_os = "macos")]
+            if let Ok(program) = std::env::current_exe() {
+                engine.renew_shortcuts(&program);
+            }
             reply.loaded(engine);
             if let Err(e) = result {
                 reply.tell(Event::Done(Err(e)));

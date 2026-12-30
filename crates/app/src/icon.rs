@@ -36,6 +36,16 @@ pub fn draw_on_glass(ui: &mut Ui, size: f32) {
     }
 }
 
+/// Saves what the window showed.
+pub fn save_png(path: &std::path::Path, size: [usize; 2], pixels: &[Color32]) -> std::io::Result<()> {
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut encoder = png::Encoder::new(file, size[0] as u32, size[1] as u32);
+    encoder.set_color(png::ColorType::Rgba);
+    let bytes: Vec<u8> = pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+    encoder.write_header()?.write_image_data(&bytes)?;
+    Ok(())
+}
+
 /// The same mark as pixels, for the window, the tray and the packaged app icon.
 pub fn pixels(size: u32) -> Vec<u8> {
     let s = size as f32;

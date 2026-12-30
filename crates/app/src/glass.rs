@@ -34,10 +34,16 @@ pub fn lay(window: &impl raw_window_handle::HasWindowHandle) -> Ground {
     };
     // Acrylic of Windows 11. The older one of Windows 10 makes the window lag, so it stays solid.
     #[cfg(windows)]
-    let laid = if runapart_core::platform::has_backdrop() {
+    let laid = {
+        use raw_window_handle::RawWindowHandle;
+        let handle = match window.window_handle().map(|h| h.as_raw()) {
+            Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get(),
+            _ => return Ground::Solid,
+        };
+        if !runapart_core::platform::has_backdrop() || !runapart_core::platform::clear_ground(handle) {
+            return Ground::Solid;
+        }
         window_vibrancy::apply_acrylic(window, None)
-    } else {
-        return Ground::Solid;
     };
     if laid.is_ok() { Ground::Glass } else { Ground::Solid }
 }

@@ -1,0 +1,31 @@
+{
+ "schema": 2,
+ "profiles": [
+  {
+   "id": "00000000-0000-0000-0000-000000000001",
+   "app": "claude-desktop",
+   "label": "Work",
+   "color": "green",
+   "icon": "briefcase",
+   "dir": "smoketest1",
+   "created_at": 1700000001,
+   "last_opened": 1700000100,
+   "sign_in": "confirmed"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000002",
+   "app": "claude-desktop",
+   "label": "Personal",
+   "color": "green",
+   "icon": "briefcase",
+   "dir": "smoketest2",
+   "created_at": 1700000002,
+   "last_opened": null
+  }
+ ],
+ "settings": {
+  "theme": "dark",
+  "text_scale": 1.0,
+  "reduce_motion": false
+ }
+}

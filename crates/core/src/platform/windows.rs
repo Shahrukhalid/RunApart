@@ -36,13 +36,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindowVisible, PostMessageW, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     SetForegroundWindow, ShowWindow, SystemParametersInfoW, WM_CLOSE,
 };
-use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, PWSTR, w};
+use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, PWSTR};
 
 use crate::adapter::{Adapter, LaunchPlan, Place};
 use crate::error::{Error, Result};
 use crate::model::{AppIdentity, Packaging};
 
-fn known_folder(id: &GUID) -> Option<PathBuf> {
+pub fn known_folder(id: &GUID) -> Option<PathBuf> {
     // SAFETY: the returned string is copied and then freed exactly once.
     unsafe {
         let text = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
@@ -435,10 +435,33 @@ pub fn reduce_transparency() -> bool {
     status.is_ok() && on == 0
 }
 
+/// Makes room for the ground that Windows draws behind a window. A window has a surface of its own
+/// that nobody paints here, and Windows shows it in plain white. Black counts as clear glass on it,
+/// so it is painted black, now and after every change of size.
+pub fn clear_ground(window: isize) -> bool {
+    use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
+    use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, InvalidateRect};
+    use windows::Win32::UI::Controls::MARGINS;
+    use windows::Win32::UI::WindowsAndMessaging::{GCLP_HBRBACKGROUND, SetClassLongPtrW};
+    let window = HWND(window as *mut _);
+    let whole = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
+    // SAFETY: the window belongs to this program, and the brush is one of the system's own, which
+    // is never released.
+    unsafe {
+        SetClassLongPtrW(window, GCLP_HBRBACKGROUND, GetStockObject(BLACK_BRUSH).0 as isize);
+        let extended = DwmExtendFrameIntoClientArea(window, &whole).is_ok();
+        extended && InvalidateRect(Some(window), None, true).as_bool()
+    }
+}
+
+/// The number behind the name: 19045 is Windows 10 22H2, 22621 is Windows 11 22H2.
+pub fn windows_build() -> u32 {
+    sysinfo::System::kernel_version().ok().and_then(|v| v.rsplit('.').next()?.parse().ok()).unwrap_or(0)
+}
+
 /// Windows 11 from version 22H2 draws a ground for windows itself.
 pub fn has_backdrop() -> bool {
-    let build = sysinfo::System::kernel_version().ok().and_then(|v| v.rsplit('.').next()?.parse::<u32>().ok());
-    build.is_some_and(|build| build >= 22621)
+    windows_build() >= 22621
 }
 
 pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<PathBuf> {
@@ -448,6 +471,12 @@ pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<Path
     if super::exists(&link) {
         return Err(Error::invalid(format!("{} already exists.", link.display())));
     }
+    write_link(&link, program, &format!("--open {profile}"), "Opens one copy with RunApart")?;
+    Ok(link)
+}
+
+/// Writes a link to a program. One that is there already is replaced.
+pub fn write_link(link: &Path, program: &Path, arguments: &str, words: &str) -> Result<()> {
     let failed =
         |e: windows::core::Error| Error::launch(format!("Windows could not create the shortcut: {}", e.message()));
     let _com = Com::start();
@@ -455,13 +484,12 @@ pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<Path
     unsafe {
         let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(failed)?;
         shell.SetPath(&HSTRING::from(program)).map_err(failed)?;
-        shell.SetArguments(&HSTRING::from(format!("--open {profile}"))).map_err(failed)?;
-        shell.SetDescription(w!("Opens one copy with RunApart")).map_err(failed)?;
+        shell.SetArguments(&HSTRING::from(arguments)).map_err(failed)?;
+        shell.SetDescription(&HSTRING::from(words)).map_err(failed)?;
         shell.SetIconLocation(&HSTRING::from(program), 0).map_err(failed)?;
         let file: IPersistFile = shell.cast().map_err(failed)?;
-        file.Save(&HSTRING::from(link.as_path()), true).map_err(failed)?;
+        file.Save(&HSTRING::from(link), true).map_err(failed)
     }
-    Ok(link)
 }
 
 /// The icon Windows shows for a program, read without starting it.

@@ -20,14 +20,20 @@ fn main() -> eframe::Result {
     };
     // `--open <id>` is what shortcuts use. The window appears only if something needs attention.
     let mut problem: Option<(Uuid, Result<Opened>)> = None;
-    let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("--open")
-        && let Some(id) = args.next().and_then(|id| id.parse::<Uuid>().ok())
-    {
-        match engine.open(id) {
-            Ok(Opened::Started(_) | Opened::AlreadyOpen) => return Ok(()),
-            other => problem = Some((id, other)),
+    // `--picture <file>` is for trying out the packaged program: a picture of its window, and the end.
+    let mut picture = None;
+    let mut args = std::env::args_os().skip(1);
+    match (args.next().as_deref().and_then(|a| a.to_str()), args.next()) {
+        (Some("--open"), Some(id)) => {
+            if let Some(id) = id.to_str().and_then(|id| id.parse::<Uuid>().ok()) {
+                match engine.open(id) {
+                    Ok(Opened::Started(_) | Opened::AlreadyOpen) => return Ok(()),
+                    other => problem = Some((id, other)),
+                }
+            }
         }
+        (Some("--picture"), Some(file)) => picture = Some(std::path::PathBuf::from(file)),
+        _ => {}
     }
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
@@ -52,6 +58,7 @@ fn main() -> eframe::Result {
             theme::install(&cc.egui_ctx);
             let mut app = App::new(&cc.egui_ctx, engine, problem);
             app.ground = glass::lay(cc);
+            app.picture = picture;
             Ok(Box::new(app))
         }),
     )

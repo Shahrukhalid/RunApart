@@ -20,22 +20,19 @@ jobs:
   version:
     name: Is this a new version?
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       new: ${{ steps.version.outputs.new }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - id: version
         env:
           GH_TOKEN: ${{ github.token }}
-          MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          if [ "$MAIN" != true ] || gh release view "v$version" >/dev/null 2>&1; then new=no; else new=yes; fi
-          echo "new=$new" | tee -a "$GITHUB_OUTPUT"
+        run: cargo run -q --locked -p runapart-tools -- release new
 
   source:
     name: Source, licences and authorship
@@ -49,6 +46,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo run -q --locked -p runapart-tools -- authorship
+      - run: cargo run -q --locked -p runapart-tools -- inventory
       - run: cargo fmt --all --check
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
@@ -68,9 +66,10 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
         env:
           RUNAPART_PICTURES: ${{ runner.temp }}
+      - run: cargo test --workspace --all-features --locked --no-fail-fast
 
   package:
     name: Package for ${{ matrix.name }}
@@ -100,51 +99,86 @@ jobs:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
-        run: packaging/macos/keychain.sh
-      - name: Build the disk image
+        run: cargo run -q --locked -p runapart-tools -- keychain add
+      - name: Build the app and its disk image
         if: runner.os == 'macOS'
         env:
           NOTARY_KEY_ID: ${{ env.SIGN_MAC == 'true' && secrets.NOTARY_KEY_ID || '' }}
           NOTARY_ISSUER: ${{ env.SIGN_MAC == 'true' && secrets.NOTARY_ISSUER || '' }}
-        run: packaging/macos/package.sh
+        run: cargo run -q --locked -p runapart-tools -- package macos
       - name: Remove the signing certificate
         if: always() && runner.os == 'macOS' && env.SIGN_MAC == 'true'
-        run: packaging/macos/keychain.sh remove
+        run: cargo run -q --locked -p runapart-tools -- keychain remove
       - name: Build the program
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./packaging/windows/package.ps1 -Stage app
+        run: cargo run -q --locked -p runapart-tools -- package windows program
+      - name: Collect the program for signing
+        if: runner.os == 'Windows' && env.SIGN_WINDOWS == 'true'
+        env: { FOLDER: dist/windows/RunApart, FILES: .exe }
+        run: cargo run -q --locked -p runapart-tools -- signed prepare
+      - id: unsigned-program
+        if: runner.os == 'Windows' && env.SIGN_WINDOWS == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-program
+          path: ${{ runner.temp }}/unsigned
+          if-no-files-found: error
+          retention-days: 1
       - name: Sign the program
         if: runner.os == 'Windows' && env.SIGN_WINDOWS == 'true'
-        uses: ./.github/actions/signpath
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
-          folder: dist/windows/RunApart
-          files: RunApart.exe
-          name: program
-          configuration: program
-          policy: ${{ vars.SIGNPATH_SIGNING_POLICY }}
-          organization: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          token: ${{ secrets.SIGNPATH_API_TOKEN }}
-      - name: Build the installer
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: runapart
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY }}
+          artifact-configuration-slug: program
+          github-artifact-id: ${{ steps.unsigned-program.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3000
+          output-artifact-directory: ${{ runner.temp }}/signed-program
+      - name: Put the signed program in place
+        if: runner.os == 'Windows' && env.SIGN_WINDOWS == 'true'
+        env: { FOLDER: dist/windows/RunApart, NAME: program, POLICY: "${{ vars.SIGNPATH_SIGNING_POLICY }}" }
+        run: cargo run -q --locked -p runapart-tools -- signed collect
+      - name: Build the installer and the zip
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
-          ./packaging/windows/package.ps1 -Stage pack
+        run: cargo run -q --locked -p runapart-tools -- package windows pack
+      - name: Collect the installer for signing
+        if: runner.os == 'Windows' && env.SIGN_WINDOWS == 'true'
+        env: { FOLDER: dist, FILES: -setup.exe }
+        run: cargo run -q --locked -p runapart-tools -- signed prepare
+      - id: unsigned-installer
+        if: runner.os == 'Windows' && env.SIGN_WINDOWS == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-installer
+          path: ${{ runner.temp }}/unsigned
+          if-no-files-found: error
+          retention-days: 1
       - name: Sign the installer
         if: runner.os == 'Windows' && env.SIGN_WINDOWS == 'true'
-        uses: ./.github/actions/signpath
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
-          folder: dist
-          files: RunApart-*-setup.exe
-          name: installer
-          configuration: installer
-          policy: ${{ vars.SIGNPATH_SIGNING_POLICY }}
-          organization: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          token: ${{ secrets.SIGNPATH_API_TOKEN }}
-      - name: Start the packaged app
-        shell: bash
-        run: bash scripts/smoke.sh
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: runapart
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3000
+          output-artifact-directory: ${{ runner.temp }}/signed-installer
+      - name: Put the signed installer in place
+        if: runner.os == 'Windows' && env.SIGN_WINDOWS == 'true'
+        env: { FOLDER: dist, NAME: installer, POLICY: "${{ vars.SIGNPATH_SIGNING_POLICY }}" }
+        run: cargo run -q --locked -p runapart-tools -- signed collect
+      - name: Start what was packaged
+        run: cargo run -q --locked -p runapart-tools -- smoke
+      - name: Install, update and remove
+        if: runner.os == 'Windows'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: cargo run -q --locked -p runapart-tools -- smoke install
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ runner.os }}
@@ -174,11 +208,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: "package-*", path: files, merge-multiple: true }
+      - run: rustup toolchain install stable --profile minimal
       - env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.version.outputs.tag }}
-        run: |
-          (cd files && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
-          awk -v v="${TAG#v}" '$0 ~ "^## " { on = index($0, "## " v) == 1; next } on' CHANGELOG.md > notes.md
-          test -s notes.md
-          gh release create "$TAG" files/* --target "$GITHUB_SHA" --title "RunApart $TAG" --notes-file notes.md
+        run: cargo run -q --locked -p runapart-tools -- release publish

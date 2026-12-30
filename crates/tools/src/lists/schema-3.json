@@ -1,0 +1,59 @@
+{
+ "schema": 3,
+ "profiles": [
+  {
+   "id": "00000000-0000-0000-0000-000000000001",
+   "app": "claude-desktop",
+   "label": "Work",
+   "color": "green",
+   "icon": "briefcase",
+   "dir": "smoketest1",
+   "created_at": 1700000001,
+   "last_opened": 1700000100,
+   "shortcut": null,
+   "sign_in": "confirmed",
+   "check": {
+    "kept": true,
+    "app_version": "1.0",
+    "revision": 2,
+    "os": "made up",
+    "at": 1700000100
+   }
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000002",
+   "app": "claude-desktop",
+   "label": "Personal",
+   "color": "green",
+   "icon": "briefcase",
+   "dir": "smoketest2",
+   "created_at": 1700000002,
+   "last_opened": null,
+   "shortcut": null,
+   "sign_in": "pending",
+   "check": null
+  }
+ ],
+ "set_aside": [
+  {
+   "profile": {
+    "id": "00000000-0000-0000-0000-000000000004",
+    "app": "claude-desktop",
+    "label": "Old",
+    "color": "green",
+    "icon": "briefcase",
+    "dir": "smoketest4",
+    "created_at": 1700000004
+   },
+   "since": 1700000200,
+   "why": "archived",
+   "seen": true
+  }
+ ],
+ "settings": {
+  "theme": "system",
+  "text_scale": 1.0,
+  "reduce_motion": false
+ },
+ "retired": []
+}
