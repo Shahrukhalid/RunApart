@@ -27,6 +27,7 @@ impl App {
         self.remove_dialog(ctx);
         self.erase_dialog(ctx);
         self.end_dialog(ctx);
+        self.reset_dialog(ctx);
         self.drawer(ctx);
     }
 
@@ -294,6 +295,32 @@ impl App {
             self.actions.push_back(Action::Erase);
         } else if (close || modal.should_close()) && !working {
             self.erase = None;
+        }
+    }
+
+    fn reset_dialog(&mut self, ctx: &Context) {
+        let Some(account) = self.reset.and_then(|id| self.profile(id).cloned()) else {
+            self.reset = None;
+            return;
+        };
+        let (mut close, mut go) = (false, false);
+        let bin = if cfg!(target_os = "macos") { "Trash" } else { "Recycle Bin" };
+        let modal = dialog(ctx, "reset").show(ctx, |ui| {
+            ui.set_width(width(ctx));
+            title(ui, &account, &format!("Start {} with an empty folder?", title_of(&account)));
+            ui.label(format!(
+                "Its login, chats on this computer and settings move to the {bin}. Its name, colour and shortcut stay. Then you sign in again."
+            ));
+            parts::muted(ui, "Your account itself and all other profiles are not affected.");
+            dialog_buttons(ui, |ui| {
+                go = parts::danger(ui, true, "Empty it").clicked();
+                close = parts::sized(ui, true, "Keep as it is", vec2(0.0, 36.0)).clicked();
+            });
+        });
+        if go {
+            self.actions.push_back(Action::Reset);
+        } else if close || modal.should_close() {
+            self.reset = None;
         }
     }
 

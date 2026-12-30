@@ -109,7 +109,7 @@ impl App {
             if active {
                 ui.add_space(2.0);
                 super::list::state_dot(ui, &shown);
-                ui.label(super::list::state_word(&shown));
+                ui.label(self.state_word(&profile, &shown));
             }
         });
         if build.is_none() {

@@ -194,6 +194,8 @@ pub enum Action {
     SignedIn(Uuid, SignIn),
     Dismiss(Uuid),
     StartAfresh(Uuid),
+    AskReset(Uuid),
+    Reset,
     Shortcut(Uuid),
     Details(Uuid),
     CloseDetails,
@@ -276,6 +278,7 @@ pub struct App {
     pub(crate) remove: Option<RemoveDialog>,
     pub(crate) erase: Option<EraseDialog>,
     pub(crate) end: Option<Uuid>,
+    pub(crate) reset: Option<Uuid>,
     pub(crate) details: Option<DetailsDialog>,
     pub(crate) toast: Option<Toast>,
     pub(crate) failure: Option<String>,
@@ -963,6 +966,14 @@ impl App {
                     });
                 });
             }
+            Action::AskReset(id) => self.reset = Some(id),
+            Action::Reset => {
+                if let Some(id) = self.reset.take() {
+                    self.job("reset", |j, op| {
+                        j.change(op, move |e| e.reset(id).map(|()| "It starts empty now. Open it and sign in.".into()));
+                    });
+                }
+            }
             Action::Shortcut(id) => match std::env::current_exe() {
                 Ok(program) => drop(self.job("shortcut", |j, op| {
                     j.change(op, move |e| {
@@ -1186,6 +1197,7 @@ impl App {
             || self.remove.is_some()
             || self.erase.is_some()
             || self.end.is_some()
+            || self.reset.is_some()
     }
 
     /// After a dialog the keyboard goes on where it was.

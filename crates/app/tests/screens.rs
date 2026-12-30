@@ -471,7 +471,7 @@ fn an_account_can_be_renamed_and_removed() {
     let mut h = harness(sample(), TALL);
     click(&mut h, "More for ChatGPT, Client");
     picture(&mut h, "more");
-    click(&mut h, "Rename");
+    click(&mut h, "Name and colour");
     // The old name is selected, so typing replaces it.
     h.get_by_label("Name of this profile").type_text("Client North");
     h.run_steps(4);
@@ -668,7 +668,7 @@ fn a_late_answer_leaves_other_dialogs_and_newer_words_alone() {
     let mut h = harness(sample(), TALL);
     let rename = |h: &mut Harness<'static, App>, who: &str, to: &str| {
         click(h, &format!("More for {who}"));
-        click(h, "Rename");
+        click(h, "Name and colour");
         h.get_by_label("Name of this profile").type_text(to);
         h.run_steps(4);
     };
@@ -1280,7 +1280,7 @@ fn audit_unavailable_process_table_not_closed() {
 fn audit_rename_reply_does_not_discard_another_draft() {
     let mut h = harness(sample(), TALL);
     click(&mut h, "More for ChatGPT, Client");
-    click(&mut h, "Rename");
+    click(&mut h, "Name and colour");
     h.get_by_label("Name of this profile").type_text("Client North");
     h.run_steps(4);
     press(&mut h, Key::Enter);
@@ -1288,7 +1288,7 @@ fn audit_rename_reply_does_not_discard_another_draft() {
     press(&mut h, Key::Escape);
     assert!(h.query_by_label("Name of this profile").is_none());
     click(&mut h, "More for Claude, Work");
-    click(&mut h, "Rename");
+    click(&mut h, "Name and colour");
     h.get_by_label("Name of this profile").type_text("Unfinished");
     h.run_steps(4);
     tell(&mut h, Event::Renamed(Ok(())));
@@ -1579,4 +1579,35 @@ fn a_new_version_of_runapart() {
     click(&mut h, "Close");
     act(&mut h, Action::Go(Page::Settings));
     assert!(!has(&h, "Look by itself"));
+}
+
+/// Emptying a profile is asked first, says what goes and what stays, and is sent once.
+#[test]
+fn a_profile_can_start_empty() {
+    let mut h = harness(App::preview(snapshot(accounts()), states(&[1, 2], 5), &[]), NORMAL);
+    // An open one cannot: its files are in use.
+    act(&mut h, Action::AskReset(id(4)));
+    assert!(has(&h, "Start ChatGPT, Client with an empty folder?") && has(&h, "Your account itself"));
+    picture(&mut h, "reset");
+    click(&mut h, "Keep as it is");
+    assert_eq!(sent(&h, "reset"), 0);
+    act(&mut h, Action::AskReset(id(4)));
+    click(&mut h, "Empty it");
+    assert_eq!(sent(&h, "reset"), 1);
+    assert!(!has(&h, "with an empty folder?"));
+}
+
+/// One word tells what can be done with each profile.
+#[test]
+fn every_state_has_a_plain_word() {
+    let mut list = accounts();
+    list[2].sign_in = SignIn::Pending;
+    list[3].sign_in = SignIn::WrongWindow;
+    let mut snap = snapshot(list);
+    snap.installed.retain(|i| i.adapter.id != "cursor");
+    let mut h = harness(App::preview(snap, states(&[1], 5), &[]), NORMAL);
+    for word in ["Running", "Ready", "Not signed in", "Needs review", "App missing"] {
+        assert!(h.query_all_by_label(word).count() > 0, "{word}");
+    }
+    picture(&mut h, "states");
 }

@@ -144,7 +144,9 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 5.0;
                         state_dot(ui, &shown);
-                        let word = remark.unwrap_or_else(|| format!("{}, {}", state_word(&shown), short_name(profile)));
+                        let word = remark.unwrap_or_else(|| {
+                            format!("{}, {}", self.state_word(profile, &shown), short_name(profile))
+                        });
                         ui.add(muted(word));
                     });
                 }
@@ -154,7 +156,7 @@ impl App {
             let place = Rect::from_min_size(name.right_top(), vec2(state, name.height()));
             parts::inside(ui, place, Layout::left_to_right(Align::Center), |ui| {
                 state_dot(ui, &shown);
-                ui.add(Label::new(state_word(&shown)).truncate());
+                ui.add(Label::new(self.state_word(profile, &shown)).truncate());
             });
         }
         self.under(ui, profile, 56);
@@ -275,9 +277,11 @@ impl App {
                 ));
             }
             items.extend([
-                (true, ph::PENCIL_SIMPLE, "Rename", false, "rename", Action::Rename(id)),
+                (true, ph::PENCIL_SIMPLE, "Name and colour", false, "rename", Action::Rename(id)),
                 (!has_shortcut, ph::ARROW_SQUARE_OUT, shortcut, false, "shortcut", Action::Shortcut(id)),
+                (true, ph::FOLDER_OPEN, "Show folder", false, "folder", Action::ShowFolder(id)),
                 (closed, ph::ARCHIVE, "Put away", false, "put-away", Action::PutAway(id)),
+                (closed, ph::ARROWS_CLOCKWISE, "Start empty…", false, "reset", Action::AskReset(id)),
                 (closed, ph::TRASH, remove, closed, "remove", Action::AskRemove(id)),
             ]);
             for (on, glyph, words, danger, tag, action) in items {
@@ -502,13 +506,29 @@ fn two_lines(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-pub(crate) fn state_word(shown: &Shown) -> &'static str {
-    match shown {
-        Shown::Open => "Running",
-        Shown::Opening => "Opening",
-        Shown::Closed => "Closed",
-        Shown::Checking => "Checking",
-        Shown::Unknown(_) => "Not sure",
+impl App {
+    /// What a person wants to know at a glance, in a word or two. The reason stands beside it.
+    pub(crate) fn state_word(&self, profile: &Profile, shown: &Shown) -> &'static str {
+        match shown {
+            Shown::Opening => return "Opening",
+            Shown::Checking => return "Checking",
+            Shown::Unknown(_) => return "Not sure",
+            Shown::Open | Shown::Closed => {}
+        }
+        let app = self.installed(&profile.app);
+        let revision = adapter::get(&profile.app).map_or(0, |a| a.revision);
+        let separation = profile.separation(revision, app.map(|a| &a.build));
+        let open = *shown == Shown::Open;
+        match (app, self.sign_in_of(profile), separation) {
+            (None, ..) if !open => "App missing",
+            (Some(app), ..) if !open && app.problem.is_some() => "Unavailable",
+            (_, SignIn::WrongWindow | SignIn::LookAgain, _) => "Needs review",
+            (_, _, Separation::Failed) => "Needs review",
+            (_, SignIn::Pending, _) => "Not signed in",
+            _ if open => "Running",
+            (_, _, Separation::NeedsReview) => "Needs review",
+            _ => "Ready",
+        }
     }
 }
 

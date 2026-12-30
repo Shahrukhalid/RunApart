@@ -524,6 +524,40 @@ fn a_bin_that_refuses_loses_nothing() {
     assert_eq!(fs::read_to_string(e.folder_of(p.id).unwrap().join("chat")).unwrap(), "work");
 }
 
+/// Starting empty keeps the line in the list and never loses the folder from before.
+#[test]
+fn a_reset_can_be_cut_short_anywhere() {
+    use runapart_core::engine::{Step, Trial};
+    for step in [None, Some(Step::Planned), Some(Step::Moved), Some(Step::Emptied), Some(Step::BinRefuses)] {
+        let (t, e) = fixture();
+        let bin = t.path().join("test bin");
+        fs::create_dir(&bin).unwrap();
+        let p = confirmed(&e);
+        let other = e.create_next("claude-desktop").unwrap();
+        fs::write(e.folder_of(p.id).unwrap().join("chat"), "work").unwrap();
+        let trial = |stop_at| Trial { bin: Some(bin.clone()), stop_at };
+        let result = e.clone().with_trial(trial(step)).reset(p.id);
+        assert_eq!(result.is_err(), step.is_some(), "{step:?}");
+        let e = Engine::new(e.data().clone()).with_trial(trial(None));
+        e.finish_interrupted_removals().unwrap();
+        let m = sound(&e);
+        assert!(m.removing.is_empty() && m.profile(other.id).is_some());
+        // The copy itself: same name, empty folder, nobody signed in.
+        let now = m.profile(p.id).unwrap();
+        assert_eq!((now.label.as_str(), now.color, now.sign_in), (p.label.as_str(), p.color, SignIn::Pending));
+        assert!(now.dir != p.dir && now.last_opened.is_none());
+        assert_eq!(fs::read_dir(e.folder_of(p.id).unwrap()).unwrap().count(), 0);
+        // What it had: in the bin, or back in the list under a name that says what it is.
+        let back: Vec<_> = m.profiles.iter().filter(|q| q.dir == p.dir).collect();
+        let binned = bin.read_dir().unwrap().count();
+        assert_eq!(back.len() + binned, 1, "{step:?}");
+        if let [back] = back[..] {
+            assert_eq!(back.label, format!("{} before the reset", p.label));
+            assert_eq!(fs::read_to_string(e.folder_of(back.id).unwrap().join("chat")).unwrap(), "work");
+        }
+    }
+}
+
 /// Many windows and shortcuts at the same time, again and again.
 #[test]
 fn many_changes_at_once_keep_the_list_whole() {

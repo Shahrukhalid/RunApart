@@ -680,6 +680,33 @@ impl Engine {
         Ok(())
     }
 
+    /// The same copy with a new, empty folder. The folder from before goes to the bin like that of a
+    /// removed copy. If the bin refuses it, it comes back into the list as a copy of its own, so
+    /// nothing is ever lost.
+    pub fn reset(&self, id: Uuid) -> Result<()> {
+        let (_lock, metadata, before) = self.hold_closed(id)?;
+        if !metadata.owns_folder(id) || metadata.profile(id).is_none() {
+            return Err(Error::blocked("Its folder belongs to another entry as well, so it is not emptied."));
+        }
+        let old = Profile {
+            id: Uuid::new_v4(),
+            label: format!("{} before the reset", before.label),
+            shortcut: None,
+            ..before.clone()
+        };
+        let old_id = old.id;
+        self.with_new_folder(|m, made| {
+            let dir = self.new_folder(m, id, made)?;
+            m.removing.push(Removal { profile: old, aside: None, permanently: false, begun: false });
+            with(m, id, |p| {
+                p.dir = dir;
+                (p.sign_in, p.check, p.last_opened) = (SignIn::Pending, None, None);
+            })
+        })?;
+        self.passed(Step::Planned)?;
+        self.carry_out_removal(old_id)
+    }
+
     pub fn folder_of(&self, id: Uuid) -> Result<PathBuf> {
         self.data().profile_dir(&self.metadata()?.any(id).ok_or_else(missing)?.dir)
     }
