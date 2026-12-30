@@ -1,6 +1,6 @@
 # Contributing
 
-Problems and app requests are welcome as issues. Please leave out account names, sign-in links, tokens and logs.
+Problems and app requests are welcome as issues. Please also read [how we work together](CODE_OF_CONDUCT.md). Please leave out account names, sign-in links, tokens and logs.
 
 ## Build and test
 
@@ -19,6 +19,13 @@ Pictures of every screen, with made-up data:
 
 ```bash
 RUNAPART_PICTURES=/tmp/screens cargo test -p runapart --test screens
+```
+
+Moving pictures of the README, after a change in `scripts/make-readme-art.py`:
+
+```bash
+pip install uharfbuzz fonttools
+python3 scripts/make-readme-art.py
 ```
 
 ## Adding an app

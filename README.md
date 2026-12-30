@@ -1,27 +1,59 @@
-<img src="docs/icon.png" width="72" alt="">
-
-# RunApart
-
-Run as many copies of Claude, ChatGPT, Antigravity and similar desktop apps as you like, at the same time, each signed in to a different account.
-
+<p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/copies-dark.png">
-  <img src="docs/copies.png" alt="Claude, ChatGPT and Antigravity, each with a number box and an Open new copy button. Below them the copies that were made: Claude with Personal and Work open, ChatGPT with Personal open and Client closed.">
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/readme/still/hero-phone.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/still/hero.svg">
+  <source media="(max-width: 600px)" srcset="docs/readme/hero-phone.svg">
+  <img src="docs/readme/hero.svg" alt="RunApart. The number box goes from 1 to 4, and four separate Claude windows come apart, each signed in to its own account." width="100%">
 </picture>
+</p>
 
-These apps normally allow one window with one account. RunApart starts the app you already have again, as a separate copy. Every copy has its own data folder, so its login, chats and settings never mix with another copy or with your normal app.
+[![Checks](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Shahrukhalid/RunApart?color=2454CE&labelColor=0E1830)](https://github.com/Shahrukhalid/RunApart/releases/latest)
+[![For macOS and Windows](https://img.shields.io/static/v1?label=for&message=macOS%20and%20Windows&color=2454CE&labelColor=0E1830)](#install)
+[![Made with Rust](https://img.shields.io/static/v1?label=made%20with&message=Rust&color=2454CE&labelColor=0E1830)](docs/ARCHITECTURE.md)
 
-## Use it
+**Open as many copies of Claude, ChatGPT, Antigravity and similar desktop apps as you like, at the same time. Each copy has its own login, chats and settings.**
 
-1. Open RunApart. Next to each app, choose how many copies you want: use − and +, or type the number. Then click **Open new copy**. Brand-new, separate copies open.
-2. Sign in to each with another account. You do this once per copy.
-3. The copies stay in the list. Next time click **Open**, or **Open everything**, and you are still signed in.
+These apps normally give you one window with one account. RunApart starts the app you already have again, as a separate copy, and keeps the copies apart. RunApart itself needs no account and does not track you.
 
-There is no fixed limit; every copy needs about as much memory as the app itself. Copies get names like Claude 2 and Claude 3, and you can rename them, for example to Work. The first row under each app is your normal app, exactly as it was.
+[**Download**](https://github.com/Shahrukhalid/RunApart/releases/latest) | [How it works](#how-it-works) | [Apps](#apps) | [Install](#install) | [Help](#help) | [Privacy](#privacy)
 
-**Signing in to Claude:** use your email address, not Google. Open the emailed link on your phone and type the code it shows into the new window. Opened on the same computer, the link can sign in another Claude that is open. For the other apps, sign in to one new copy at a time.
+## How it works
 
-**Updates:** close all copies of an app when it wants to update. On a Mac it cannot install the update while a copy is open.
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/readme/still/how-it-works-phone.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/still/how-it-works.svg">
+  <source media="(max-width: 600px)" srcset="docs/readme/how-it-works-phone.svg">
+  <img src="docs/readme/how-it-works.svg" alt="Three steps. Choose how many copies you want. Sign in once in each, with its own account. Next time, open everything with one click." width="100%">
+</picture>
+</p>
+
+1. **Choose how many.** Next to each app, use − and + or type the number, then click **Open new copy**.
+2. **Sign in once** in each new window, with another account.
+3. **Open everything** next time. The copies stay in your list, still signed in.
+
+Copies get names like Claude 2 and Claude 3. Rename them as you like, for example to Work. There is no fixed limit; every copy needs about as much memory as the app itself.
+
+## Every copy on its own
+
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/readme/still/own-folders-phone.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/still/own-folders.svg">
+  <source media="(max-width: 600px)" srcset="docs/readme/own-folders-phone.svg">
+  <img src="docs/readme/own-folders.svg" alt="Your normal Claude and the copies Claude 2, 3 and 4 each have their own folder with login, chats and settings. Claude 4 is removed, and the others stay as they are." width="100%">
+</picture>
+</p>
+
+| One app, one account | With RunApart |
+|---|---|
+| Sign out, sign in, again and again | Every account stays open in its own window |
+| Work and private chats in one place | Each copy has its own chats and settings |
+| One window at a time | Claude, ChatGPT and Antigravity side by side, several of each |
+| Trying another account means signing out of your main one | Your normal app stays exactly as it was |
+
+This is how it looks on a real Mac, with four Claude, three ChatGPT and one Antigravity open:
 
 ![RunApart on a Mac. The Dock shows four Claude, three ChatGPT and one Antigravity, all open.](docs/on-a-mac.jpg)
 
@@ -36,36 +68,90 @@ There is no fixed limit; every copy needs about as much memory as the app itself
 | Grok Build (Cursor) | Yes | Yes |
 | VS Code | Yes | Yes |
 
-What was tested on macOS 15 and Windows Server 2025, with the real apps: separate copies of each app opened together, each in its own folder, were closed and opened again. At the same time ran, on the Mac, 4 copies of Claude, 3 of ChatGPT and 2 of Antigravity, and on Windows 3 of Claude, 2 of ChatGPT and 1 of Antigravity next to the normal Claude and ChatGPT. These tests did not sign in. **Signing in with real accounts has not been tested by us yet**, so please report it if a copy shows the wrong account.
+An app is missing? [Ask for it](https://github.com/Shahrukhalid/RunApart/issues/new?template=app-request.yml).
 
-Good to know:
+<details>
+<summary><b>What was tested, and what not</b></summary>
 
+With the real apps, on macOS 15 and Windows Server 2025: separate copies of each app opened together, each in its own folder, were closed and opened again.
+
+| At the same time | Claude | ChatGPT | Antigravity |
+|---|---|---|---|
+| macOS | 4 | 3 | 2 |
+| Windows, beside the normal Claude and ChatGPT | 3 | 2 | 1 |
+
+These tests did not sign in. **Signing in with real accounts has not been tested by us yet**, so please [report it](https://github.com/Shahrukhalid/RunApart/issues/new?template=problem.yml) if a copy shows the wrong account.
+
+</details>
+
+<details>
+<summary><b>Good to know about each app</b></summary>
+
+- **Claude**: Claude Code inside a copy starts fresh too, with its own sessions, memory and settings. The normal `~/.claude` is only used by your normal Claude and by the terminal.
 - **ChatGPT**: its browser extension connects to the copy that was opened last.
 - **Antigravity**: each copy keeps its login in a file in its own folder instead of the system's password store. Terminals inside a copy start in the copy's own home folder. Google's terms do not allow using several accounts to get around usage limits.
 - **Antigravity IDE on Windows** is not signed by its maker, so RunApart cannot verify who made it.
-- **Claude**: Claude Code inside a copy starts fresh too, with its own sessions, memory and settings. The normal `~/.claude` is only used by your normal Claude and by the terminal.
 - **Grok Build**: rules and tool connections in `.cursor` in your home folder are used by every copy.
-- Whether several accounts are allowed is up to each service. Please check its terms.
 
-An app is missing? [Ask for it](https://github.com/Shahrukhalid/RunApart/issues/new?template=app-request.yml).
+Whether several accounts are allowed is up to each service. Please check its terms.
+
+</details>
 
 ## Install
 
-Download from [Releases](https://github.com/Shahrukhalid/RunApart/releases/latest).
+Get the file for your computer from [the latest release](https://github.com/Shahrukhalid/RunApart/releases/latest).
 
-**macOS 12 or later, Apple silicon.** Open the `.dmg` and drag RunApart to Applications. This version is not notarized by Apple, so the first start is blocked: open **System Settings, Privacy & Security** and choose **Open Anyway**.
+| | File | First start |
+|---|---|---|
+| **macOS 12 or later**, Apple silicon | `.dmg` | Drag RunApart to Applications. macOS blocks the first start, because this version is not notarized by Apple: open **System Settings, Privacy & Security** and choose **Open Anyway**. |
+| **Windows 10 (22H2) or 11**, 64-bit | `setup.exe`, or the portable `.zip` | Installs for your user only. Windows may show a warning, because it is not signed yet: choose **More info**, then **Run anyway**. |
 
-**Windows 10 (22H2) or 11, 64-bit.** Run the `setup.exe`. It installs for your user only. It is not signed yet, so Windows may show a warning: choose **More info**, then **Run anyway**. There is also a portable `.zip`.
+`SHA256SUMS.txt` on the same page lets you check a download. Intel Macs and Windows on ARM are not built yet.
 
-`SHA256SUMS.txt` on the release page lets you check a download. Intel Macs and Windows on ARM are not built yet.
+## Help
+
+<details>
+<summary><b>How do I sign in to a second Claude?</b></summary>
+
+Use your email address, not Google. Open the emailed link on your phone and type the code it shows into the new window. Opened on the same computer, the link can sign in another Claude that is open.
+
+</details>
+
+<details>
+<summary><b>And to the other apps?</b></summary>
+
+Sign in to one new copy at a time. If your browser goes straight to an account you already use, sign out on that page first.
+
+</details>
+
+<details>
+<summary><b>An app wants to update</b></summary>
+
+Close all copies of it first. On a Mac it cannot install the update while a copy is open. Afterwards, open them again; you stay signed in.
+
+</details>
+
+<details>
+<summary><b>How do I remove a copy, or everything?</b></summary>
+
+Close the copy, open its menu with the three dots and choose **Remove**. Its folder goes to the Trash or Recycle Bin. Your account itself and your normal app are not affected. To remove everything, remove your copies first and then RunApart; [Privacy](docs/PRIVACY.md) names the folders.
+
+</details>
+
+<details>
+<summary><b>Something else is wrong</b></summary>
+
+**Settings, Copy support summary** copies the versions of your apps, without names or accounts. Paste it into a [problem report](https://github.com/Shahrukhalid/RunApart/issues/new?template=problem.yml).
+
+</details>
 
 ## Privacy
 
 RunApart has no account and sends nothing. It does not read your logins or change installed apps. Separate folders keep accounts from getting mixed up; they are not a security barrier. More in [Privacy](docs/PRIVACY.md) and [Security](SECURITY.md).
 
-## Build it yourself
+## For developers
 
-With a current stable Rust: `cargo run --release -p runapart`. See [Contributing](CONTRIBUTING.md), [How it works](docs/ARCHITECTURE.md) and [Design](docs/DESIGN.md).
+With a current stable Rust: `cargo run --release -p runapart`. Read [Contributing](CONTRIBUTING.md), [How it is built](docs/ARCHITECTURE.md), [Design](docs/DESIGN.md) and [what comes next](NEXT.md).
 
 ## Licence
 
@@ -73,4 +159,4 @@ No licence has been chosen yet. The source is public to read, and all rights are
 
 Product names belong to their owners. RunApart is not connected to or endorsed by them.
 
-Made by Shahrukh Khalid, [Nexonic Technologies](https://nexonictechnologies.com).
+Made by Shahrukh Khalid, [Nexonic Technologies](https://nexonictechnologies.com). If RunApart helps you, a star helps others find it.

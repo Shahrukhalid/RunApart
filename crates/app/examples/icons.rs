@@ -53,5 +53,4 @@ fn main() {
     }
     pictures.iter().for_each(|p| ico.extend_from_slice(p));
     std::fs::write(packaging.join("windows/RunApart.ico"), ico).expect("ico");
-    std::fs::write(packaging.join("../docs/icon.png"), png(256)).expect("png");
 }
