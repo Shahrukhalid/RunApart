@@ -392,7 +392,7 @@ pub fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str, keys: &st
     let at = pos2(rect.left() + 18.0, rect.center().y);
     ui.painter().text(at, Align2::CENTER_CENTER, ph::MAGNIFYING_GLASS, font, p.muted);
     let clear = Rect::from_min_max(pos2(rect.right() - 34.0, rect.top()), rect.max);
-    let font = theme::field_font(text);
+    let font = theme::font(14.5, egui::FontFamily::Proportional);
     let edit = egui::TextEdit::singleline(text)
         .id(id)
         .hint_text(label)
@@ -407,7 +407,7 @@ pub fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str, keys: &st
     }
     if !text.is_empty() {
         let response = ui.interact(clear, id.with("clear"), Sense::click());
-        let font = theme::font(14.0, egui::FontFamily::Proportional);
+        let font = theme::font(14.5, egui::FontFamily::Proportional);
         ui.painter().text(clear.center(), Align2::CENTER_CENTER, ph::X, font, p.muted);
         name(&response, Role::Button, "Empty the search");
         ring(ui, &response, theme::CONTROL_RADIUS);

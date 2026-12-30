@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::Result;
 use crate::art::At::{Middle, Start};
-use crate::art::Face::{Black, Bold, Text};
+use crate::art::Face::{Bold, Text, Wide};
 use crate::art::*;
 
 const COPIES: [&str; 4] = ["#2468D0", "#14785F", "#A85A12", "#7447C8"];
@@ -20,9 +20,9 @@ type Point = (f64, f64);
 pub fn draw() -> Result<()> {
     let app = Path::new("crates/app/assets/fonts");
     let fonts = Fonts::load([
-        (Black, Path::new("scripts/readme-fonts/Figtree-Black.ttf")),
-        (Bold, &app.join("Figtree-SemiBold.ttf")),
-        (Text, &app.join("Figtree-Regular.ttf")),
+        (Wide, &app.join("Display.ttf")),
+        (Bold, &app.join("Strong.ttf")),
+        (Text, &app.join("Text.ttf")),
     ])?;
     let out = Path::new("docs/readme");
     for (narrow, end) in [(false, ""), (true, "-phone")] {
@@ -358,27 +358,33 @@ fn own_window(
     let (rx, ry, rw) = (x + 14.0, y + 44.0, 64.0);
     all += &rect(rx, ry, rw, h - 58.0, 22.0, look.sheet, rim);
     let mid = rx + rw / 2.0;
-    for (n, symbol) in [ph::SQUARES_FOUR, ph::PLAY_CIRCLE, ph::ARCHIVE, ph::GEAR_SIX].into_iter().enumerate() {
+    for (n, symbol) in [ph::SQUARES_FOUR, ph::PLAY_CIRCLE, ph::ARCHIVE].into_iter().enumerate() {
         let cy = ry + 40.0 + n as f64 * 54.0;
         if n == 0 {
             all += &rect(rx + 9.0, cy - 23.0, 46.0, 46.0, 14.0, look.chosen, None);
         }
         all += &art.icon((mid, cy), symbol, 25.0, look.ink);
     }
-    let sun = if look.ink == WHITE { ph::SUN } else { ph::MOON };
-    all += &art.icon((mid, y + h - 46.0), sun, 25.0, look.ink);
+    all += &art.icon((mid, y + h - 46.0), ph::INFO, 25.0, look.ink);
 
     // The head.
     let left = rx + rw + 14.0;
-    all += &art.text((left + 6.0, y + 64.0), "RunApart", 31.0, look.ink, Bold, Start);
-    let (nw, nx) = (150.0, x + w - 14.0 - 150.0);
+    all += &art.text((left + 6.0, y + 64.0), "RunApart", if narrow { 21.5 } else { 27.0 }, look.ink, Wide, Start);
+    let theme = if look.ink == WHITE { ph::MOON } else { ph::SUN };
+    for (from_end, symbol) in [(84.0, theme), (35.0, ph::GEAR_SIX)] {
+        let cx = x + w - from_end;
+        all += &rect(cx - 21.0, y + 34.0, 42.0, 42.0, 21.0, look.button, rim);
+        all += &art.icon((cx, y + 55.0), symbol, 22.0, look.ink);
+    }
+    let nw = if narrow { 142.0 } else { 158.0 };
+    let nx = x + w - 112.0 - nw;
     all += &rect(nx, y + 34.0, nw, 42.0, 21.0, look.main.0, None);
     all += &art.icon((nx + 24.0, y + 55.0), ph::PLUS, 19.0, look.main.1);
     all += &art.text((nx + 40.0, y + 61.0), "New profile", 17.5, look.main.1, Bold, Start);
     if !narrow {
-        all += &rect(nx - 246.0, y + 34.0, 234.0, 42.0, 21.0, look.button, rim);
-        all += &art.icon((nx - 222.0, y + 55.0), ph::MAGNIFYING_GLASS, 20.0, look.ink);
-        all += &art.text((nx - 202.0, y + 61.0), "Search profiles", 17.0, look.soft, Text, Start);
+        all += &rect(nx - 212.0, y + 34.0, 204.0, 42.0, 21.0, look.button, rim);
+        all += &art.icon((nx - 190.0, y + 55.0), ph::MAGNIFYING_GLASS, 20.0, look.ink);
+        all += &art.text((nx - 172.0, y + 61.0), "Search profiles", 17.0, look.soft, Text, Start);
     }
 
     // The apps.
@@ -387,7 +393,7 @@ fn own_window(
     if !narrow {
         let aw = 222.0;
         all += &rect(left, top, aw, low - top, 22.0, look.sheet, rim);
-        all += &art.text((left + 18.0, top + 36.0), "Apps", 22.0, look.ink, Bold, Start);
+        all += &art.text((left + 18.0, top + 36.0), "Apps", 19.0, look.ink, Wide, Start);
         all += &art.icon((left + aw - 30.0, top + 29.0), ph::STACK, 22.0, look.ink);
         all += &rect(left + 10.0, top + 54.0, aw - 20.0, 50.0, 14.0, look.chosen, None);
         all += &art.icon((left + 38.0, top + 79.0), ph::SQUARES_FOUR, 24.0, look.ink);
@@ -409,7 +415,7 @@ fn own_window(
     // The profiles.
     let (pw, tall) = (x + w - 14.0 - list, if narrow { 92.0 } else { 78.0 });
     all += &rect(list, top, pw, low - top, 22.0, look.sheet, rim);
-    all += &art.text((list + 18.0, top + 36.0), "Profiles", 22.0, look.ink, Bold, Start);
+    all += &art.text((list + 18.0, top + 36.0), "Profiles", 19.0, look.ink, Wide, Start);
     all += &rect(list + pw - 110.0, top + 11.0, 96.0, 38.0, 19.0, look.button, rim);
     all += &art.text((list + pw - 88.0, top + 36.0), "All", 17.0, look.ink, Text, Start);
     all += &art.icon((list + pw - 34.0, top + 30.0), ph::CARET_DOWN, 16.0, look.ink);
@@ -449,7 +455,7 @@ fn own_window(
         let part = art.text((list + 20.0, low - 27.0), &words, 16.5, look.soft, Text, Start);
         all += &art.blink(part, begin, end, n == 0);
     }
-    let (ow, ox) = (122.0, list + pw - 136.0);
+    let (ow, ox) = (128.0, list + pw - 142.0);
     let ground = rect(ox, low - 55.0, ow, 42.0, 21.0, look.button, rim);
     let steps = scale(&[(0.0, 1.0), (press - 0.06, 1.0), (press, 0.94), (press + 0.18, 1.0), (art.seconds, 1.0)]);
     let inside = ground
@@ -487,12 +493,12 @@ fn steps(fonts: &Fonts, narrow: bool) -> Art<'_> {
         let grows = scale(&[(0.0, 0.0), (begin, 0.0), (begin + 0.35, 1.0), (12.3, 1.0), (12.6, 0.0), (13.0, 0.0)]);
         let part = art.moving(circle(&format!(r#"r="24" fill="{PALE}""#)), grows, SPRING, Some((cx, cy)));
         art.add(part);
-        let number = art.text((cx, y + 33.0), &(i + 1).to_string(), 26.0, NIGHT, Black, Middle);
+        let number = art.text((cx, y + 33.0), &(i + 1).to_string(), 26.0, NIGHT, Wide, Middle);
         let shows = opacity(&[(0.0, 0.0), (begin, 0.0), (begin + 0.2, 1.0), (12.3, 1.0), (12.6, 0.0), (13.0, 0.0)]);
         let part = art.moving(number, shows, EASE, None);
         art.add(part);
-        let (big, small, under) = if narrow { (33.0, 23.0, 53.0) } else { (27.0, 18.5, 48.0) };
-        art.say(x + 62.0, y + 22.0, head, big, WHITE, Black);
+        let (big, small, under) = if narrow { (27.0, 23.0, 53.0) } else { (20.5, 18.5, 48.0) };
+        art.say(x + 62.0, y + 22.0, head, big, WHITE, Wide);
         art.say(x + 62.0, y + under, line, small, "#D5D8E6", Text);
         art.add(rect(x, y + 84.0, w, tall, 24.0, WHITE, None));
     }
@@ -501,7 +507,7 @@ fn steps(fonts: &Fonts, narrow: bool) -> Art<'_> {
     let (x, y) = (places[0].0, places[0].1 + 84.0);
     let (clicks, go) = ([1.0, 1.5], 2.3);
     let top = y + (tall - 176.0) / 2.0;
-    art.say(x + 28.0, top + 26.0, "ChatGPT", 28.0, INK, Black);
+    art.say(x + 28.0, top + 26.0, "ChatGPT", 24.0, INK, Wide);
     let plus = number_box(&mut art, (x + 28.0, top + 48.0), (w - 56.0, 58.0), &clicks, 12.5);
     art.add(rect(x + 28.0, top + 122.0, w - 56.0, 54.0, 27.0, TINT, None));
     changing(&mut art, &clicks, 12.5, |art, n| {
@@ -619,11 +625,11 @@ fn folders(fonts: &Fonts, narrow: bool) -> Art<'_> {
     sky(&mut art, &MORNING, if narrow { (640.0, 1190.0) } else { (1200.0, 660.0) });
     let (places, w): ([Point; 4], f64);
     if narrow {
-        art.say(44.0, 92.0, "Every copy has", 56.0, INK, Black);
-        art.say(44.0, 150.0, "its own folder.", 56.0, INK, Black);
+        art.say(44.0, 92.0, "Every copy has", 46.0, INK, Wide);
+        art.say(44.0, 150.0, "its own folder.", 46.0, INK, Wide);
         (places, w) = ([(44.0, 196.0), (336.0, 196.0), (44.0, 664.0), (336.0, 664.0)], 260.0);
     } else {
-        art.say(56.0, 100.0, "Every copy has its own folder.", 58.0, INK, Black);
+        art.say(56.0, 100.0, "Every copy has its own folder.", 46.0, INK, Wide);
         (places, w) = ([0.0, 1.0, 2.0, 3.0].map(|i| (56.0 + i * 278.0, 148.0)), 254.0);
     }
     let looks = [

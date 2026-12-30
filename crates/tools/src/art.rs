@@ -45,7 +45,7 @@ impl std::fmt::Display for G {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Face {
-    Black,
+    Wide,
     Bold,
     Text,
     Icon,
@@ -94,12 +94,13 @@ impl Fonts {
     }
 
     pub fn width(&self, words: &str, size: f64, face: Face) -> f64 {
-        f64::from(self.shape(face, words).1) * size / Self::units(face)
+        f64::from(self.shape(face, words).1) * size / self.units(face)
     }
 
     /// How many units a letter is high in the drawing of the font.
-    fn units(face: Face) -> f64 {
-        if face == Face::Icon { 1024.0 } else { 1000.0 }
+    fn units(&self, face: Face) -> f64 {
+        let font = FontRef::new(&self.get(face).1).expect("it was read before");
+        f64::from(font.metrics(Size::unscaled(), LocationRef::default()).units_per_em)
     }
 
     fn outline(&self, face: Face, glyph: u32) -> String {
@@ -211,7 +212,7 @@ impl<'a> Art<'a> {
 
     pub fn text(&mut self, place: (f64, f64), words: &str, size: f64, ink: &str, face: Face, anchor: At) -> String {
         let (glyphs, width) = self.fonts.shape(face, words);
-        let scale = size / Fonts::units(face);
+        let scale = size / self.fonts.units(face);
         let width = f64::from(width) * scale;
         let x = place.0
             - match anchor {

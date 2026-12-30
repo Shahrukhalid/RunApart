@@ -338,7 +338,7 @@ impl App {
         ui.vertical_centered(|ui| {
             ui.set_max_width(420.0);
             ui.add(Label::new(theme::text("Several accounts, side by side", theme::section())).wrap());
-            let words = "Choose an app and how many copies you want. Each opens in a window of its own, with a login of its own. Your normal app stays as it is.";
+            let words = "Choose an app and how many copies you want. Each has its own window and its own login.";
             parts::muted(ui, words);
             ui.add_space(space::M);
             ui.with_layout(Layout::top_down(Align::Min), |ui| {

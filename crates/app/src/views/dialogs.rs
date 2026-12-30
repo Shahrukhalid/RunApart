@@ -155,12 +155,12 @@ impl App {
         let (mut save, mut close) = (false, false);
         let modal = dialog(ctx, "rename").show(ctx, |ui| {
             ui.set_width(width(ctx));
-            ui.label(theme::text("Name and mark", egui::TextStyle::Heading).size(18.0));
+            ui.label(theme::text("Name and mark", egui::TextStyle::Heading).size(17.0));
             ui.add_space(space::S);
             ui.horizontal(|ui| {
                 parts::mark_picker(ui, &mut rename.draft, 38.0);
                 ui.add_space(space::S);
-                let font = theme::field_font(&rename.draft.label);
+                let font = theme::font(14.5, egui::FontFamily::Proportional);
                 let mut edit = TextEdit::singleline(&mut rename.draft.label)
                     .font(font)
                     .char_limit(MAX_LABEL_CHARS)
@@ -324,7 +324,7 @@ fn title(ui: &mut egui::Ui, account: &Profile, words: &str) {
     ui.horizontal(|ui| {
         parts::mark(ui, &look(account), 36.0);
         ui.add_space(space::XS);
-        ui.add(egui::Label::new(theme::text(words, egui::TextStyle::Heading).size(18.0)).wrap());
+        ui.add(egui::Label::new(theme::text(words, egui::TextStyle::Heading).size(17.0)).wrap());
     });
     ui.add_space(space::XS);
 }

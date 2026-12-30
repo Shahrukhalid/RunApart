@@ -42,6 +42,11 @@ pub fn semibold() -> FontFamily {
     FontFamily::Name("semibold".into())
 }
 
+/// For the few words that name a place: the app, a view, a dialog.
+pub fn display() -> FontFamily {
+    FontFamily::Name("display".into())
+}
+
 pub fn title() -> TextStyle {
     TextStyle::Name("title".into())
 }
@@ -189,27 +194,25 @@ pub fn install(ctx: &Context) {
     // as other scripts and emoji, comes from the system.
     let mut fonts = FontDefinitions { font_data: Default::default(), families: Default::default() };
     let mut add = |name: &str, bytes: &'static [u8]| {
-        fonts.font_data.insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
+        let mut font = FontData::from_static(bytes);
+        if name == "symbols" {
+            // Its drawings stand higher than capitals do. This puts both on one middle line.
+            font.tweak.y_offset_factor = 0.12;
+        }
+        fonts.font_data.insert(name.to_owned(), Arc::new(font));
     };
-    add("figtree", include_bytes!("../assets/fonts/Figtree-Regular.ttf"));
-    add("figtree-semibold", include_bytes!("../assets/fonts/Figtree-SemiBold.ttf"));
-    // Urdu, Arabic and Persian names need one font for the whole word; the system's own choice can
-    // split a word between two fonts and put its letters in the wrong order.
-    add("arabic", include_bytes!("../assets/fonts/NotoSansArabic-Regular.ttf"));
-    add("arabic-semibold", include_bytes!("../assets/fonts/NotoSansArabic-SemiBold.ttf"));
+    add("text", include_bytes!("../assets/fonts/Text.ttf"));
+    add("strong", include_bytes!("../assets/fonts/Strong.ttf"));
+    add("display", include_bytes!("../assets/fonts/Display.ttf"));
     add("symbols", include_bytes!("../assets/fonts/Symbols.ttf"));
-    let named = |name: &str| FontFamily::Name(name.into());
-    for (family, faces) in [
-        (FontFamily::Proportional, ["figtree", "arabic"]),
+    for (family, letters) in [
+        (FontFamily::Proportional, "text"),
         // Nothing here is written in letters of equal width, but egui wants to have the family.
-        (FontFamily::Monospace, ["figtree", "arabic"]),
-        (semibold(), ["figtree-semibold", "arabic-semibold"]),
-        (named("rtl"), ["arabic", "figtree"]),
-        (named("rtl-semibold"), ["arabic-semibold", "figtree-semibold"]),
+        (FontFamily::Monospace, "text"),
+        (semibold(), "strong"),
+        (display(), "display"),
     ] {
-        let mut list = faces.map(str::to_owned).to_vec();
-        list.insert(1, "symbols".to_owned());
-        fonts.families.insert(family, list);
+        fonts.families.insert(family, vec![letters.to_owned(), "symbols".to_owned()]);
     }
     ctx.set_fonts(fonts);
 
@@ -217,14 +220,14 @@ pub fn install(ctx: &Context) {
         ctx.style_mut_of(if p.dark { Theme::Dark } else { Theme::Light }, |style| {
             style.text_styles = [
                 (TextStyle::Small, FontId::new(13.0, FontFamily::Proportional)),
-                (TextStyle::Body, FontId::new(14.0, FontFamily::Proportional)),
-                (TextStyle::Button, FontId::new(14.0, FontFamily::Proportional)),
+                (TextStyle::Body, FontId::new(14.5, FontFamily::Proportional)),
+                (TextStyle::Button, FontId::new(14.5, FontFamily::Proportional)),
                 (TextStyle::Monospace, FontId::new(13.0, FontFamily::Monospace)),
-                (TextStyle::Heading, FontId::new(16.0, semibold())),
-                (strong(), FontId::new(14.0, semibold())),
-                (identity(), FontId::new(15.0, semibold())),
-                (title(), FontId::new(27.0, semibold())),
-                (section(), FontId::new(19.0, semibold())),
+                (TextStyle::Heading, FontId::new(15.0, display())),
+                (strong(), FontId::new(14.5, semibold())),
+                (identity(), FontId::new(15.5, semibold())),
+                (title(), FontId::new(24.0, display())),
+                (section(), FontId::new(17.0, display())),
             ]
             .into();
             style.spacing.item_spacing = vec2(space::S, space::S);
@@ -308,26 +311,7 @@ pub fn icon(i: ProfileIcon) -> &'static str {
 }
 
 pub fn text(t: impl Into<String>, style: TextStyle) -> RichText {
-    let t = t.into();
-    let special = right_to_left(&t);
-    // This font asks for tall lines. The names around it set the height instead.
-    let line = if style == identity() { 18.0 } else { 23.0 };
-    let text = RichText::new(t).text_style(style);
-    // The family wins over the one of the style; the size stays.
-    if special { text.family(FontFamily::Name("rtl-semibold".into())).line_height(Some(line)) } else { text }
-}
-
-/// The font for a field with a name in it.
-pub fn field_font(content: &str) -> FontId {
-    let family = if right_to_left(content) { FontFamily::Name("rtl".into()) } else { FontFamily::Proportional };
-    FontId::new(14.0, family)
-}
-
-/// Whether a text starts in a right-to-left script. Its spaces must then come from the same font,
-/// or its words are drawn in the wrong order.
-fn right_to_left(t: &str) -> bool {
-    let first = t.chars().find(|c| c.is_alphabetic());
-    first.is_some_and(|c| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fefc}'))
+    RichText::new(t).text_style(style)
 }
 
 /// Text with an exact weight and size, where a style does not fit.
@@ -404,7 +388,7 @@ pub(crate) mod tests {
         let ctx = eframe::egui::Context::default();
         super::install(&ctx);
         let mut output = ctx.run_ui(eframe::egui::RawInput::default(), |ui| {
-            for family in [FontFamily::Proportional, super::semibold(), FontFamily::Name("rtl".into())] {
+            for family in [FontFamily::Proportional, super::semibold(), super::display()] {
                 let font = FontId::new(16.0, family);
                 for symbol in ph::ALL {
                     assert!(ui.ctx().fonts_mut(|f| f.has_glyphs(&font, symbol)), "{symbol:?} in {font:?}");

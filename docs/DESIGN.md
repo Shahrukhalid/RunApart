@@ -38,16 +38,24 @@ Themes: System follows the computer and is the default. The small button at the 
 
 ## Type
 
-Figtree, regular and semibold. Noto Sans Arabic for Urdu, Arabic and Persian. Other scripts use the system's fonts.
+RunApart is in English. Two typefaces, each with one job:
+
+- **Anybody**, bold and as wide as it goes, for the few words that name a place: RunApart, Apps, Profiles, the title of a dialog. Its letters stand apart, like the copies do. Never for sentences, buttons, or names people type
+- **Familjen Grotesk** for everything that is read or pressed. Its digits have equal width, so counts line up
+
+A small third font has only the symbols that are used. A profile's name can be in any script; what is not in these fonts comes from the system.
 
 | Style | Size | Use |
 |---|---|---|
-| `title()` | 27 semibold | Name of the page |
-| `section()` | 19 semibold | Apps, Profiles |
-| `identity()` | 15 semibold | Names of profiles |
-| `Heading`, `strong()` | 16, 14 semibold | Dialogs, emphasis |
-| `Body`, `Button` | 14 | Text and controls |
+| `title()` | 24 Anybody | Name of the page |
+| `section()` | 17 Anybody | Apps, Profiles, dialogs |
+| `Heading` | 15 Anybody | Groups inside a page |
+| `identity()` | 15.5 strong | Names of profiles |
+| `strong()` | 14.5 strong | Main buttons, emphasis |
+| `Body`, `Button` | 14.5 | Text and controls |
 | `Small` | 13 | States, facts |
+
+The files in `crates/app/assets/fonts` are fixed cuts of the variable fonts, with Latin letters only: Familjen Grotesk at weight 430 (`Text`) and 640 (`Strong`), Anybody at weight 700 and width 125 (`Display`). The height of a line is set so that capitals are in its middle; words then sit in the middle of buttons without further care. Both are under the Open Font License, whose text lies beside them.
 
 ## Space and shape
 

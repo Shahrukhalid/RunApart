@@ -47,8 +47,8 @@ pub fn text() -> Result<String> {
     let line = "=".repeat(78);
     writeln!(out, "RunApart uses the software below. Each part belongs to its authors.\n")?;
     for (title, name) in [
-        ("Figtree typeface", "Figtree-OFL.txt"),
-        ("Noto Sans Arabic typeface", "NotoSansArabic-OFL.txt"),
+        ("Familjen Grotesk typeface", "Text-OFL.txt"),
+        ("Anybody typeface", "Display-OFL.txt"),
         ("Phosphor Icons", "Symbols-MIT.txt"),
     ] {
         let words = std::fs::read_to_string(Path::new("crates/app/assets/fonts").join(name))?;

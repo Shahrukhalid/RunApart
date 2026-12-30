@@ -7,6 +7,7 @@ Not released yet.
 A new window:
 
 - **Glass.** Your desktop shines through, with the glass of macOS and of Windows 11. A rail, your apps on the left, the profiles beside them
+- **Letters of its own.** Wide titles, and a clear typeface with equal digits for everything you read
 - **Light, dark, or System**, which follows your computer and is the default. The small button at the top right changes it. Less transparency and less motion are switches in Settings, and what you set in the system counts too
 - **New profile** at the top asks which app and how many. You can also drag an app onto the window. Search is always there
 - **About RunApart**: the version, who makes it, and where to get help
@@ -34,6 +35,7 @@ Safer. Two more outside reviews found fourteen cases. Each has a test:
 Under the hood:
 
 - Everything is Rust now, also the Windows installer, the packages and the shortcuts. Shortcuts on a Mac made by earlier versions are replaced by themselves
+- A smaller download: only the letters, symbols and parts that are used. RunApart is in English; the extra typeface for Arabic script is gone, and such names now use the typeface of your system
 - RunApart is open source, under the MIT licence. The text is in every download
 - Everything is prepared for signed downloads
 
