@@ -1,9 +1,41 @@
 # Changes
 
-## Not released yet
+## 0.4.0
 
-- RunApart is open source now, under the MIT licence. The text is in every download
+Not released yet.
+
+A new window:
+
+- **Glass.** Your desktop shines through, with the glass of macOS and of Windows 11. A rail, your apps on the left, the profiles beside them
+- **Light, dark, or automatic**, which follows your computer. Less transparency and less motion are switches in Settings, and what you set in the system counts too
+- **New profile** at the top asks which app and how many. Search is always there
+- It fits small windows, can be used with the keyboard alone, and draws nothing while nothing changes
+
+You do not need to keep RunApart open:
+
+- **Close it as soon as your copies are open. They stay.** If some are still starting, RunApart finishes that first and then ends
+
+Safer. A second outside review found ten more cases, all fixed and each with a test:
+
+- A copy that once shared a folder with another never gets that folder back, in whatever order the two are removed and brought back
+- If two entries named one folder, the one that stays has to be confirmed again before it opens with others
+- **Start with an empty folder** happens completely or not at all
+- An incomplete list never takes the place of a good backup, and an old answer never overwrites a newer list
+- Removing is written down first. Cut short anywhere, it is finished or taken back at the next start
+- One broken entry in a very old list no longer stops RunApart
+- A copy you reported as **Wrong account** never opens with the others, also when the rest of a group is resumed
+- A start from the menu bar and one from the window no longer lose each other's answer
+- One line for signing in per app, however many times you click. **Check account again** takes a confirmation back
+
+Under the hood:
+
+- Everything is Rust now, also the Windows installer, the packages and the shortcuts. Shortcuts on a Mac made by earlier versions are replaced by themselves
+- RunApart is open source, under the MIT licence. The text is in every download
 - Everything is prepared for signed downloads
+
+The list is saved in a new format. Version 0.3.1 cannot open it; the old list is kept as `profiles-before-0.4.json`.
+
+Not tested by us: signing in with real accounts.
 
 ## 0.3.1
 

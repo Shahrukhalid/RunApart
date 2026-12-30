@@ -1,26 +1,40 @@
 # Design
 
-One screen, one job: choose how many, and open separate copies. Everything else stays quiet.
+One window of glass: a rail, the apps, the profiles. Pick an app, open a profile. Everything else stays quiet.
 
-The values live in `crates/app/src/theme.rs`, the shared controls in `crates/app/src/parts.rs`. A screen in `views/` uses those and does not style a control by itself.
+The values live in `crates/app/src/theme.rs`, the glass in `glass.rs` and the shared controls in `parts.rs`. A screen in `views/` uses those and does not style a control by itself.
+
+## Glass
+
+The blur comes from the system, which draws it itself. RunApart paints thin veils on top, a bright upper edge and a trace of light.
+
+| System | Ground of the window |
+|---|---|
+| macOS 26 | Liquid Glass |
+| macOS 12 to 15 | The window material of the system |
+| Windows 11, 22H2 or later | Acrylic |
+| Windows 10, and everywhere with less transparency | A plain colour |
+
+"Less transparency" is a switch in Settings, and the wish of the system counts too. No picture of a wallpaper is built in. Menus and dialogs lie over words, so they let hardly anything through.
 
 ## Colour
 
+Glass colours are veils: a colour and how much it covers.
+
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `canvas` | `#F5F7FB` | `#10151E` | App headings |
-| `panel` | `#FFFFFF` | `#181F2B` | Working surface |
-| `hover` | `#F0F4FA` | `#202B3C` | Pointer over a row, quiet buttons, notes |
-| `selected` | `#E4EDFF` | `#233A5C` | A pressed control, the button of a row |
-| `ink` | `#162237` | `#F1F5FD` | Names and actions |
-| `muted` | `#4B5C74` | `#B3C1D8` | States, facts, help |
-| `accent` / `on_accent` | `#2454CE` / `#FFFFFF` | `#93BAFF` / `#0E203E` | The one main action |
-| `focus` | `#1849C6` | `#A3C8FF` | Keyboard outline |
-| `control` | `#697B93` | `#879AB8` | Edges needed to see a control |
-| `divider` | `#DFE5EE` | `#303D50` | Decoration only |
-| `success` `warning` `danger` | `#086346` `#865000` `#AF2437` | `#76E3BB` `#FFC572` `#FFA4B0` | States, always with a word and a symbol |
+| `base` | `#D9DFE9` | `#20222E` | Under everything where there is no glass |
+| `window` | `#F4F7FC` 46 % | `#12131F` 60 % | Keeps words readable on any wallpaper |
+| `rail` `panel` | white 26, 30 % | `#06070F` 30 %, white 5 % | The rail, the panels |
+| `button` `selected` | white 62, 70 % | white 11, 18 % | Pills, fields, the chosen line |
+| `ink` | `#10131F` | `#FFFFFF` | Names and actions |
+| `muted` | `#3C4357` | `#DCDEE9` | Apps, states, help |
+| `accent` / `on_accent` | `#0A5CFF` / `#FFFFFF` | `#FFFFFF` / `#0D0F18` | The one main action |
+| `success` `warning` `danger` | `#067A43` `#804800` `#A0142C` | `#58E6AE` `#FFDF9F` `#FFDADE` | States, always with a word |
 
-Tests hold ordinary text at a contrast of 4.5:1 or more, and focus and control edges at 3:1. Colour never carries a meaning alone.
+Tests lay these veils over bright, dark and colourful backgrounds and hold ordinary text at a contrast of 4.5:1 or more, focus and control edges at 3:1. Colour never carries a meaning alone.
+
+Themes: Automatic follows the computer and is the default. The sun or moon at the foot of the rail changes it.
 
 ## Type
 
@@ -28,33 +42,31 @@ Figtree, regular and semibold. Noto Sans Arabic for Urdu, Arabic and Persian. Ot
 
 | Style | Size | Use |
 |---|---|---|
-| `title()` | 22 semibold | Name of the page |
-| `Heading` | 16 semibold | Section, app |
-| `identity()` | 15 semibold | Names of copies |
-| `strong()` | 14 semibold | Emphasis in running text |
+| `title()` | 27 semibold | Name of the page |
+| `section()` | 19 semibold | Apps, Profiles |
+| `identity()` | 15 semibold | Names of profiles |
+| `Heading`, `strong()` | 16, 14 semibold | Dialogs, emphasis |
 | `Body`, `Button` | 14 | Text and controls |
 | `Small` | 13 | States, facts |
 
 ## Space and shape
 
-Distances are 4, 8, 12, 16 or 24. Rows and toolbar 56. The column is at most 760 wide and stays in the middle; at the sides there are at least 20. Corners: 8 for controls, 10 for rows, 12 for groups, 16 for dialogs. The smallest window is 480 × 400.
+Distances are 4, 8, 12, 16, 24 or 32. Between the edge of the window and the panels there are 10. The rail is 68 wide, the apps 252, a profile 60 high. Buttons and fields are pills, panels have corners of 20, what lies in them 12. In a narrower window the apps show only their icons, and below that they move into the menu above the list. The smallest window is 480 × 400.
 
 ## Behaviour
 
-- Each app has its own number box, for typing or for − and +, and one button that says what it will do: "Open 3 new copies". No form and no question; the name is chosen automatically and can be changed later.
+- **New profile** asks two things: which app, and how many. The name is chosen automatically and can be changed later. With one app chosen, the same number box is above its profiles.
 - The number goes back to 1 after each use, so a later click does not make many by surprise. A double click makes one.
-- The first row under every app is the normal app, so nobody mistakes a copy for it.
-- Each row has one main button: Open, or Show when it is open. It is softer than the one filled button, "Open everything", which appears when copies of several apps are closed.
+- Each row has one main button: Open, or Show when it is open. Everything else is behind the three dots.
 - New copies open one after another, each when the one before it is signed in. The advice stays under that copy until the person says "I am signed in" or "Wrong account".
-- A row says one thing besides its state: what matters most. If all is well there is only a small check mark. It means "seen in its own folder, account confirmed by you", never "account verified".
-- Not knowing is shown as "Checking" or "Not sure", never as "Not open". Remove and Put away are off then.
-- Copies whose app is missing stay in a group of their own at the end, with everything but Open.
-- Search and filters appear above six copies. Before that they would only be in the way.
+- A row says one thing besides its state: what matters most. Nothing ever says "account verified".
+- Not knowing is shown as "Checking" or "Not sure", never as "Closed". Remove and Put away are off then.
 - What cannot be undone is a separate question that names the copy, its app and its size. Its button is red and works only after a switch.
 - A problem stays under the copy that caused it, with a way forward. Only finished, harmless things use the short message at the bottom.
 - However often a button is pressed, one copy opens.
-- Escape closes what is in front. Every control can be reached with Tab.
-- Movement takes 0.14 seconds and only shows a change. "Reduce motion" removes it.
+- **RunApart is not needed once a copy is open.** Closing the window ends it. What was asked for a moment before still starts; if that fails, the window comes back and says why.
+- Escape closes what is in front. Every control can be reached with Tab, and focus returns to where it was.
+- Movement takes 0.14 seconds and only shows a change. "Reduce motion" removes it. At rest nothing is drawn.
 - Repeated buttons carry app and name when spoken: "Open Claude, Work".
 - App icons come from the app on this computer. Without one, a plain first letter is shown. No logos are included.
 
@@ -64,4 +76,4 @@ Distances are 4, 8, 12, 16 or 24. Rows and toolbar 56. The column is at most 760
 RUNAPART_PICTURES=/tmp/pictures cargo test -p runapart --test screens
 ```
 
-This plays through every screen and saves a picture of each in three sizes and both themes, and one with large text and one with Urdu names. Look at the pictures, then at the running app.
+This plays through every screen and saves a picture of each, in several sizes and both themes, over a made-up desktop. Look at the pictures, then at the running app: only the system can show its own glass.

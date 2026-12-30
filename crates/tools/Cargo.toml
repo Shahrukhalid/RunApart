@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 runapart-core.workspace = true
 serde_json.workspace = true
+egui-phosphor = { version = "0.15", features = ["regular"] }
 harfrust = "0.15"
 png = "0.18"
 sha2 = "0.11"

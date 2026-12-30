@@ -1,23 +1,39 @@
-<p>
+<p align="center">
 <picture>
+  <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/readme/still/hero-dark-phone.svg">
+  <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="docs/readme/still/hero-dark.svg">
+  <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/readme/hero-dark-phone.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.svg">
   <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/readme/still/hero-phone.svg">
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/still/hero.svg">
   <source media="(max-width: 600px)" srcset="docs/readme/hero-phone.svg">
-  <img src="docs/readme/hero.svg" alt="RunApart. The number box goes from 1 to 4, and four separate Claude windows come apart, each with its own data." width="100%">
+  <img src="docs/readme/hero.svg" alt="RunApart opens four profiles, two of Claude and two of ChatGPT, each in its own window. Then RunApart is closed, and the four windows stay open." width="100%">
 </picture>
 </p>
 
-[![Checks](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Shahrukhalid/RunApart?color=2454CE&labelColor=0E1830)](https://github.com/Shahrukhalid/RunApart/releases/latest)
-[![For macOS and Windows](https://img.shields.io/static/v1?label=for&message=macOS%20and%20Windows&color=2454CE&labelColor=0E1830)](#install)
-[![MIT licence](https://img.shields.io/static/v1?label=licence&message=MIT&color=2454CE&labelColor=0E1830)](LICENSE)
-[![Made with Rust](https://img.shields.io/static/v1?label=made%20with&message=Rust&color=2454CE&labelColor=0E1830)](docs/ARCHITECTURE.md)
+# RunApart
 
 **Open as many copies of Claude, ChatGPT and similar desktop apps as you like, at the same time. Each copy keeps its data in its own folder, so you can sign in to another account in each.**
 
+### Download
+
+| Your computer | File | |
+|---|---|---|
+| **Mac** with Apple chip, macOS 12 or later | [**Download for Mac** (.dmg)](https://github.com/Shahrukhalid/RunApart/releases/latest/download/RunApart-macos-apple-silicon.dmg) | Drag RunApart to Applications |
+| **Windows** 10 (22H2) or 11, 64-bit | [**Download for Windows** (setup)](https://github.com/Shahrukhalid/RunApart/releases/latest/download/RunApart-windows-x64-setup.exe) | Installs for you only, without administrator rights |
+| **Windows**, without installing | [**Portable** (.zip)](https://github.com/Shahrukhalid/RunApart/releases/latest/download/RunApart-windows-x64-portable.zip) | Unpack and start |
+
+The first start needs [one extra click](#install), because the downloads are not signed yet. All versions: [Releases](https://github.com/Shahrukhalid/RunApart/releases).
+
+[![Checks](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Shahrukhalid/RunApart?color=0A5CFF&labelColor=141A3C)](https://github.com/Shahrukhalid/RunApart/releases/latest)
+[![For macOS and Windows](https://img.shields.io/static/v1?label=for&message=macOS%20and%20Windows&color=0A5CFF&labelColor=141A3C)](#install)
+[![MIT licence](https://img.shields.io/static/v1?label=licence&message=MIT&color=0A5CFF&labelColor=141A3C)](LICENSE)
+[![Made with Rust](https://img.shields.io/static/v1?label=made%20with&message=Rust&color=0A5CFF&labelColor=141A3C)](docs/ARCHITECTURE.md)
+
 These apps normally give you one window with one account. RunApart starts the app you already have again, as a separate copy. RunApart itself needs no account and does not track you. It cannot see which account a window shows, so look at the account in each window before you use it.
 
-[**Download**](https://github.com/Shahrukhalid/RunApart/releases/latest) | [How it works](#how-it-works) | [Apps](#apps) | [Install](#install) | [Help](#help) | [Privacy](#privacy)
+[**Download**](#download) | [How it works](#how-it-works) | [Apps](#apps) | [Install](#install) | [Help](#help) | [Privacy](#privacy)
 
 ## How it works
 
@@ -26,13 +42,15 @@ These apps normally give you one window with one account. RunApart starts the ap
   <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/readme/still/how-it-works-phone.svg">
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/still/how-it-works.svg">
   <source media="(max-width: 600px)" srcset="docs/readme/how-it-works-phone.svg">
-  <img src="docs/readme/how-it-works.svg" alt="Three steps. Choose how many copies you want. Sign in, one after another. Next time, open everything with one click." width="100%">
+  <img src="docs/readme/how-it-works.svg" alt="Three steps. Choose how many copies you want. Sign in, one after another. Next time, open all of them with one click." width="100%">
 </picture>
 </p>
 
-1. **Choose how many.** Next to each app, use − and + or type the number, then click **Open new copy**.
+1. **Choose how many.** Click **New profile**, pick an app, use − and + or type the number, then click **Open new copy**.
 2. **Sign in** to the new window and click **I am signed in**. The next copy opens then, so accounts do not get mixed up on the way. If a window shows the wrong account, click **Wrong account** and the others wait.
-3. **Open everything** next time. Copies that you confirmed and that were seen using their own folder start together, one after another.
+3. **Open all** next time. Profiles that you confirmed and that were seen using their own folder start together, one after another.
+
+**Then close RunApart if you like.** The copies you opened are ordinary windows of their own app. They stay open, and nothing of RunApart keeps running in the background.
 
 Copies get names like Claude 2 and Claude 3. Rename them as you like, for example to Work. There is no fixed limit; every copy needs about as much memory as the app itself.
 
@@ -94,7 +112,7 @@ Whether several accounts are allowed is up to each service. Please check its ter
 
 ## Install
 
-Get the file for your computer from [the latest release](https://github.com/Shahrukhalid/RunApart/releases/latest).
+The files are [at the top of this page](#download).
 
 | | File | First start |
 |---|---|---|
@@ -104,6 +122,13 @@ Get the file for your computer from [the latest release](https://github.com/Shah
 `SHA256SUMS.txt` on the same page lets you check a download. Intel Macs and Windows on ARM are not built yet.
 
 ## Help
+
+<details>
+<summary><b>Do I have to keep RunApart open?</b></summary>
+
+No. Close it as soon as you have opened what you need; the copies stay open. If some of them are still starting, RunApart finishes that first, without a window, and then ends. Open it again whenever you like: it recognises the copies that are open.
+
+</details>
 
 <details>
 <summary><b>How do I sign in to a second Claude?</b></summary>
@@ -129,7 +154,7 @@ Close all copies of it first. On a Mac it cannot install the update while a copy
 <details>
 <summary><b>A copy is missing, or the list is gone</b></summary>
 
-Copies are never deleted without asking. Look under **Put away** at the end of the list. If the list itself is damaged or missing, RunApart offers its backup. [Recovery](docs/RECOVERY.md) has every case.
+Copies are never deleted without asking. Look under **Put away**, the box in the bar on the left. If the list itself is damaged or missing, RunApart offers its backup. [Recovery](docs/RECOVERY.md) has every case.
 
 </details>
 

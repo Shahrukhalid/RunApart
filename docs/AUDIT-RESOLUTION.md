@@ -1,5 +1,30 @@
 # Audit resolution
 
+Two outside reviews, the newer one first.
+
+# The review of 0.3.1
+
+Ten findings, A1 to A10, in commit c7b070f. All were reproduced with the reviewer's tests before anything was changed, and both control tests passed. The same twelve tests, and the ten of the first review, are in this repository now and pass. What they check was not changed.
+
+| ID | Severity | Root cause | Fix | Test |
+|---|---|---|---|---|
+| A1 | High | That two entries named one folder was forgotten once one of them was gone | The conflict is kept with the entry. Brought back, it always gets a new folder, no confirmation and no check | `review31_conflict_survives_removing_first_claimant`, `no_order_of_steps_hands_one_login_to_another_copy` |
+| A2 | High | Only the entry that was put aside was marked | The one that stays loses its confirmation too, also against archived and retired entries | `review31_active_and_archived_conflict_requires_reconfirmation`, `a_retired_entry_counts_as_a_claim` |
+| A3 | High | The empty folder was made before the list was saved | A new folder name is saved together with the cleared entry. Either both or neither | `review31_failed_reset_cannot_reuse_confirmation`, `a_new_start_happens_whole_or_not_at_all` |
+| A4 | High | Any valid JSON object counted as a list and could become the backup | The outer form is checked before reading and before keeping a backup | `review31_incomplete_list_cannot_replace_good_backup`, `nothing_replaces_the_last_good_backup` |
+| A5 | High, rare | An answer did not say which files it was about | It carries a stamp of both files. If they changed since, nothing is done and the question is asked again | `review31_stale_recovery_does_not_replace_future_format`, `an_answer_to_an_older_question_changes_nothing` |
+| A6 | Medium | Data and list were removed in two steps with nothing in between written down | The intention is saved first. The next start finishes or takes back | `review31_removal_error_preserves_data_or_commits_removal`, `a_removal_can_be_cut_short_anywhere` |
+| A7 | Medium | Old rows were read with calls that end the program | They are read as typed values. Bad ones are kept in the file from before, good ones used | `review31_legacy_bad_row_enters_recovery_without_panicking`, `odd_rows_of_the_first_format_are_kept_and_good_ones_used` |
+| A8 | High | A group of one was treated as a single click, which skips the checks | The intention travels with the request, and the engine looks again under the copy's lock | `review31_held_batch_rechecks_wrong_account`, `what_changed_since_the_click_counts` |
+| A9 | Medium | Requests from the menu bar had no number | One counter and one register for both | `review31_tray_busy_must_not_consume_window_reply`, `a_start_from_the_menu_bar_has_one_result_too` |
+| A10 | Medium | The line for signing in belonged to one request | It belongs to the app | `review31_two_batches_keep_one_sign_in_at_a_time`, `queue.rs` |
+
+The review also asked for stand-ins that are told where to keep things the way each app is. They exist now, and with them `logins_of_different_apps_and_copies_never_meet` (seven logins at once, a restart, signing out of one) and `a_shared_login_is_never_called_separate`.
+
+**Still open:** real accounts, Windows 10 and 11 on a desktop, screen readers by ear, and signing.
+
+# The review of 0.3.0
+
 An outside review of version 0.3.0 (commit af3901a, 30 December 2026) found ten defects that can be reproduced and listed more risks from reading the source. This is what was done in 0.3.1.
 
 The ten failures were reproduced first, with the reviewer's own tests. The same tests pass now. Nothing they check was changed; one call in the setup lost an argument that no longer exists. Each has a permanent test here that also checks the reason.

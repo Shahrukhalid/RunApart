@@ -3,8 +3,10 @@
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-cargo test --workspace --locked
-cargo build --release --locked
+cargo test --workspace --locked --no-fail-fast
+cargo test --workspace --all-features --locked --no-fail-fast
+cargo build --workspace --release --locked
+cargo run -p runapart-tools -- inventory
 cargo deny check
 ```
 
@@ -16,10 +18,14 @@ GitHub runs the same on macOS and Windows for every push, builds both packages a
 |---|---|---|---|
 | `crates/core` | Made-up lists and process tables, temporary folders | Rules: reading and repairing the list, recognising a process, paths | That a real app behaves this way |
 | `crates/testkit/tests/copies.rs` | A stand-in app that really runs | Starting, proof, closing, removing, two requests at once | Anything about a real app |
-| `crates/app/tests/screens.rs` | The real window code with made-up copies | Every screen, button and answer, by the names a screen reader hears. Pictures in two themes and three sizes | How a real window feels, VoiceOver, Narrator |
+| `crates/core/tests/first_review.rs`, `follow_up.rs` | The cases of two outside reviews, with made-up lists | That what they found stays fixed | Anything about a real app |
+| `crates/app/tests/screens.rs` | The real window code with made-up copies | Every screen, button and answer, by the names a screen reader hears. Pictures in two themes and several sizes | How a real window feels, VoiceOver, Narrator |
+| `tools smoke`, `tools smoke install` | The finished packages: first start, lists of formats 1, 2 and 3, installing over 0.3.1, updating while open, removing | That people get something that starts | Signing |
 | Real apps, by hand on throwaway build machines | The makers' apps, nobody signed in | [Compatibility](COMPATIBILITY.md) | Accounts |
 
-The stand-in's file name decides how it behaves: `honest`, `forgetful`, `stubborn`, `single`, `polite`, `quiet` or `busy`. It writes a line at every start, and tests that expect a refusal check that line, so a start that failed for another reason does not pass for a refusal.
+The stand-in's file name decides how it behaves: `honest`, `forgetful`, `sharing`, `stubborn`, `single`, `polite`, `quiet`, `inert` or `busy`. A second part, as in `honest-claude`, says which app it stands for: it then listens only to what that app is told, so one that is told wrongly shows up as a shared login. It writes a line at every start, and tests that expect a refusal check that line, so a start that failed for another reason does not pass for a refusal.
+
+`copies_go_on_without_runapart` opens copies from a process that ends, and looks for them afterwards.
 
 On Linux, `cargo test` works too and is used for development. RunApart is not released for it.
 

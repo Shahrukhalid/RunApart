@@ -23,7 +23,7 @@ RunApart goes on with the backup and tells you. With the next change the damaged
 ## Copies are "put away" that you did not put away
 
 - **Archived before version 0.3.** Version 0.3.0 had made them active again. Choose **Restore** if you want them.
-- **Named the folder of another copy.** Both would have opened the same account. Look at the account in the copy that is still in the list before you use it. **Restore** gives the other one a new, empty folder.
+- **Named the folder of another copy.** Both would have opened the same account. Look at the account in the copy that is still in the list before you use it. **Restore** gives the other one a new, empty folder, also after the first one was removed.
 
 Nothing you did after the update to 0.3.0 is undone: new names, colours and new copies stay, and an archived copy that you opened since stays active.
 
@@ -43,8 +43,10 @@ This was tried with stand-in apps only. To take a copy out of the list and be ab
 
 ## A removal was interrupted
 
-If the computer went off in the middle, RunApart puts the folder back at the next start.
+If the computer went off in the middle, RunApart finishes the removal at the next start or takes it back, depending on how far it was. If only a part could be deleted, the copy stays in the list as half removed, does not open, and offers to finish.
 
-## Going back to 0.3.0
+## Going back to an earlier version
+
+Version 0.3.1 cannot read the list of 0.4. Its own is kept as `profiles-before-0.4.json`, next to the list. Close RunApart, keep `profiles.json` under another name, rename the kept one to `profiles.json` and install 0.3.1. Copies made since then are not in it; their folders stay.
 
 Version 0.3.0 cannot read the new list. Its own is kept as `profiles-before-0.3.1.json`; renamed to `profiles.json` it works there. The one from before 0.3 is `profiles-before-0.3.json`.
