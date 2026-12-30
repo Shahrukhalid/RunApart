@@ -70,6 +70,8 @@ jobs:
         env:
           RUNAPART_PICTURES: ${{ runner.temp }}
       - run: cargo test --workspace --all-features --locked --no-fail-fast
+      # Writes into the real folders of the user, so it is asked for by name.
+      - run: cargo test -p runapart-testkit --test copies --locked -- --ignored --exact a_shortcut_follows_the_name_and_goes_with_the_copy
 
   package:
     name: Package for ${{ matrix.name }}

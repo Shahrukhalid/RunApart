@@ -431,15 +431,17 @@ fn paused_and_unknown_apps_get_no_copies() {
     }
 }
 
-/// Writes into the real Desktop or Applications folder, so only on the build machines.
+/// The build machines ask for it by name.
 #[cfg(any(target_os = "macos", windows))]
 #[test]
+#[ignore = "writes into the real Desktop or Applications folder"]
 fn a_shortcut_follows_the_name_and_goes_with_the_copy() {
-    if std::env::var_os("CI").is_none() {
-        return;
-    }
     let desk = desk("honest");
-    let program = std::env::current_exe().unwrap();
+    // On a Mac a shortcut is made from the small program that lies next to RunApart's own.
+    let [program, small] = ["runapart", "open-profile"].map(|name| desk.normal.with_file_name(name));
+    for path in [&program, &small] {
+        std::fs::copy(env!("CARGO_BIN_EXE_fake-app"), path).unwrap();
+    }
     let account = desk.add();
     let draft = |label: &str| Draft { label: label.into(), color: account.color, icon: account.icon };
     desk.engine.edit(account.id, &draft("Shortcut trial A")).unwrap();

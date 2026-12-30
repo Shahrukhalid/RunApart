@@ -1,6 +1,7 @@
 //! The RunApart mark: one window, cut in two, with both halves standing apart.
 
 use eframe::egui::{self, Color32, CornerRadius, Rect, Sense, Ui, Vec2, pos2, vec2};
+use runapart_core::icon_file::Picture;
 
 const TILE: Color32 = Color32::from_rgb(0x65, 0x43, 0xD8);
 const NEAR: Color32 = Color32::WHITE;
@@ -90,6 +91,32 @@ pub fn pixels(size: u32) -> Vec<u8> {
     out
 }
 
+/// Many icons on Windows are a bare symbol, some of them nearly black or white, and get lost on
+/// glass. Those are put on a white tile, as they are on a Mac. Icons that fill their square stay.
+pub fn on_tile(icon: Picture) -> Picture {
+    let Picture { width, height, rgba } = &icon;
+    let solid = rgba.chunks_exact(4).filter(|dot| dot[3] > 200).count();
+    if width != height || *width == 0 || solid * 100 > width * height * 72 {
+        return icon;
+    }
+    let side = width * 4 / 3;
+    let (edge, half, radius) = ((side - width) / 2, side as f32 / 2.0, side as f32 * 0.235);
+    let mut out = Vec::with_capacity(side * side * 4);
+    for y in 0..side {
+        for x in 0..side {
+            let from = |v: usize| (v as f32 + 0.5 - half).abs() - half + radius;
+            let away = vec2(from(x).max(0.0), from(y).max(0.0)).length() - radius;
+            let tile = (0.5 - away).clamp(0.0, 1.0);
+            let inside = (edge..edge + width).contains(&x) && (edge..edge + width).contains(&y);
+            let dot = if inside { &rgba[((y - edge) * width + x - edge) * 4..][..4] } else { &[0; 4] };
+            let cover = f32::from(dot[3]) / 255.0;
+            out.extend(dot[..3].iter().map(|c| (f32::from(*c) * cover + 255.0 * (1.0 - cover)).round() as u8));
+            out.push((tile * 255.0).round() as u8);
+        }
+    }
+    Picture { width: side, height: side, rgba: out }
+}
+
 /// A single-colour version for the macOS menu bar, which tints it for light and dark.
 pub fn template_pixels(size: u32) -> Vec<u8> {
     let mut out = pixels(size * 2);
@@ -113,4 +140,25 @@ pub fn template_pixels(size: u32) -> Vec<u8> {
 
 pub fn window_icon() -> egui::IconData {
     egui::IconData { rgba: pixels(256), width: 256, height: 256 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_bare_symbols_get_a_tile() {
+        let icon = |full: bool| Picture {
+            width: 48,
+            height: 48,
+            rgba: (0..48 * 48).flat_map(|n| [9, 9, 9, if full || n % 48 < 20 { 255 } else { 0 }]).collect(),
+        };
+        assert_eq!(on_tile(icon(true)).width, 48);
+        let tiled = on_tile(icon(false));
+        assert_eq!((tiled.width, tiled.rgba.len()), (64, 64 * 64 * 4));
+        let dot = |x: usize, y: usize| &tiled.rgba[(y * 64 + x) * 4..][..4];
+        assert_eq!(dot(0, 0)[3], 0, "round corners");
+        assert_eq!(dot(50, 32), [255; 4]);
+        assert_eq!(dot(12, 32), [9, 9, 9, 255]);
+    }
 }

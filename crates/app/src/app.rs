@@ -484,6 +484,7 @@ impl App {
             Event::Originals(open) => self.originals = open,
             Event::Icon(path, picture) => {
                 let texture = picture.map(|p| {
+                    let p = crate::icon::on_tile(p);
                     let image = egui::ColorImage::from_rgba_unmultiplied([p.width, p.height], &p.rgba);
                     ctx.load_texture(path.to_string_lossy(), image, egui::TextureOptions::LINEAR)
                 });
