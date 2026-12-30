@@ -148,7 +148,9 @@ fn on_the_screen(program: &Path, data: &Path) -> Result<()> {
     run("sudo", ["defaults"].iter().chain(&setting), &[])?;
     run("defaults", setting, &[])?;
     fs::create_dir_all(data)?;
-    fs::write(data.join("profiles.json"), LISTS[2].1.replace("\"system\"", "\"light\""))?;
+    // Without profiles there is a blue button in any case, whether apps are installed or not.
+    let list = r#"{"schema":3,"profiles":[],"set_aside":[],"settings":{"theme":"light"},"retired":[]}"#;
+    fs::write(data.join("profiles.json"), list)?;
     let mut child = start(program, data).spawn()?;
     std::thread::sleep(Duration::from_secs(10));
     let picture = Path::new("dist/smoke-screen.png");
