@@ -74,6 +74,7 @@ fn account(n: u128, app: &str, label: &str, color: ProfileColor, icon: ProfileIc
             app_version: "1.0".into(),
             revision: adapter::get(app).map_or(0, |a| a.revision),
             os: platform::os_version().into(),
+            mark: None,
             at: 1_798_540_000,
         }),
     }
@@ -781,7 +782,7 @@ fn only_checked_and_confirmed_copies_open_together() {
         "Checked when it opens",
         "Showed the wrong account",
         "Its own folder was not confirmed",
-        "Checked again when it opens",
+        "Needs review: open it by itself once",
     ] {
         assert!(has(&h, words), "{words}");
     }
@@ -795,9 +796,10 @@ fn only_checked_and_confirmed_copies_open_together() {
         press(&mut h, Key::Escape);
     }
     picture(&mut h, "remarks");
-    // The updated one may, because another copy was seen with the new version already.
-    click_id(&mut h, "open-ready");
-    assert_eq!(opening(&h), 2, "the good one and the updated one");
+    // The updated one may not, although another copy was seen with the new version already.
+    assert!(by_id(&h, "open-ready").is_none(), "there is only one left");
+    act(&mut h, Action::OpenTogether(vec![id(5), id(6)]));
+    assert_eq!(opening(&h), 1, "only the good one");
 }
 
 #[test]
@@ -1091,9 +1093,10 @@ fn the_line_goes_on_after_closing_removing_and_a_restart() {
 /// An account that was confirmed can be doubted again, and then it no longer starts with others.
 #[test]
 fn a_confirmed_account_can_be_taken_back() {
-    for (entry, words) in
-        [("Check account again", "Account not confirmed yet"), ("Wrong account", "Showed the wrong account")]
-    {
+    for (entry, words) in [
+        ("Check account again", "Needs review: look at its account again"),
+        ("Wrong account", "Showed the wrong account"),
+    ] {
         let mut h = harness(sample(), TALL);
         by_id(&h, "open-ready").expect("two are ready");
         click(&mut h, "More for ChatGPT, Client");
@@ -1107,22 +1110,37 @@ fn a_confirmed_account_can_be_taken_back() {
     }
 }
 
-/// After an update one is tried before several start by themselves.
+/// After an update each one is opened by itself, and the person looks at its account.
 #[test]
-fn an_update_asks_for_one_look_first() {
+fn after_an_update_each_profile_is_looked_at_by_itself() {
     let mut list = accounts();
     for p in &mut list[..2] {
         p.check.as_mut().unwrap().app_version = "0.9".into();
     }
     let mut h = harness(App::preview(snapshot(list.clone()), states(&[], 5), &[]), TALL);
-    assert!(has(&h, "Open one by itself first."));
+    assert!(has(&h, "Look at your 2 Claude profiles once more"));
     h.get_by_label("Open 3 ready profiles");
     picture(&mut h, "updated");
-    click_id(&mut h, "check.claude-desktop");
+    click_id(&mut h, "review.claude-desktop");
+    assert_eq!(sent(&h, "open"), 1, "one after another");
+    assert!(has(&h, "Waits for its turn"));
+
+    // The first is open. Its account counts only once the person has looked.
+    let first = (0..2).find(|n| has(&h, &format!("Opening… Claude, {}", list[*n].label))).unwrap();
+    list[first].check.as_mut().unwrap().app_version = "1.0".into();
+    list[first].sign_in = SignIn::LookAgain;
+    let (now, other) = (list[first].id, list[1 - first].id);
+    tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(list.clone())))));
+    tell(&mut h, Event::States(Ok(states(&[first as u128 + 1], 5))));
+    tell(&mut h, Event::Opened(now, Ok(Opened::Started(1))));
+    assert!(has(&h, "Is it still the account you want in"));
+    picture(&mut h, "look-again");
     assert_eq!(sent(&h, "open"), 1);
-    list[1].check.as_mut().unwrap().app_version = "1.0".into();
-    tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(list)))));
-    assert!(!has(&h, "Open one by itself first."));
+    click(&mut h, "Yes, it is");
+    assert_eq!(sent(&h, "open"), 1, "not before the answer is saved");
+    tell(&mut h, Event::SignInSaved(now, Ok(())));
+    assert_eq!(sent(&h, "open"), 2);
+    assert!(has(&h, &format!("Opening… Claude, {}", list.iter().find(|p| p.id == other).unwrap().label)));
 }
 
 /// A6 and A1: what is half removed is in sight, and a dialog says when only a line goes.
@@ -1352,4 +1370,16 @@ fn parallel_tray_unconfirmed_cannot_reenter_batch() {
         !has(&h, "Opening… ChatGPT, Client"),
         "A failed tray folder check did not exclude the copy from the next batch"
     );
+}
+
+/// B4: a changed app version takes a profile out of the group until it was opened by itself.
+#[test]
+fn parallel_stale_version_needs_individual_review() {
+    let mut list = accounts();
+    list[3].check.as_mut().unwrap().app_version = "0.9".into();
+    let mut h = harness(App::preview(snapshot(list), states(&[1, 2], 5), &[]), TALL);
+    assert!(has(&h, "Needs review: open it by itself once"));
+    click_id(&mut h, "open-ready");
+    assert!(opening(&h) > 0);
+    assert!(!has(&h, "Opening… ChatGPT, Client"), "Changed app version was queued with the batch");
 }

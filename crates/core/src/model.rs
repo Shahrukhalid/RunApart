@@ -53,6 +53,8 @@ pub enum SignIn {
     #[serde(alias = "not-confirmed")]
     Pending,
     Confirmed,
+    /// Confirmed once, but something changed since. The person has to look at its window again.
+    LookAgain,
     /// A sign-in ended up in another window, or this window shows an account it should not.
     WrongWindow,
 }
@@ -65,7 +67,26 @@ pub struct Check {
     /// `Adapter::revision` at that time.
     pub revision: u32,
     pub os: String,
+    /// `Build::mark` at that time. Lists from before 0.4 have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<String>,
     pub at: i64,
+}
+
+/// Which build of an app is installed: its version, and what else tells it from another one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Build {
+    pub version: String,
+    /// What it is, who made it, how it was installed and where.
+    pub mark: String,
+}
+
+impl AppIdentity {
+    pub fn build(&self) -> Build {
+        let signer = self.signer.as_deref().unwrap_or("no signer");
+        let mark = format!("{} | {signer} | {:?} | {}", self.identifier, self.packaging, self.path.display());
+        Build { version: self.version.clone(), mark }
+    }
 }
 
 /// What is known about a copy's own folder. It says nothing about which account is signed in.
@@ -74,7 +95,8 @@ pub enum Separation {
     Verified,
     /// Never seen.
     Unverified,
-    /// Seen, but with another version of the app, the system or RunApart's way of starting it.
+    /// Seen, but since then the app, how it is installed, the system or RunApart's way of starting it
+    /// changed.
     NeedsReview,
     Failed,
 }
@@ -103,14 +125,16 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// `version` is the installed one, if the app is there.
-    pub fn separation(&self, revision: u32, version: Option<&str>) -> Separation {
+    /// `build` is the installed one, if the app is there.
+    pub fn separation(&self, revision: u32, build: Option<&Build>) -> Separation {
         match &self.check {
             None => Separation::Unverified,
             Some(check) if !check.kept => Separation::Failed,
             Some(check)
                 if check.revision == revision
-                    && version.is_none_or(|v| v == check.app_version)
+                    && build.is_none_or(|b| {
+                        b.version == check.app_version && check.mark.as_ref().is_none_or(|mark| *mark == b.mark)
+                    })
                     && check.os == crate::platform::os_version() =>
             {
                 Separation::Verified
@@ -293,37 +317,31 @@ impl Metadata {
         if self.owns_folder(id) { crate::engine::Goes::Folder } else { crate::engine::Goes::LineOnly }
     }
 
-    /// Whether some copy of this app was seen in its own folder with exactly this version. After an
-    /// update one copy has to be opened by itself first.
-    pub fn seen_with(&self, app: &str, revision: u32, version: &str) -> bool {
-        let seen = |p: &Profile| p.separation(revision, Some(version)) == Separation::Verified;
-        self.profiles.iter().any(|p| p.app == app && seen(p))
-    }
-
     /// For a list that is not the newest. "This is the right account" may have been taken back since,
     /// so it has to be said again. "Wrong account" stays.
     pub fn doubt_accounts(&mut self) {
         let away = self.set_aside.iter_mut().map(|a| &mut a.profile);
         for p in self.profiles.iter_mut().chain(away).filter(|p| p.sign_in == SignIn::Confirmed) {
-            p.sign_in = SignIn::Pending;
+            p.sign_in = SignIn::LookAgain;
         }
     }
 
-    /// Why a copy may not start together with others, or nothing if it may.
-    pub fn not_together(&self, id: Uuid, revision: u32, version: &str) -> Option<&'static str> {
+    /// Why a copy may not start together with others, or nothing if it may. This is the one place that
+    /// decides it, for the window, the menu bar and the engine. After any change each copy is opened
+    /// by itself once, and the person looks at its account.
+    pub fn not_together(&self, id: Uuid, revision: u32, build: &Build) -> Option<&'static str> {
         let Some(p) = self.profile(id) else { return Some("It is no longer in the list.") };
         if self.folder_shared(&p.dir, id) {
             return Some("Another entry names its folder. Restore or remove that one first.");
         }
-        match (p.sign_in, p.separation(revision, Some(version))) {
+        match (p.sign_in, p.separation(revision, Some(build))) {
             (SignIn::WrongWindow, _) => Some("It showed the wrong account."),
             (SignIn::Pending, _) => Some("Its account is not confirmed."),
+            (SignIn::LookAgain, _) => Some("Its account has to be looked at again."),
             (_, Separation::Failed) => Some("It was not seen using its own folder last time."),
             (_, Separation::Unverified) => Some("It was never seen using its own folder."),
-            (_, Separation::NeedsReview) if !self.seen_with(&p.app, revision, version) => {
-                Some("The app or the system was updated. Open one copy by itself first.")
-            }
-            _ => None,
+            (_, Separation::NeedsReview) => Some("The app or the system changed. Open it by itself once."),
+            (SignIn::Confirmed, Separation::Verified) => None,
         }
     }
 

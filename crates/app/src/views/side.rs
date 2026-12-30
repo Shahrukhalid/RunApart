@@ -4,7 +4,7 @@ use eframe::egui::{self, Align, Context, Frame, Label, Layout, Margin, Rect, Ric
 use egui_phosphor::regular as ph;
 use runapart_core::adapter;
 use runapart_core::engine::human_size;
-use runapart_core::model::{Profile, Separation, SignIn, now};
+use runapart_core::model::{Build, Profile, Separation, SignIn, now};
 use runapart_core::text::ago;
 
 use super::{app_name, look, short_name, title_of};
@@ -100,11 +100,11 @@ impl App {
                 }
             }
         });
-        let version = self.installed(&profile.app).map(|i| i.version.clone());
+        let build = self.installed(&profile.app).map(|i| i.build.clone());
         ui.horizontal(|ui| {
-            let app = version
+            let app = build
                 .as_ref()
-                .map_or_else(|| short_name(&profile).to_owned(), |v| format!("{} {v}", short_name(&profile)));
+                .map_or_else(|| short_name(&profile).to_owned(), |b| format!("{} {}", short_name(&profile), b.version));
             ui.label(app);
             if active {
                 ui.add_space(2.0);
@@ -112,7 +112,7 @@ impl App {
                 ui.label(super::list::state_word(&shown));
             }
         });
-        if version.is_none() {
+        if build.is_none() {
             parts::small(ui, "Its app was not found on this computer.");
         }
         ui.add_space(space::S);
@@ -127,7 +127,7 @@ impl App {
         }
 
         section(ui, "Profile checks");
-        self.checks(ui, &profile, version.as_deref(), active);
+        self.checks(ui, &profile, build.as_ref(), active);
         section(ui, "Actions");
         self.steps(ui, &profile, &shown, active, &title);
         section(ui, "On this computer");
@@ -164,12 +164,12 @@ impl App {
     }
 
     /// Two separate facts: what RunApart saw, and what the person said.
-    fn checks(&mut self, ui: &mut Ui, profile: &Profile, version: Option<&str>, active: bool) {
+    fn checks(&mut self, ui: &mut Ui, profile: &Profile, build: Option<&Build>, active: bool) {
         let p = colors();
         let revision = adapter::get(&profile.app).map_or(0, |a| a.revision);
         let checked = profile.check.as_ref().map(|c| format!("Version {}, {}.", c.app_version, ago(c.at, now())));
         let checked = checked.unwrap_or_default();
-        let folder = match profile.separation(revision, version) {
+        let folder = match profile.separation(revision, build) {
             Separation::Verified => {
                 (ph::CHECK_CIRCLE, p.success, "Folder checked", format!("Seen using its own folder. {checked}"))
             }
@@ -196,6 +196,12 @@ impl App {
             SignIn::Pending => {
                 (ph::CIRCLE_DASHED, p.muted, "Account not confirmed", "Open it, look at the account and say so.".into())
             }
+            SignIn::LookAgain => (
+                ph::ARROWS_CLOCKWISE,
+                p.warning,
+                "Account to be looked at again",
+                "Something changed since you confirmed it.".into(),
+            ),
             SignIn::WrongWindow => {
                 (ph::WARNING, p.warning, "Wrong account reported", "Sign out in its window, then sign in again.".into())
             }
@@ -218,7 +224,7 @@ impl App {
             ui.spacing_mut().button_padding.x = 6.0;
             let link = |ui: &mut Ui, words: &str| parts::quiet(ui, RichText::new(words).color(p.accent_ink)).clicked();
             if answer == SignIn::Confirmed && link(ui, "Check account again") {
-                self.actions.push_back(Action::SignedIn(id, SignIn::Pending));
+                self.actions.push_back(Action::SignedIn(id, SignIn::LookAgain));
             }
             if answer != SignIn::Confirmed && link(ui, "The account is right") {
                 self.actions.push_back(Action::SignedIn(id, SignIn::Confirmed));

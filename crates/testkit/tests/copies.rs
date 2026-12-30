@@ -215,7 +215,7 @@ fn a_copy_that_ignores_its_folder_is_closed_again() {
         assert!(matches!(answer, Err(Error::NotSeparate(_))), "{mode}: {answer:?}");
         assert_eq!(desk.starts(), 1, "{mode} did run");
         let revision = runapart_core::adapter::get(APP).unwrap().revision;
-        assert_eq!(desk.saved(&account).separation(revision, Some("1.0")), Separation::Failed);
+        assert_eq!(desk.saved(&account).separation(revision, Some(&desk.app.build())), Separation::Failed);
         assert!(!desk.saved(&account).may_open_with_others());
         assert!(Table::scan().unwrap().of_app(&desk.app.executable).is_empty(), "{mode} must not stay open");
         assert_eq!(desk.engine.metadata().unwrap().profiles[0].last_opened, None);
@@ -239,12 +239,13 @@ fn old_files_do_not_count_as_a_check() {
     let desk = desk("quiet");
     let account = desk.add();
     let revision = runapart_core::adapter::get(APP).unwrap().revision;
-    let seen = |version| desk.saved(&account).separation(revision, Some(version));
+    let build = |version: &str| AppIdentity { version: version.into(), ..desk.app.clone() }.build();
+    let seen = |version| desk.saved(&account).separation(revision, Some(&build(version)));
     assert_eq!(seen("1.0"), Separation::Unverified);
     assert!(matches!(desk.engine.open(account.id).unwrap(), Opened::Started(_)));
     assert_eq!(seen("1.0"), Separation::Verified);
     assert_eq!(seen("1.1"), Separation::NeedsReview, "after an update it has to be seen again");
-    assert_eq!(desk.saved(&account).separation(revision + 1, Some("1.0")), Separation::NeedsReview);
+    assert_eq!(desk.saved(&account).separation(revision + 1, Some(&build("1.0"))), Separation::NeedsReview);
     assert!(!desk.saved(&account).may_open_with_others(), "nobody has confirmed the account");
     desk.engine.set_sign_in(account.id, SignIn::Confirmed).unwrap();
     assert!(desk.saved(&account).may_open_with_others());
@@ -602,14 +603,30 @@ fn what_changed_since_the_click_counts() {
     desk.engine.set_sign_in(copy.id, SignIn::WrongWindow).unwrap();
     skipped("wrong account");
     desk.engine.set_sign_in(copy.id, SignIn::Confirmed).unwrap();
-    // The app was updated in between.
+    // The app was updated in between, or replaced by one from somebody else or at another place.
+    for other in [
+        AppIdentity { signer: Some("Somebody else".into()), ..desk.app.clone() },
+        AppIdentity { path: desk.app.path.with_file_name("elsewhere"), ..desk.app.clone() },
+    ] {
+        let engine = Engine::new(desk.engine.data().clone()).with_stand_in(APP, other);
+        assert!(matches!(engine.open_as(copy.id, Way::Together), Err(Error::Skipped(_))));
+    }
     let newer = AppIdentity { version: "2.0".into(), ..desk.app.clone() };
     let engine = Engine::new(desk.engine.data().clone()).with_stand_in(APP, newer);
     assert!(matches!(engine.open_as(copy.id, Way::Together), Err(Error::Skipped(_))));
     assert_eq!(desk.running(), 0);
-    // By itself it opens, and that is the look that was missing.
+    // Another copy that was looked at says nothing about this one.
+    let second = desk.add();
+    engine.open(second.id).unwrap();
+    desk.close(&second);
+    engine.set_sign_in(second.id, SignIn::Confirmed).unwrap();
+    assert!(matches!(engine.open_as(copy.id, Way::Together), Err(Error::Skipped(_))));
+    // By itself it opens. Its account may be another one now, so the person looks at it once more.
     engine.open(copy.id).unwrap();
     desk.close(&copy);
+    assert_eq!(desk.saved(&copy).sign_in, SignIn::LookAgain);
+    assert!(matches!(engine.open_as(copy.id, Way::Together), Err(Error::Skipped(_))));
+    engine.set_sign_in(copy.id, SignIn::Confirmed).unwrap();
     engine.open_as(copy.id, Way::Together).unwrap();
     engine.put_away(copy.id).unwrap_err();
     desk.close(&copy);

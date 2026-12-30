@@ -27,8 +27,8 @@ impl App {
     /// Something about it waits for the person.
     pub(crate) fn needs_attention(&self, p: &Profile) -> bool {
         let app = self.installed(&p.app).filter(|i| i.problem.is_none());
-        let failed = app.is_some_and(|a| p.separation(a.adapter.revision, Some(&a.version)) == Separation::Failed);
-        let unconfirmed = self.sign_in_of(p) == SignIn::Pending && p.last_opened.is_some();
+        let failed = app.is_some_and(|a| p.separation(a.adapter.revision, Some(&a.build)) == Separation::Failed);
+        let unconfirmed = matches!(self.sign_in_of(p), SignIn::Pending | SignIn::LookAgain) && p.last_opened.is_some();
         self.problems.contains_key(&p.id)
             || self.sign_in_of(p) == SignIn::WrongWindow
             || failed
@@ -182,18 +182,20 @@ impl App {
             Shown::Opening | Shown::Checking => return None,
             Shown::Open | Shown::Closed => {}
         }
-        let version = self.installed(&profile.app).map(|a| a.version.as_str());
+        let build = self.installed(&profile.app).map(|a| &a.build);
         let revision = adapter::get(&profile.app).map_or(0, |a| a.revision);
-        let words = match (self.sign_in_of(profile), profile.separation(revision, version)) {
+        let words = match (self.sign_in_of(profile), profile.separation(revision, build)) {
             (SignIn::WrongWindow, _) => "Showed the wrong account",
             (_, Separation::Failed) => "Its own folder was not confirmed",
+            _ if self.is_waiting(profile) && profile.last_opened.is_some() => "Waits for its turn",
             _ if self.is_waiting(profile) => "Waits for its turn to sign in",
             (SignIn::Pending, _) if profile.last_opened.is_none() => "Not signed in yet",
             (SignIn::Pending, _) => "Account not confirmed yet",
+            (SignIn::LookAgain, _) => "Needs review: look at its account again",
             (_, Separation::Verified) => return None,
             _ if self.is_open(profile.id) => return None,
             (_, Separation::Unverified) => "Checked when it opens",
-            (_, Separation::NeedsReview) => "Checked again when it opens",
+            (_, Separation::NeedsReview) => "Needs review: open it by itself once",
         };
         Some(words.to_owned())
     }
@@ -250,7 +252,7 @@ impl App {
                     "Check account again",
                     false,
                     "recheck",
-                    Action::SignedIn(id, SignIn::Pending),
+                    Action::SignedIn(id, SignIn::LookAgain),
                 ));
             } else {
                 items.push((
@@ -313,6 +315,7 @@ impl App {
     fn sign_in_note(&mut self, ui: &mut Ui, profile: &Profile, adapter: &adapter::Adapter) {
         let (id, name) = (profile.id, adapter.name);
         let wrong = self.sign_in_of(profile) == SignIn::WrongWindow;
+        let again = self.sign_in_of(profile) == SignIn::LookAgain;
         let seen = profile.check.as_ref().is_none_or(|c| c.kept);
         let (tone, words) = if wrong {
             (
@@ -322,14 +325,22 @@ impl App {
                     adapter.sign_in
                 ),
             )
+        } else if again {
+            (Tone::Info, format!("Look at this {name} window. Is it still the account you want in {}?", profile.label))
         } else if seen {
             (Tone::Info, format!("Sign in to the new {name} window. {}", adapter.sign_in))
         } else {
             (Tone::Warn, format!("Look which account the {name} window shows. {}", adapter.sign_in))
         };
-        let words = format!("{words} {}", adapter.shared);
+        let words = if again { words } else { format!("{words} {}", adapter.shared) };
         parts::note_with(ui, tone, words.trim(), |ui| {
-            let right = if wrong { "It is right now" } else { "I am signed in" };
+            let right = if wrong {
+                "It is right now"
+            } else if again {
+                "Yes, it is"
+            } else {
+                "I am signed in"
+            };
             let button = parts::secondary(ui, true, right);
             parts::tag(&button, "signed-in");
             if button.clicked() {

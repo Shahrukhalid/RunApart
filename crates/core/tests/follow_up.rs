@@ -27,6 +27,7 @@ fn confirmed(e: &Engine) -> runapart_core::model::Profile {
         app_version: "1".into(),
         revision: runapart_core::adapter::get("claude-desktop").unwrap().revision,
         os: runapart_core::platform::os_version().into(),
+        mark: None,
         at: 10,
     });
     write(e, &m);

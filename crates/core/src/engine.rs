@@ -12,8 +12,8 @@ use uuid::Uuid;
 use crate::adapter::{self, ADAPTERS, Adapter, LaunchPlan};
 use crate::error::{Error, Recovery, Result};
 use crate::model::{
-    AppIdentity, Check, Metadata, Profile, ProfileColor, ProfileIcon, Removal, SetAside, Settings, SignIn, Why,
-    free_label, now,
+    AppIdentity, Build, Check, Metadata, Profile, ProfileColor, ProfileIcon, Removal, Separation, SetAside, Settings,
+    SignIn, Why, free_label, now,
 };
 use crate::paths::{self, DataRoot};
 use crate::platform::{self, Focus};
@@ -112,7 +112,7 @@ impl Draft {
 #[derive(Clone, Debug)]
 pub struct Installed {
     pub adapter: &'static Adapter,
-    pub version: String,
+    pub build: Build,
     pub path: PathBuf,
     /// Why it cannot be used, for example a missing signature.
     pub problem: Option<String>,
@@ -171,8 +171,9 @@ impl Installed {
     #[doc(hidden)]
     pub fn example(id: &str, problem: Option<&str>) -> Self {
         let adapter = adapter::get(id).expect("a supported app");
-        let (version, path) = ("1.0".into(), PathBuf::from(format!("/Applications/{}.app", adapter.name)));
-        Self { adapter, version, path, problem: problem.map(str::to_owned) }
+        let build = Build { version: "1.0".into(), mark: "example".into() };
+        let path = PathBuf::from(format!("/Applications/{}.app", adapter.name));
+        Self { adapter, build, path, problem: problem.map(str::to_owned) }
     }
 }
 
@@ -272,7 +273,7 @@ impl Engine {
                 problem
             });
             let problem = adapter.paused.map(str::to_owned).or(problem);
-            Some(Installed { adapter, version: app.version, path: app.path, problem })
+            Some(Installed { adapter, build: app.build(), path: app.path, problem })
         };
         ADAPTERS.iter().filter_map(look).collect()
     }
@@ -513,7 +514,7 @@ impl Engine {
         // The list may have changed since the button was pressed, in this window or another one.
         if way == Way::Together
             && state == RunState::Stopped
-            && let Some(why) = metadata.not_together(id, adapter.revision, &app.version)
+            && let Some(why) = metadata.not_together(id, adapter.revision, &app.build())
         {
             return Err(Error::Skipped(why.to_owned()));
         }
@@ -533,8 +534,11 @@ impl Engine {
             app_version: app.version.clone(),
             revision: adapter.revision,
             os: platform::os_version().to_owned(),
+            mark: Some(app.build().mark),
             at: now(),
         };
+        // A changed app may bring back another account, which no folder can show.
+        let changed = profile.separation(adapter.revision, Some(&app.build())) == Separation::NeedsReview;
         let started = match started {
             Ok(started) => started,
             Err(e) => {
@@ -551,6 +555,9 @@ impl Engine {
             with(m, id, |p| {
                 p.last_opened = Some(now());
                 p.check = Some(check(started.kept));
+                if changed && p.sign_in == SignIn::Confirmed {
+                    p.sign_in = SignIn::LookAgain;
+                }
             })
         })?;
         Ok(if started.kept { Opened::Started(started.pid) } else { Opened::Unconfirmed(started.pid) })
@@ -905,7 +912,7 @@ impl Engine {
         ];
         for app in self.installed() {
             let accounts = metadata.profiles.iter().filter(|p| p.app == app.adapter.id).count();
-            let state = app.problem.unwrap_or_else(|| format!("version {}, {accounts} copies", app.version));
+            let state = app.problem.unwrap_or_else(|| format!("version {}, {accounts} copies", app.build.version));
             lines.push((app.adapter.name.to_owned(), state));
         }
         Ok(lines)

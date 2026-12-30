@@ -27,6 +27,7 @@ Safer. Two more outside reviews found fourteen cases. Each has a test:
 - A start from the menu bar and one from the window no longer lose each other's answer
 - If RunApart has to go on with an older list, it asks you to confirm each account again
 - If your answer about an account cannot be saved, you can save it again, and nothing else opens until then
+- After an app was updated or installed anew, each of its profiles is opened by itself once, and you say whether the account is still right. **Look at them now** does it one after another
 - One line for signing in per app, however many times you click. **Check account again** takes a confirmation back
 
 Under the hood:

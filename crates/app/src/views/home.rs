@@ -404,35 +404,30 @@ impl App {
 
     // ---- What needs an answer ------------------------------------------------------------------
 
-    /// After an update nobody knows whether the app still keeps to its folders, so one is tried
-    /// before several start by themselves.
+    /// After a change nobody knows whether the app still keeps to its folders and to its accounts, so
+    /// each profile is opened by itself once.
     fn updates(&mut self, ui: &mut Ui) {
         if !matches!(self.section, Section::All | Section::Attention) {
             return;
         }
-        let good = |i: &Installed| i.problem.is_none() && self.in_app(i.adapter.id);
-        let apps: Vec<Installed> = self.snap.iter().flat_map(|s| s.installed.clone()).filter(good).collect();
+        let apps: Vec<_> = self.snap.iter().flat_map(|s| s.installed.iter().map(|i| i.adapter)).collect();
         for app in apps {
-            let (id, name, revision) = (app.adapter.id, app.adapter.short_name(), app.adapter.revision);
-            if self.snap.as_ref().is_none_or(|s| s.metadata.seen_with(id, revision, &app.version)) {
+            if !self.in_app(app.id) {
                 continue;
             }
-            let review = |p: &&Profile| {
-                use runapart_core::model::Separation::NeedsReview;
-                p.sign_in == SignIn::Confirmed && p.separation(revision, Some(&app.version)) == NeedsReview
-            };
-            let copies = self.accounts_of(id);
-            let stale: Vec<&Profile> = copies.iter().filter(review).collect();
-            let Some(one) = stale.iter().max_by_key(|p| p.last_opened).filter(|_| stale.len() > 1) else { continue };
+            let (id, name, count) = (app.id, app.short_name(), self.to_review(app.id).len());
+            // One alone says it in its own row.
+            if count < 2 || self.queue.line(id).is_some() {
+                continue;
+            }
             let words = format!(
-                "{name}, this system or RunApart changed since your {name} profiles were checked. Open one by itself first. Once it was seen in its own folder, the others can start together."
+                "{name} or your system changed. Look at your {count} {name} profiles once more: they open one after another, and you say whether the account is right. After that they can open together again."
             );
             parts::note_with(ui, Tone::Warn, &words, |ui| {
-                let closed = self.shown(one.id) == Shown::Closed;
-                let button = parts::secondary(ui, closed, &format!("Check with {}", one.label));
-                parts::tag(&button, format!("check.{id}"));
+                let button = parts::secondary(ui, true, "Look at them now");
+                parts::tag(&button, format!("review.{id}"));
                 if button.clicked() {
-                    self.actions.push_back(Action::Open(vec![one.id]));
+                    self.actions.push_back(Action::Review(id));
                 }
             });
             ui.add_space(space::S);

@@ -60,7 +60,7 @@ If the window is closed while something is still starting, `App::leave` hides it
 
 A click on **Open 3 new copies** makes three entries and opens the first. `queue.rs` keeps one line per app: the next one opens when the one before it is confirmed, however many requests were made. **Wrong account** stops that line. The answers are saved with the copy.
 
-Together with others (**Open all**) only copies start that were confirmed and once seen in their own folder. That is looked at again right before each start (`Way::Together`). They start one after another. The first one that does not keep to its folder stops the others of that app. So after an app update, one copy goes first. Below about 1 GB of free memory the rest waits for an answer.
+Together with others (**Open all**) only copies start that were confirmed and once seen in their own folder. That is looked at again right before each start (`Way::Together`). They start one after another. The first one that does not keep to its folder stops the others of that app. `Metadata::not_together` is the one place that decides it. After a change of the app, its installation, the system or `revision`, every copy is "Needs review" until it was opened by itself and its account was confirmed again. Below about 1 GB of free memory the rest waits for an answer.
 
 ## Data
 

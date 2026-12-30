@@ -8,7 +8,7 @@ use eframe::egui::{self, Context, Frame, Id, Key, Margin, Modifiers, TextureHand
 use egui_phosphor::regular as ph;
 use runapart_core::engine::{Closed, Draft, Engine, Installed, Opened, Way};
 use runapart_core::error::Recovery;
-use runapart_core::model::{Profile, Settings, SignIn, ThemeChoice};
+use runapart_core::model::{Profile, Separation, Settings, SignIn, ThemeChoice};
 use runapart_core::platform;
 use runapart_core::process::RunState;
 use runapart_core::{Error, Result};
@@ -170,6 +170,8 @@ pub enum Action {
     OpenTogether(Vec<Uuid>),
     /// The next new copy of this app, whatever keeps it waiting.
     NextNew(String),
+    /// Opens those of an app that have to be looked at again, one after another.
+    Review(&'static str),
     /// None of the waiting copies of this app open by themselves any more.
     CancelWaiting(String),
     /// The ones that were not opened for lack of memory.
@@ -398,7 +400,20 @@ impl App {
         if matches!(self.problems.get(&profile.id), Some(Problem::Unconfirmed | Problem::PerhapsTwice)) {
             return Some("It was not seen using its own folder last time.");
         }
-        self.snap.as_ref()?.metadata.not_together(profile.id, app.adapter.revision, &app.version)
+        self.snap.as_ref()?.metadata.not_together(profile.id, app.adapter.revision, &app.build)
+    }
+
+    /// Closed ones of this app that were fine once and have to be looked at again after a change.
+    pub(crate) fn to_review(&self, app: &str) -> Vec<Profile> {
+        let Some(here) = self.installed(app).filter(|i| i.problem.is_none()) else { return Vec::new() };
+        let (revision, build) = (here.adapter.revision, here.build.clone());
+        let stale = |p: &Profile| match self.sign_in_of(p) {
+            SignIn::LookAgain => true,
+            SignIn::Confirmed => p.separation(revision, Some(&build)) == Separation::NeedsReview,
+            _ => false,
+        };
+        let closed = |p: &Profile| self.shown(p.id) == Shown::Closed && !self.is_waiting(p);
+        self.accounts_of(app).into_iter().filter(|p| stale(p) && closed(p)).collect()
     }
 
     /// Copies that can start together: closed for certain, seen in their own folder before, and with
@@ -900,6 +915,11 @@ impl App {
                     let op = self.job("end", |j, op| j.end(op, id));
                     self.closing.insert(id, op);
                 }
+            }
+            Action::Review(app) => {
+                let ids: Vec<Uuid> = self.to_review(app).iter().map(|p| p.id).collect();
+                self.queue.join(app, ids);
+                self.advance(app);
             }
             Action::SignedIn(id, answer) => {
                 let Some((app, before)) = self.profile(id).map(|p| (p.app.clone(), p.sign_in)) else { return };
