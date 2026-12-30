@@ -62,6 +62,10 @@ pub fn signer(_app: &AppIdentity) -> Option<String> {
     None
 }
 
+pub fn signed_by(_app: &Path, _identifier: &str) -> Option<String> {
+    None
+}
+
 pub fn focus(_pid: u32) -> super::Focus {
     super::Focus::NoWindow
 }

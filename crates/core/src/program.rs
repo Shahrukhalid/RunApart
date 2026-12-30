@@ -1,10 +1,12 @@
-//! Changing the installed files as one step: afterwards all of them are new, or all are as before.
+//! The files of an installed RunApart on Windows, changed as one step: afterwards all of them are new,
+//! or all are as before. Both the installer and the updater use this.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::Result;
-use crate::pack::File;
+type Result<T> = std::result::Result<T, String>;
+/// A name and what is in it.
+pub type File<'a> = (&'a str, &'a [u8]);
 
 pub const PROGRAM: &str = "RunApart.exe";
 pub const UNINSTALL: &str = "Uninstall.exe";
@@ -35,15 +37,36 @@ fn failed(path: &Path) -> impl FnOnce(std::io::Error) -> String {
     move |e| format!("{path}: {e}")
 }
 
+/// On the disk, not only on its way there: a power cut right after the change must not leave an
+/// empty program behind.
+fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = fs::File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
 /// Puts the files into the folder. A program that is running can be renamed on Windows but not
 /// overwritten, so the old ones are moved aside first and deleted at the end.
 pub fn install(folder: &Path, files: &[File]) -> Result<()> {
+    put(folder, files)?;
+    let kept: Vec<&str> = files.iter().map(|(name, _)| *name).collect();
+    for name in OURS.iter().filter(|name| !kept.contains(name)) {
+        let _ = fs::remove_file(folder.join(name));
+    }
+    tidy(folder);
+    Ok(())
+}
+
+/// The same, but the files from before stay beside the new ones until `tidy`, so `go_back` can
+/// bring them back.
+pub fn put(folder: &Path, files: &[File]) -> Result<()> {
     fs::create_dir_all(folder).map_err(failed(folder))?;
     tidy(folder);
-    let places: Vec<PathBuf> = files.iter().map(|f| folder.join(&f.name)).collect();
+    let places: Vec<PathBuf> = files.iter().map(|f| folder.join(f.0)).collect();
     let written = places.iter().zip(files).try_for_each(|(place, file)| {
         let new = with(place, NEW);
-        fs::write(&new, &file.bytes).map_err(failed(&new))
+        write(&new, file.1).map_err(failed(&new))
     });
     if let Err(e) = written {
         places.iter().for_each(|p| drop(fs::remove_file(with(p, NEW))));
@@ -66,16 +89,32 @@ pub fn install(folder: &Path, files: &[File]) -> Result<()> {
         places.iter().for_each(|p| drop(fs::remove_file(with(p, NEW))));
         return Err(e);
     }
-    let kept: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
-    for name in OURS.iter().filter(|name| !kept.contains(name)) {
-        let _ = fs::remove_file(folder.join(name));
+    Ok(())
+}
+
+/// Brings back the files that `put` moved aside. What was new is deleted by the next `tidy`.
+pub fn go_back(folder: &Path) -> Result<()> {
+    if !with(&folder.join(PROGRAM), OLD).is_file() {
+        return Err("The version from before is not there any more.".into());
     }
-    tidy(folder);
+    // The program last, so that it only comes back together with everything else.
+    for name in OURS.iter().rev() {
+        let place = folder.join(name);
+        let old = with(&place, OLD);
+        if old.is_file() {
+            if place.exists() {
+                let away = with(&place, NEW);
+                let _ = fs::remove_file(&away);
+                fs::rename(&place, &away).map_err(failed(&place))?;
+            }
+            fs::rename(&old, &place).map_err(failed(&old))?;
+        }
+    }
     Ok(())
 }
 
 /// What an earlier change could not delete, because it was still running then.
-fn tidy(folder: &Path) {
+pub fn tidy(folder: &Path) {
     for name in OURS {
         for end in [OLD, NEW] {
             let _ = fs::remove_file(with(&folder.join(name), end));
@@ -100,8 +139,8 @@ pub fn remove(folder: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn file(name: &str, text: &str) -> File {
-        File { name: name.into(), bytes: text.into() }
+    fn file<'a>(name: &'a str, text: &'a str) -> File<'a> {
+        (name, text.as_bytes())
     }
     fn names(folder: &Path) -> Vec<String> {
         let mut names: Vec<_> =
@@ -126,6 +165,25 @@ mod tests {
         fs::remove_file(folder.join("my notes.txt")).unwrap();
         remove(&folder).unwrap();
         assert!(!folder.exists());
+    }
+
+    #[test]
+    fn the_version_before_can_come_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path();
+        install(folder, &[file(PROGRAM, "1"), file("LICENSE.txt", "1")]).unwrap();
+        assert!(go_back(folder).is_err(), "nothing was changed yet");
+        put(folder, &[file(PROGRAM, "2"), file("LICENSE.txt", "2"), file(UNINSTALL, "2")]).unwrap();
+        assert_eq!(fs::read_to_string(folder.join(PROGRAM)).unwrap(), "2");
+        go_back(folder).unwrap();
+        assert_eq!(fs::read_to_string(folder.join(PROGRAM)).unwrap(), "1");
+        assert_eq!(fs::read_to_string(folder.join("LICENSE.txt")).unwrap(), "1");
+        tidy(folder);
+        assert_eq!(names(folder), ["LICENSE.txt", PROGRAM, UNINSTALL]);
+        put(folder, &[file(PROGRAM, "3")]).unwrap();
+        tidy(folder);
+        assert!(go_back(folder).is_err(), "after tidying up there is no way back");
+        assert_eq!(fs::read_to_string(folder.join(PROGRAM)).unwrap(), "3");
     }
 
     /// One file cannot be replaced: then none is.

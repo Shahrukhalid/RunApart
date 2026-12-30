@@ -1,0 +1,4 @@
+# Public keys that may sign a new version of RunApart. One per line: its name, then the key.
+# The private halves are never in this repository. How to make, add and retire one: docs/UPDATES.md
+#
+# There is none yet. Until there is, RunApart looks for no updates and installs none.

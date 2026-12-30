@@ -1,12 +1,13 @@
 //! Installing and removing RunApart. Everything is for the current user: no administrator rights,
 //! no services, no file types. The profiles are in another folder and are never touched.
 
-pub mod files;
 pub mod pack;
 #[cfg(windows)]
 pub mod system;
 #[cfg(windows)]
 pub mod talk;
+#[cfg(windows)]
+pub use runapart_core::program as files;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// What this installer brings.
@@ -29,6 +30,12 @@ pub struct Wishes {
     pub folder: Option<std::path::PathBuf>,
     /// `None`: as it was before, and without one on a new computer.
     pub desktop: Option<bool>,
+    /// Asked by RunApart itself. It goes on running from its old file, keeps the way back, and
+    /// takes care of what comes after.
+    pub update: bool,
+    /// Only the files, for a RunApart that was never installed: no links and no entry in the list
+    /// of apps.
+    pub portable: bool,
 }
 
 impl Wishes {
@@ -38,6 +45,10 @@ impl Wishes {
             let upper = arg.to_uppercase();
             if matches!(upper.as_str(), "/SILENT" | "/VERYSILENT" | "/S" | "/Q") {
                 wishes.silent = true;
+            } else if upper == "/UPDATE" {
+                (wishes.silent, wishes.update) = (true, true);
+            } else if upper == "/PORTABLE" {
+                wishes.portable = true;
             } else if upper.starts_with("/DIR=") {
                 wishes.folder =
                     Some(plain(arg[5..].trim_matches('"').as_ref())).filter(|p: &std::path::PathBuf| p.is_absolute());
@@ -60,9 +71,14 @@ mod tests {
         assert!(read(&["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]).silent);
         let folder = if cfg!(windows) { r"C:\Some where\RunApart" } else { "/some where/RunApart" };
         let wishes = read(&["/silent", &format!("/dir=\"{folder}\""), "/TASKS=desktopicon"]);
-        assert_eq!(wishes, Wishes { silent: true, folder: Some(folder.into()), desktop: Some(true) });
+        assert_eq!(
+            wishes,
+            Wishes { silent: true, folder: Some(folder.into()), desktop: Some(true), ..Default::default() }
+        );
         assert_eq!(read(&["/TASKS="]).desktop, Some(false));
         assert_eq!(read(&["/DIR=relative"]).folder, None);
+        let own = read(&["/UPDATE", "/PORTABLE"]);
+        assert!(own.silent && own.update && own.portable);
     }
 
     #[test]

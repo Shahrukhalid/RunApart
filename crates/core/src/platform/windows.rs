@@ -386,6 +386,40 @@ pub fn reveal(folder: &Path) -> Result<()> {
     Command::new("explorer.exe").arg(folder).spawn().map(drop).map_err(Error::io(folder))
 }
 
+/// Who signed a program, only if Windows trusts the signature.
+pub fn signed_by(program: &Path, _identifier: &str) -> Option<String> {
+    verified_signer(program)
+}
+
+/// RunApart's place in the list of installed apps. The same as of the installer before 0.4, so
+/// Windows keeps one entry through every update.
+pub const INSTALLED_ENTRY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E1B3B1E-6B0A-4B4E-9E57-2C7E5B0D9A41}_is1";
+
+/// Whether the installer put RunApart into this folder.
+pub fn is_installed_in(folder: &Path) -> bool {
+    registry_text(HKEY_CURRENT_USER, INSTALLED_ENTRY, "InstallLocation").is_some_and(|there| {
+        let there: PathBuf = Path::new(there.trim_matches('"')).components().collect();
+        crate::paths::canonical(&there).is_ok_and(|there| crate::process::same_path(&there, folder))
+    })
+}
+
+/// Which version the list of installed apps shows, after the one before was brought back.
+pub fn note_version(version: &str) {
+    let wide: Vec<u8> = version.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    // SAFETY: the texts and the bytes live through the call, and the number of bytes is given.
+    let _ = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(INSTALLED_ENTRY),
+            &HSTRING::from("DisplayVersion"),
+            REG_SZ.0,
+            Some(wide.as_ptr().cast()),
+            wide.len() as u32,
+        )
+    };
+}
+
 /// Windows vouches for a package by its name, so only plain programs are looked at.
 pub fn signer(app: &AppIdentity) -> Option<String> {
     (app.packaging == Packaging::WindowsExe).then(|| verified_signer(&app.executable))?

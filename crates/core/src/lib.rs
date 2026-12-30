@@ -10,6 +10,7 @@ pub mod model;
 pub mod paths;
 pub mod platform;
 pub mod process;
+pub mod program;
 pub mod store;
 pub mod text;
 

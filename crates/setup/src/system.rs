@@ -19,8 +19,7 @@ use crate::files::{self, PROGRAM, UNINSTALL};
 use crate::pack::File;
 use crate::{Result, VERSION, Wishes};
 
-/// The same as of the installer before 0.4, so Windows keeps one entry through every update.
-const ENTRY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E1B3B1E-6B0A-4B4E-9E57-2C7E5B0D9A41}_is1";
+const ENTRY: &str = platform::INSTALLED_ENTRY;
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 fn folder(id: &GUID) -> Result<PathBuf> {
@@ -86,6 +85,19 @@ pub fn unfit() -> Option<&'static str> {
 
 /// Installs, or updates what is there. Answers where.
 pub fn install(wishes: &Wishes, files: &[File]) -> Result<PathBuf> {
+    let these: Vec<files::File> = files.iter().map(|f| (f.name.as_str(), f.bytes.as_slice())).collect();
+    if wishes.update {
+        let place = wishes.folder.clone().filter(|p| p.join(PROGRAM).is_file());
+        let place = place.ok_or("There is no RunApart in that folder.")?;
+        if wishes.portable {
+            let only: Vec<_> = these.into_iter().filter(|(name, _)| *name != UNINSTALL).collect();
+            files::put(&place, &only)?;
+        } else {
+            files::put(&place, &these)?;
+            register(&place, files)?;
+        }
+        return Ok(place);
+    }
     let before = installed();
     let place = match wishes.folder.clone().or_else(|| before.clone()) {
         Some(place) => place,
@@ -101,7 +113,7 @@ pub fn install(wishes: &Wishes, files: &[File]) -> Result<PathBuf> {
         close(&runapart_core::paths::canonical(&program).unwrap_or(program))?;
     }
     let desktop = wishes.desktop.unwrap_or_else(has_desktop_link);
-    files::install(&place, files)?;
+    files::install(&place, &these)?;
     // Somebody chose another folder this time, so the one from before is not left behind.
     if let Some(before) = before.filter(|b| *b != place) {
         let _ = files::remove(&before);

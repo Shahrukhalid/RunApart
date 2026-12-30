@@ -83,6 +83,12 @@ pub fn signer(app: &AppIdentity) -> Option<String> {
     verified_team(&app.path, &app.identifier)
 }
 
+/// Who signed an app, only if every file in it is as it was signed.
+pub fn signed_by(app: &Path, identifier: &str) -> Option<String> {
+    let whole = Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(app).output().ok()?;
+    whole.status.success().then(|| verified_team(app, identifier))?
+}
+
 /// The Apple developer team that signed the app, only if the signature checks out.
 fn verified_team(app: &Path, identifier: &str) -> Option<String> {
     let shown = Command::new("/usr/bin/codesign").args(["-d", "--verbose=2"]).arg(app).output().ok()?;
