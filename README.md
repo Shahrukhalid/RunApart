@@ -147,6 +147,13 @@ Sign in to one new copy at a time. If your browser goes straight to an account y
 </details>
 
 <details>
+<summary><b>How do I get a new version of RunApart?</b></summary>
+
+Download it at the top of this page and install it over the one you have. Your profiles stay. RunApart can also update itself, but that is still switched off: [what is missing](docs/UPDATES.md).
+
+</details>
+
+<details>
 <summary><b>An app wants to update</b></summary>
 
 Close all copies of it first. On a Mac it cannot install the update while a copy is open. After an update, each copy is checked again when it opens.
