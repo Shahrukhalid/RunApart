@@ -118,7 +118,7 @@ const fn veil(x: u32, hundredths: u32) -> Color32 {
 pub const LIGHT: Palette = Palette {
     dark: false,
     base: rgb(0xd9dfe9),
-    window: veil(0xf4f7fc, 46),
+    window: veil(0xf4f7fc, 30),
     rail: veil(0xffffff, 26),
     panel: veil(0xffffff, 30),
     button: veil(0xffffff, 62),
@@ -132,13 +132,13 @@ pub const LIGHT: Palette = Palette {
     muted: rgb(0x3c4357),
     accent: rgb(0x0a5cff),
     on_accent: rgb(0xffffff),
-    accent_ink: rgb(0x0046cc),
-    focus: rgb(0x0050e6),
+    accent_ink: rgb(0x003db0),
+    focus: rgb(0x004ad6),
     control: rgb(0x616a80),
     divider: veil(0x3a4460, 20),
-    success: rgb(0x067a43),
-    warning: rgb(0x804800),
-    danger: rgb(0xa0142c),
+    success: rgb(0x046b3a),
+    warning: rgb(0x6d3b00),
+    danger: rgb(0x921028),
     on_danger: rgb(0xffffff),
     veil: veil(0x1a2033, 26),
 };
@@ -146,18 +146,18 @@ pub const LIGHT: Palette = Palette {
 pub const DARK: Palette = Palette {
     dark: true,
     base: rgb(0x20222e),
-    window: veil(0x12131f, 60),
+    window: veil(0x12131f, 45),
     rail: veil(0x06070f, 30),
     panel: veil(0xffffff, 5),
     button: veil(0xffffff, 11),
     hover: veil(0xffffff, 7),
-    selected: veil(0xffffff, 18),
+    selected: veil(0xffffff, 17),
     shine: veil(0xffffff, 40),
     rim: veil(0xffffff, 16),
     popup: veil(0x2b2d3c, 97),
     note: veil(0xffffff, 9),
     ink: rgb(0xffffff),
-    muted: rgb(0xdcdee9),
+    muted: rgb(0xe8eaf4),
     accent: rgb(0xffffff),
     on_accent: rgb(0x0d0f18),
     accent_ink: rgb(0xe2ebff),
@@ -165,8 +165,8 @@ pub const DARK: Palette = Palette {
     control: rgb(0xc3c7d6),
     divider: veil(0xffffff, 16),
     success: rgb(0x58e6ae),
-    warning: rgb(0xffdf9f),
-    danger: rgb(0xffdade),
+    warning: rgb(0xffe9bc),
+    danger: rgb(0xffe2e5),
     on_danger: rgb(0x3b0510),
     veil: veil(0x000000, 42),
 };
@@ -350,9 +350,10 @@ pub(crate) mod tests {
     }
 
     /// What the system's glass can look like, from the darkest to the brightest wallpaper. Its
-    /// material always tones what is behind the window to the theme.
-    const BEHIND_DARK: [u32; 4] = [0x000000, 0x3a2f5a, 0x7a4a22, 0x6e6e73];
-    const BEHIND_LIGHT: [u32; 4] = [0xffffff, 0xb9d3f5, 0xf0c9a0, 0xa6a6ab];
+    /// material always tones what is behind the window to the theme. Measured on macOS 15 and 26 over
+    /// a black and a white wallpaper: never darker than 178 in light, never brighter than 96 in dark.
+    const BEHIND_DARK: [u32; 4] = [0x000000, 0x3a2f5a, 0x7a4a22, 0x666668];
+    const BEHIND_LIGHT: [u32; 4] = [0xffffff, 0xb9d3f5, 0xf0c9a0, 0xaeaeb0];
 
     fn over(veil: Color32, back: Color32) -> Color32 {
         let part = |v: u8, b: u8| (f32::from(v) + f32::from(b) * (1.0 - f32::from(veil.a()) / 255.0)).round() as u8;

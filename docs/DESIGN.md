@@ -24,15 +24,15 @@ Glass colours are veils: a colour and how much it covers.
 | Token | Light | Dark | Use |
 |---|---|---|---|
 | `base` | `#D9DFE9` | `#20222E` | Under everything where there is no glass |
-| `window` | `#F4F7FC` 46 % | `#12131F` 60 % | Keeps words readable on any wallpaper |
+| `window` | `#F4F7FC` 30 % | `#12131F` 45 % | Keeps words readable on any wallpaper |
 | `rail` `panel` | white 26, 30 % | `#06070F` 30 %, white 5 % | The rail, the panels |
-| `button` `selected` | white 62, 70 % | white 11, 18 % | Pills, fields, the chosen line |
+| `button` `selected` | white 62, 70 % | white 11, 17 % | Pills, fields, the chosen line |
 | `ink` | `#10131F` | `#FFFFFF` | Names and actions |
-| `muted` | `#3C4357` | `#DCDEE9` | Apps, states, help |
+| `muted` | `#3C4357` | `#E8EAF4` | Apps, states, help |
 | `accent` / `on_accent` | `#0A5CFF` / `#FFFFFF` | `#FFFFFF` / `#0D0F18` | The one main action |
-| `success` `warning` `danger` | `#067A43` `#804800` `#A0142C` | `#58E6AE` `#FFDF9F` `#FFDADE` | States, always with a word |
+| `success` `warning` `danger` | `#046B3A` `#6D3B00` `#921028` | `#58E6AE` `#FFE9BC` `#FFE2E5` | States, always with a word |
 
-Tests lay these veils over bright, dark and colourful backgrounds and hold ordinary text at a contrast of 4.5:1 or more, focus and control edges at 3:1. Colour never carries a meaning alone.
+The veil over the window is as thin as reading allows. The glass was measured on macOS over a black and a white wallpaper, and tests lay the veils over these extremes and hold ordinary text at a contrast of 4.5:1 or more, focus and control edges at 3:1. Colour never carries a meaning alone.
 
 Themes: Automatic follows the computer and is the default. The sun or moon at the foot of the rail changes it.
 
