@@ -57,6 +57,9 @@ pub struct Adapter {
     pub extensions: bool,
     /// Counts up when RunApart changes how it starts this app. Earlier checks then no longer count.
     pub revision: u32,
+    /// With which version somebody used two real accounts side by side, for the list in
+    /// docs/TRIAL.md. `None`: starts and folders were tried, accounts were not.
+    pub accounts_tried: Option<&'static str>,
     /// Why no separate copies are opened at the moment.
     pub paused: Option<&'static str>,
     /// Asked again on the same folder, the app shows the window it hid in the notification area and
@@ -96,6 +99,7 @@ pub const ADAPTERS: &[Adapter] = &[
         linux: &[],
         extensions: false,
         revision: 2,
+        accounts_tried: None,
         paused: None,
         hands_over: true,
         // The second one is for Claude Code inside the app.
@@ -120,6 +124,7 @@ pub const ADAPTERS: &[Adapter] = &[
         linux: &[],
         extensions: false,
         revision: 2,
+        accounts_tried: None,
         paused: None,
         hands_over: true,
         env: &[
@@ -144,6 +149,7 @@ pub const ADAPTERS: &[Adapter] = &[
         linux: &[],
         extensions: false,
         revision: 2,
+        accounts_tried: None,
         paused: Some(ONE_GOOGLE_LOGIN),
         hands_over: false,
         env: &[],
@@ -163,6 +169,7 @@ pub const ADAPTERS: &[Adapter] = &[
         linux: &[],
         extensions: true,
         revision: 2,
+        accounts_tried: None,
         paused: Some(ONE_GOOGLE_LOGIN),
         hands_over: false,
         env: &[],
@@ -183,6 +190,7 @@ pub const ADAPTERS: &[Adapter] = &[
         linux: &[],
         extensions: true,
         revision: 2,
+        accounts_tried: None,
         paused: None,
         hands_over: false,
         env: &[],
@@ -205,6 +213,7 @@ pub const ADAPTERS: &[Adapter] = &[
         linux: &["/usr/share/code/code"],
         extensions: true,
         revision: 2,
+        accounts_tried: None,
         paused: None,
         hands_over: false,
         env: &[("COPILOT_HOME", Value::Home)],
@@ -212,6 +221,49 @@ pub const ADAPTERS: &[Adapter] = &[
         website: "https://code.visualstudio.com/download",
         sign_in: ONE_AT_A_TIME,
         shared: "Some extensions keep files in your home folder, which every copy uses.",
+    },
+    Adapter {
+        // Called Windsurf until June 2026. It kept that identity.
+        id: "devin-desktop",
+        name: "Devin Desktop",
+        mac: Some(MacMatch { bundle: "com.exafunction.windsurf", team: "83Z2LHX6XW" }),
+        windows: Some(WindowsMatch {
+            signer: Some("Exafunction, Inc."),
+            places: &[
+                Place::LocalAppData(r"Programs\Devin\Devin.exe"),
+                Place::LocalAppData(r"Programs\Windsurf\Devin.exe"),
+                Place::ProgramFiles(r"Devin\Devin.exe"),
+                Place::ProgramFiles(r"Windsurf\Devin.exe"),
+            ],
+        }),
+        linux: &[],
+        extensions: true,
+        revision: 1,
+        accounts_tried: None,
+        paused: None,
+        hands_over: false,
+        env: &[],
+        proof: &["d"],
+        website: "https://devin.ai/desktop",
+        sign_in: ONE_AT_A_TIME,
+        shared: "Rules, workflows and tool connections in the .codeium and .devin folders of your home folder are used by every copy.",
+    },
+    Adapter {
+        id: "poe-desktop",
+        name: "Poe",
+        mac: Some(MacMatch { bundle: "com.quora.poe.electron", team: "FGJBMX4XZF" }),
+        windows: Some(WindowsMatch { signer: Some("Quora, Inc."), places: &[Place::LocalAppData(r"Poe\Poe.exe")] }),
+        linux: &[],
+        extensions: false,
+        revision: 1,
+        accounts_tried: None,
+        paused: None,
+        hands_over: true,
+        env: &[],
+        proof: &["d"],
+        website: "https://poe.com/download",
+        sign_in: ONE_AT_A_TIME,
+        shared: "Nothing that is known. Poe asks for the login inside its own window.",
     },
 ];
 
@@ -270,7 +322,7 @@ impl Adapter {
         if !dir.is_absolute() {
             return Err(Error::blocked("The copy's folder must be a full path."));
         }
-        if self.extensions && portable_data(app).is_some_and(|d| d.exists()) {
+        if self.extensions && self.portable_data(app).iter().any(|d| d.exists()) {
             return Err(Error::blocked(format!(
                 "{} is set up as a portable app. It then keeps everything beside the app and ignores other folders, so copies would not be separate.",
                 self.name
@@ -290,8 +342,8 @@ impl Adapter {
             args.push("--new-window".into());
             create.push(dir.join("e"));
         }
-        if self.id == "vs-code" {
-            // Otherwise every copy also uses `.vscode-shared` in the home folder.
+        if matches!(self.id, "vs-code" | "devin-desktop") {
+            // Otherwise every copy also uses `.vscode-shared` or `.devin-shared` in the home folder.
             args.push(flag("--shared-data-dir", &dir.join("s")));
         }
         let mut env: Vec<(String, OsString)> = Vec::new();
@@ -338,24 +390,25 @@ impl Adapter {
         Err(Error::blocked(self.not_trusted()))
     }
 
+    /// Where VS Code and apps made from it look for portable data, which wins over any folder they
+    /// are given. https://code.visualstudio.com/docs/setup/portable
+    fn portable_data(&self, app: &AppIdentity) -> Vec<PathBuf> {
+        if app.packaging != Packaging::MacBundle {
+            return vec![app.executable.with_file_name("data")];
+        }
+        let names: &[&str] = match self.id {
+            "vs-code" => &["code"],
+            "devin-desktop" => &["windsurf", "devin", "devin-desktop"],
+            _ => &["cursor"],
+        };
+        names.iter().map(|name| app.path.with_file_name(format!("{name}-portable-data"))).collect()
+    }
+
     pub fn not_trusted(&self) -> String {
         format!(
             "The installed {} is not signed by its maker, so RunApart will not open it. Install it again from the maker's website.",
             self.name
         )
-    }
-}
-
-/// Where VS Code and apps made from it look for portable data, which wins over any folder they are
-/// given. https://code.visualstudio.com/docs/setup/portable
-fn portable_data(app: &AppIdentity) -> Option<PathBuf> {
-    match app.packaging {
-        Packaging::MacBundle => {
-            let name = app.path.file_stem()?.to_str()?;
-            let short = if name.starts_with("Visual Studio Code") { "code" } else { "cursor" };
-            Some(app.path.with_file_name(format!("{short}-portable-data")))
-        }
-        _ => Some(app.executable.with_file_name("data")),
     }
 }
 

@@ -13,6 +13,12 @@ A new window:
 - **About RunApart**: the version, who makes it, and where to get help
 - It fits small windows, can be used with the keyboard alone, and draws nothing while nothing changes
 
+Two more apps: **Devin Desktop**, which was called Windsurf, and **Poe**. Nineteen others were looked at; [what happened](docs/COMPATIBILITY.md#looked-at-and-not-offered).
+
+One plain word for each profile: Running, Ready, Not signed in, Needs review, App missing. Its menu can also show its folder, and **Start empty** gives it a new folder and moves the old one to the bin.
+
+RunApart can update itself, on a Mac and on Windows. It accepts only what is signed, goes back by itself if a new version does not start, and never closes the apps you opened. It is switched off until the key for it exists.
+
 You do not need to keep RunApart open:
 
 - **Close it as soon as your copies are open. They stay.** If some are still starting, RunApart finishes that first and then ends
@@ -35,7 +41,7 @@ Safer. Two more outside reviews found fourteen cases. Each has a test:
 Under the hood:
 
 - Everything is Rust now, also the Windows installer, the packages and the shortcuts. Shortcuts on a Mac made by earlier versions are replaced by themselves
-- A smaller download: only the letters, symbols and parts that are used. RunApart is in English; the extra typeface for Arabic script is gone, and such names now use the typeface of your system
+- A smaller download, by about a third: only the letters, symbols and parts that are used. RunApart is in English; the extra typeface for Arabic script is gone, and such names now use the typeface of your system
 - RunApart is open source, under the MIT licence. The text is in every download
 - Everything is prepared for signed downloads
 

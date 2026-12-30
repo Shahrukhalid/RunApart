@@ -597,7 +597,7 @@ fn unusual_content_still_fits() {
         assert!(h.query_by_label(&format!("Open new copy of {app}")).is_none());
     }
     act(&mut h, Action::AskApps);
-    assert!(has(&h, "Not trusted") && has(&h, "One account only"));
+    assert!(has(&h, "Needs review") && has(&h, "Unavailable") && has(&h, "In testing"));
     picture(&mut h, "unusual-apps");
 }
 
@@ -1496,6 +1496,16 @@ fn about_tells_who_and_which_version() {
         press(&mut h, Key::Escape);
         assert!(!has(&h, "Developed by Shahrukh Khalid"));
     }
+}
+
+/// The list of apps scrolls where it does not fit, so its buttons are always there.
+#[test]
+fn the_list_of_apps_fits_the_smallest_window() {
+    let mut h = harness(App::preview(snapshot(accounts()), states(&[], 5), &[]), vec2(480.0, 400.0));
+    act(&mut h, Action::AskApps);
+    let done = h.get_by_label("Done").rect();
+    assert!(done.bottom() < 400.0 && done.top() > 200.0, "{done:?}");
+    picture(&mut h, "add-app-small");
 }
 
 /// A new version of RunApart itself, in every state it can be in.

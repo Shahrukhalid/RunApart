@@ -84,11 +84,13 @@ This is how it looks on a real Mac, light and dark. The colours come from the wa
 | ChatGPT | Yes | Yes, from the Microsoft Store |
 | Grok Build (Cursor) | Yes | Yes |
 | VS Code | Yes | Yes |
+| Devin Desktop, before Windsurf | Yes | Yes |
+| Poe | Yes | Yes |
 | Antigravity, Antigravity IDE | Not for now | Not for now |
 
 Google keeps one Antigravity login for the whole computer and has no option to give a copy its own. Until there is one, RunApart does not open copies of it. Copies you made before stay in the list with their data.
 
-An app is missing? [Ask for it](https://github.com/Shahrukhalid/RunApart/issues/new?template=app-request.yml).
+Gemini, Copilot, Perplexity, Kimi, Zed and others were looked at too: [what happened](docs/COMPATIBILITY.md#looked-at-and-not-offered). An app is missing? [Ask for it](https://github.com/Shahrukhalid/RunApart/issues/new?template=app-request.yml).
 
 <details>
 <summary><b>What was tested, and what not</b></summary>

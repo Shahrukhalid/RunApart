@@ -1,7 +1,7 @@
 use crate::symbols as ph;
 use eframe::egui::text::CCursorRange;
 use eframe::egui::{self, Context, Key, Margin, Role, TextEdit, vec2};
-use runapart_core::adapter::ADAPTERS;
+use runapart_core::adapter::{ADAPTERS, Adapter};
 use runapart_core::engine::{Goes, Installed, human_size};
 use runapart_core::links;
 use runapart_core::model::Profile;
@@ -16,6 +16,9 @@ use crate::theme::{self, colors, space};
 fn width(ctx: &Context) -> f32 {
     440.0_f32.min(ctx.content_rect().width() - 80.0)
 }
+
+/// What is known about nearly every app so far.
+const IN_TESTING: &str = "Separate copies start, and each was seen using its own folder. Nobody has tried it with two real accounts for us yet, so look at the account in each window.";
 
 impl App {
     pub(crate) fn dialogs(&mut self, ctx: &Context) {
@@ -106,37 +109,50 @@ impl App {
             ui.label(theme::text("Add app", theme::section()));
             parts::muted(ui, "Install an app the usual way, and it appears here by itself.");
             ui.add_space(space::S);
-            for app in ADAPTERS {
-                let here = self.installed(app.id).cloned();
-                let picture = here.as_ref().and_then(|i| self.icon(&i.path));
-                ui.horizontal(|ui| {
-                    ui.set_height(44.0);
-                    parts::app_icon(ui, picture, app.name, 32.0);
-                    ui.add_space(space::XS);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let state = match &here {
-                            _ if app.paused.is_some() => Some("One account only"),
-                            Some(i) if i.problem.is_some() => Some("Not trusted"),
-                            Some(_) => Some("Installed"),
-                            None => None,
-                        };
-                        if let Some(state) = state {
-                            let muted = egui::RichText::new(state).small().color(colors().muted);
-                            ui.label(muted).on_hover_text(app.paused.unwrap_or(state));
-                        } else {
-                            let get = parts::secondary(ui, true, "Get it");
-                            parts::name(&get, Role::Link, &format!("Get {} from its maker", app.name));
-                            parts::tag(&get, format!("get.{}", app.id));
-                            if get.clicked() {
-                                self.actions.push_back(Action::OpenLink(app.website));
+            // Those that cannot be used at the moment come last.
+            let (paused, usable): (Vec<&Adapter>, Vec<&Adapter>) = ADAPTERS.iter().partition(|a| a.paused.is_some());
+            let most = (ctx.content_rect().height() - 220.0).max(100.0);
+            egui::ScrollArea::vertical().id_salt("all apps").max_height(most).show(ui, |ui| {
+                for app in usable.into_iter().chain(paused) {
+                    let here = self.installed(app.id).cloned();
+                    let picture = here.as_ref().and_then(|i| self.icon(&i.path));
+                    ui.horizontal(|ui| {
+                        ui.set_height(44.0);
+                        parts::app_icon(ui, picture, app.name, 32.0);
+                        ui.add_space(space::XS);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let state = match &here {
+                                _ if app.paused.is_some() => {
+                                    Some(("Unavailable", app.paused.unwrap_or_default().to_owned()))
+                                }
+                                Some(Installed { problem: Some(why), .. }) => Some(("Needs review", why.clone())),
+                                Some(_) => Some(match app.accounts_tried {
+                                    Some(version) => (
+                                        "Accounts tested",
+                                        format!("Two accounts side by side, with version {version}."),
+                                    ),
+                                    None => ("In testing", IN_TESTING.to_owned()),
+                                }),
+                                None => None,
+                            };
+                            if let Some((state, why)) = state {
+                                let muted = egui::RichText::new(state).small().color(colors().muted);
+                                ui.label(muted).on_hover_text(why);
+                            } else {
+                                let get = parts::secondary(ui, true, "Get it");
+                                parts::name(&get, Role::Link, &format!("Get {} from its maker", app.name));
+                                parts::tag(&get, format!("get.{}", app.id));
+                                if get.clicked() {
+                                    self.actions.push_back(Action::OpenLink(app.website));
+                                }
                             }
-                        }
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.add(egui::Label::new(app.name).truncate());
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.add(egui::Label::new(app.name).truncate());
+                            });
                         });
                     });
-                });
-            }
+                }
+            });
             dialog_buttons(ui, |ui| {
                 close = parts::primary(ui, true, "Done").clicked();
                 if parts::sized(ui, true, "Look again", vec2(0.0, 36.0)).clicked() {
