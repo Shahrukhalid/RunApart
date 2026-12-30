@@ -50,3 +50,31 @@ They show what RunApart draws, not the system's glass around it. That is only on
 - Windows 10 and 11 on a desktop, an Intel Mac, a high-resolution screen on Windows
 - VoiceOver and Narrator
 - Signing certificates
+
+## Size and speed
+
+Measured on 30 December 2026 on build machines with macOS 15 (Apple silicon) and Windows Server 2025. Bytes:
+
+| | 0.3.1 | 0.4.0 |
+|---|---|---|
+| Disk image for macOS | 6,079,023 | 4,299,579 |
+| Installer for Windows | 6,397,229 | 4,556,288 |
+| Zip for Windows | 6,319,501 | 4,050,236 |
+| Program on Windows | 13,530,112 | 8,005,632 |
+
+What did it: only the 48 symbols that are used instead of the whole font, typefaces with Latin letters only, one way of drawing per system, and building for size. The new version includes the updater, which the old one did not have.
+
+How the build settings compare, before the updater was added. Processor time and time until the window is at rest are the middle of 8 starts with 100 profiles:
+
+| | Program on macOS | Start | Program on Windows | Start |
+|---|---|---|---|---|
+| Speed, thin (before) | 10,163,440 | 2.9 s, 3.3 s | 10,748,928 | 8.9 s, 3.4 s |
+| Speed, fat | 8,829,984 | 2.6 s, 3.1 s | 9,962,496 | 8.6 s, 3.4 s |
+| Level 2, fat | 8,370,640 | 2.6 s, 3.2 s | 9,507,840 | 9.0 s, 3.5 s |
+| Size, thin | 9,065,632 | 2.7 s, 3.1 s | 8,068,096 | 8.9 s, 3.4 s |
+| **Size, fat (now)** | 6,769,840 | 2.8 s, 3.3 s | 7,453,696 | 8.7 s, 3.4 s |
+| Smallest, fat | 5,367,312 | 3.2 s, 3.5 s | 6,605,824 | 8.8 s, 3.4 s |
+
+These machines have no graphics card, so the processor draws. A normal computer starts it much faster. "Smallest" was not taken because it is slower on a Mac.
+
+`package` fails when a download grows beyond the limits in `crates/tools/src/package.rs`.
