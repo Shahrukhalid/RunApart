@@ -1,0 +1,30 @@
+name: Sign with SignPath
+description: Sends the collected files to SignPath and brings them back signed
+# A part of its own, because GitHub refuses a whole workflow that names an action which is not
+# allowed in the repository, even if its step is skipped. It is allowed once signing is set up.
+inputs:
+  name: { description: "What is signed: program or installer", required: true }
+  api-token: { description: Token of SignPath, required: true }
+  organization-id: { description: Organization in SignPath, required: true }
+  policy: { description: Signing policy, required: true }
+runs:
+  using: composite
+  steps:
+    - id: unsigned
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: unsigned-${{ inputs.name }}
+        path: ${{ runner.temp }}/unsigned
+        if-no-files-found: error
+        retention-days: 1
+    - uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+      with:
+        api-token: ${{ inputs.api-token }}
+        organization-id: ${{ inputs.organization-id }}
+        project-slug: runapart
+        signing-policy-slug: ${{ inputs.policy }}
+        artifact-configuration-slug: ${{ inputs.name }}
+        github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+        wait-for-completion: true
+        wait-for-completion-timeout-in-seconds: 3000
+        output-artifact-directory: ${{ runner.temp }}/signed-${{ inputs.name }}
