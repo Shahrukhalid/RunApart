@@ -1,6 +1,6 @@
+use crate::symbols as ph;
 use eframe::egui::text::CCursorRange;
 use eframe::egui::{self, Context, Key, Margin, Role, TextEdit, vec2};
-use egui_phosphor::regular as ph;
 use runapart_core::adapter::ADAPTERS;
 use runapart_core::engine::{Goes, Installed, human_size};
 use runapart_core::links;

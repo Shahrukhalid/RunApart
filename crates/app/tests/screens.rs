@@ -225,7 +225,9 @@ fn picture(h: &mut Harness<'static, App>, name: &str) {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     if let Some(dir) = std::env::var_os("RUNAPART_PICTURES") {
         let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        h.render().expect("render").save(std::path::Path::new(&dir).join(format!("{name}.png"))).expect("save");
+        // The test kit waits ten seconds, which a busy processor can need for one picture alone.
+        let drawn = (0..3).find_map(|_| h.render().ok()).expect("render");
+        drawn.save(std::path::Path::new(&dir).join(format!("{name}.png"))).expect("save");
     }
 }
 

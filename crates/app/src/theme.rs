@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
+use crate::symbols as ph;
 use eframe::egui::{
     Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, RichText, Shadow, Stroke,
     TextStyle, Theme, vec2,
 };
-use egui_phosphor::regular as ph;
 use runapart_core::model::{ProfileColor, ProfileIcon};
 
 /// The only distances used between things.
@@ -185,7 +185,9 @@ pub fn follow(ctx: &Context) {
 }
 
 pub fn install(ctx: &Context) {
-    let mut fonts = FontDefinitions::default();
+    // Nothing of the fonts that come with egui: its own are not used, and what is missing here, such
+    // as other scripts and emoji, comes from the system.
+    let mut fonts = FontDefinitions { font_data: Default::default(), families: Default::default() };
     let mut add = |name: &str, bytes: &'static [u8]| {
         fonts.font_data.insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
     };
@@ -195,17 +197,18 @@ pub fn install(ctx: &Context) {
     // split a word between two fonts and put its letters in the wrong order.
     add("arabic", include_bytes!("../assets/fonts/NotoSansArabic-Regular.ttf"));
     add("arabic-semibold", include_bytes!("../assets/fonts/NotoSansArabic-SemiBold.ttf"));
-    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
-    let fallback = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    add("symbols", include_bytes!("../assets/fonts/Symbols.ttf"));
     let named = |name: &str| FontFamily::Name(name.into());
     for (family, faces) in [
         (FontFamily::Proportional, ["figtree", "arabic"]),
+        // Nothing here is written in letters of equal width, but egui wants to have the family.
+        (FontFamily::Monospace, ["figtree", "arabic"]),
         (semibold(), ["figtree-semibold", "arabic-semibold"]),
         (named("rtl"), ["arabic", "figtree"]),
         (named("rtl-semibold"), ["arabic-semibold", "figtree-semibold"]),
     ] {
         let mut list = faces.map(str::to_owned).to_vec();
-        list.extend(fallback.iter().cloned());
+        list.insert(1, "symbols".to_owned());
         fonts.families.insert(family, list);
     }
     ctx.set_fonts(fonts);
@@ -392,5 +395,22 @@ pub(crate) mod tests {
         for c in ProfileColor::ALL {
             check(Color32::WHITE, color(*c), 3.0);
         }
+    }
+
+    /// A symbol without a drawing would be an empty box, on every system alike: this asks our own
+    /// fonts only.
+    #[test]
+    fn every_symbol_can_be_drawn() {
+        let ctx = eframe::egui::Context::default();
+        super::install(&ctx);
+        let mut output = ctx.run_ui(eframe::egui::RawInput::default(), |ui| {
+            for family in [FontFamily::Proportional, super::semibold(), FontFamily::Name("rtl".into())] {
+                let font = FontId::new(16.0, family);
+                for symbol in ph::ALL {
+                    assert!(ui.ctx().fonts_mut(|f| f.has_glyphs(&font, symbol)), "{symbol:?} in {font:?}");
+                }
+            }
+        });
+        output.textures_delta.clear();
     }
 }

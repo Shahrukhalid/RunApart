@@ -1,7 +1,7 @@
 //! The workspace: the panel of apps, and the panel of profiles with what needs an answer.
 
+use crate::symbols as ph;
 use eframe::egui::{self, Align, Align2, Label, Layout, Margin, Rect, RichText, Role, Sense, Stroke, Ui, pos2, vec2};
-use egui_phosphor::regular as ph;
 use runapart_core::adapter;
 use runapart_core::engine::{Installed, human_size};
 use runapart_core::model::{Profile, SetAside, SignIn, Why, now};

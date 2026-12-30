@@ -22,6 +22,7 @@ png = "0.18"
 sha2 = "0.11"
 skrifa = "0.49"
 zip = { version = "9", default-features = false, features = ["deflate"] }
+font-subset = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 runapart-setup = { path = "../setup" }

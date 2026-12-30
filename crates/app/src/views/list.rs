@@ -1,9 +1,9 @@
 //! The profiles, as rows or as cards, each with its state, its problems and what can be done.
 
+use crate::symbols as ph;
 use eframe::egui::{
     self, Align, Align2, Color32, Frame, Label, Layout, Margin, Rect, RichText, Role, Sense, Stroke, Ui, pos2, vec2,
 };
-use egui_phosphor::regular as ph;
 use runapart_core::adapter::{self, ADAPTERS};
 use runapart_core::model::{Profile, Separation, SetAside, SignIn, Why};
 use uuid::Uuid;

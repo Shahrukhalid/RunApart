@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
+use crate::symbols as ph;
 use eframe::egui::{self, Align2, Context, Id, LayerId, Order, vec2};
-use egui_phosphor::regular as ph;
 use runapart_core::adapter::{ADAPTERS, Adapter};
 
 use crate::app::{Action, App};

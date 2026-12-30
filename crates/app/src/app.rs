@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::symbols as ph;
 use eframe::egui::{self, Context, Frame, Id, Key, Margin, Modifiers, TextureHandle, TextureId, Ui};
-use egui_phosphor::regular as ph;
 use runapart_core::engine::{Closed, Draft, Engine, Installed, Opened, Way};
 use runapart_core::error::Recovery;
 use runapart_core::model::{Profile, Separation, Settings, SignIn, ThemeChoice};

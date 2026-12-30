@@ -9,6 +9,7 @@ mod pictures;
 mod release;
 mod signing;
 mod smoke;
+mod symbols;
 
 use std::ffi::OsStr;
 use std::process::{Command, ExitCode};
@@ -20,6 +21,7 @@ authorship                       who wrote it, and that nobody else is named
 inventory                        what the project is written in, and that everything that runs is Rust
 notices                          licences of everything inside
 pictures                         draws the pictures of the README
+symbols                          makes the font with the symbols of the window
 package macos                    app and disk image, on a Mac
 package windows [program|pack]   program, zip and installer, on Windows
 smoke [install]                  starts what was packaged and looks at its window
@@ -41,6 +43,7 @@ fn main() -> ExitCode {
         "release" => release::release(word(1)),
         "release-check" => release::check(),
         "signed" => signing::signed(word(1)),
+        "symbols" => symbols::draw(),
         "smoke" => smoke::smoke(word(1)),
         _ => Err(format!("Choose one:\n\n{NAMES}").into()),
     };

@@ -1,8 +1,8 @@
 //! What RunApart is, which version, and who makes it. What is said about the company is what its own
 //! website says.
 
+use crate::symbols as ph;
 use eframe::egui::{self, Align, Context, Layout, Rect, Role, Ui, vec2};
-use egui_phosphor::regular as ph;
 use runapart_core::{VERSION, links};
 
 use crate::app::{Action, App};

@@ -1,8 +1,8 @@
 //! The frame around every page: the floating rail, the head with search and the main action, and
 //! what is below it.
 
+use crate::symbols as ph;
 use eframe::egui::{self, Align, Align2, Key, Label, Layout, Modifiers, Rect, Role, Sense, Stroke, Ui, pos2, vec2};
-use egui_phosphor::regular as ph;
 use runapart_core::model::{Settings, ThemeChoice};
 
 use crate::app::{Action, App, Page, Section, search_id};

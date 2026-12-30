@@ -1,5 +1,5 @@
+use crate::symbols as ph;
 use eframe::egui::{self, Align, Layout, Ui, vec2};
-use egui_phosphor::regular as ph;
 use runapart_core::model::ThemeChoice;
 
 use crate::app::{Action, App};

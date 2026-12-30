@@ -1,10 +1,10 @@
 //! Shared building blocks. A screen should not style a control by itself.
 
+use crate::symbols as ph;
 use eframe::egui::{
     self, Align2, Color32, Context, CornerRadius, Frame, Id, Margin, Modal, Rect, Response, RichText, Role, Sense,
     Stroke, StrokeKind, TextStyle, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
-use egui_phosphor::regular as ph;
 use runapart_core::engine::Draft;
 use runapart_core::model::{ProfileColor, ProfileIcon, initial};
 
