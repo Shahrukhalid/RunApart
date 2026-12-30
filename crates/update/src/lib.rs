@@ -286,6 +286,8 @@ impl Updater {
         });
         let _ = fs::remove_file(self.journal());
         self.clear(None);
+        // The one that failed lies now where the one from before was.
+        install::tidy(journal);
         true
     }
 

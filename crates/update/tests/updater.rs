@@ -194,6 +194,7 @@ fn a_version_that_never_shows_its_window_is_given_up() {
     let updater = desk.updater(Ok(place));
     assert_eq!(updater.begin(), Begin::Start(file.clone()));
     assert_eq!(fs::read(&file).unwrap(), b"old");
+    assert_eq!(fs::read_dir(file.parent().unwrap()).unwrap().count(), 1, "nothing of the one that failed is left");
     assert_eq!(updater.outcome(), Some(Outcome::WentBack { from: me.clone() }));
     assert_eq!(updater.outcome(), None, "told once");
     assert!(!updater.memory().may_tell(&me, 0), "and not offered by itself again");
