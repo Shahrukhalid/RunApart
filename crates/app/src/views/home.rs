@@ -461,7 +461,7 @@ impl App {
         let mut news = Vec::new();
         if let Some(at) = self.snap.as_ref().and_then(|s| s.metadata.recovered) {
             news.push(format!(
-                "Your list could not be read, so RunApart went on with its backup from {}. A change made just before that may be missing. The unreadable list was kept.",
+                "Your list could not be read, so RunApart went on with its backup from {}. A change made just before that may be missing, so please confirm each account again. The unreadable list was kept.",
                 ago(at, now())
             ));
         }

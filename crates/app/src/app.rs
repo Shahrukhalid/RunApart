@@ -116,6 +116,8 @@ pub struct DetailsDialog {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
     Failed(String),
+    /// What was said about its account could not be saved.
+    NotSaved(SignIn, String),
     /// Its folder is gone.
     Missing(String),
     /// It is open, but was not seen using its own folder.
@@ -392,6 +394,10 @@ impl App {
         if self.answers.contains_key(&profile.id) {
             return Some("Its account is not confirmed.");
         }
+        // Known from the answer already, before the list was read again.
+        if matches!(self.problems.get(&profile.id), Some(Problem::Unconfirmed | Problem::PerhapsTwice)) {
+            return Some("It was not seen using its own folder last time.");
+        }
         self.snap.as_ref()?.metadata.not_together(profile.id, app.adapter.revision, &app.version)
     }
 
@@ -576,7 +582,7 @@ impl App {
                         if let Some(p) = self.profile_mut(id) {
                             p.sign_in = saved;
                         }
-                        self.problems.insert(id, Problem::Failed(format!("Your answer was not saved. {e}")));
+                        self.problems.insert(id, Problem::NotSaved(answer, format!("Your answer was not saved. {e}")));
                     }
                 }
             }

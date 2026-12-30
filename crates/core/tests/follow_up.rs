@@ -550,3 +550,32 @@ fn many_changes_at_once_keep_the_list_whole() {
         assert_eq!((m.profiles.len(), m.set_aside.len(), m.removing.len()), (4, 0, 0));
     }
 }
+
+/// From the third review, B2: an older list knows nothing of a report that came after it.
+#[test]
+fn parallel_backup_fallback_requires_review_before_batch() {
+    let (_t, e) = fixture();
+    let a = confirmed(&e);
+    e.set_sign_in(a.id, SignIn::WrongWindow).unwrap();
+    assert!(!e.metadata().unwrap().profile(a.id).unwrap().may_open_with_others());
+    fs::write(e.data().metadata_file(), b"damaged synthetic list").unwrap();
+    let recovered = e.metadata().unwrap();
+    assert!(recovered.recovered.is_some());
+    assert!(
+        !recovered.profile(a.id).unwrap().may_open_with_others(),
+        "Previous confirmation eligible again from backup after WrongWindow"
+    );
+    // Said again, it counts, and only for the one it was said about.
+    let other = e.create_next("claude-desktop").unwrap();
+    e.set_sign_in(a.id, SignIn::Confirmed).unwrap();
+    let list = sound(&e);
+    assert!(list.profile(a.id).unwrap().may_open_with_others());
+    assert_eq!(list.profile(other.id).unwrap().sign_in, SignIn::Pending);
+
+    // The same when the list is gone and the person chooses the backup.
+    e.set_sign_in(a.id, SignIn::WrongWindow).unwrap();
+    fs::remove_file(e.data().metadata_file()).unwrap();
+    let Err(Error::Recover(question)) = e.metadata() else { panic!("it asks") };
+    e.recover_as_asked(true, &question).unwrap();
+    assert_ne!(sound(&e).profile(a.id).unwrap().sign_in, SignIn::Confirmed);
+}

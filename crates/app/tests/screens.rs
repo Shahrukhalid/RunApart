@@ -1310,3 +1310,46 @@ fn closing_the_window_finishes_what_was_asked_for() {
     h.run_steps(4);
     assert!(has(&h, "closed again right away"));
 }
+
+// ---- What the third review found ------------------------------------------------------------------
+
+/// B1: the next window opens only once the answer about the one before is saved.
+#[test]
+fn parallel_signin_save_failure_keeps_second_copy_waiting() {
+    let mut h = harness(App::preview(snapshot(vec![]), HashMap::new(), &[]), TALL);
+    new_copies(&mut h, "claude-desktop");
+    let items = vec![new_copy(1, "claude-desktop", "Claude 2"), new_copy(2, "claude-desktop", "Claude 3")];
+    tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(items.clone())))));
+    tell(&mut h, Event::Created("claude-desktop", items.into_iter().map(Ok).collect()));
+    tell(&mut h, Event::States(Ok(states(&[1], 2))));
+    tell(&mut h, Event::Opened(id(1), Ok(Opened::Started(1))));
+    assert_eq!(sent(&h, "open"), 1);
+    click(&mut h, "I am signed in");
+    assert_eq!((sent(&h, "sign-in"), sent(&h, "open")), (1, 1), "not before it is saved");
+    tell(&mut h, Event::SignInSaved(id(1), Err(Error::Blocked("Could not save confirmation".into()))));
+    assert_eq!(sent(&h, "open"), 1, "A second open request escaped before confirmation was saved");
+    // The second try works, and then the next one opens.
+    click(&mut h, "Save again");
+    assert_eq!((sent(&h, "sign-in"), sent(&h, "open")), (2, 1), "it saves and opens nothing");
+    tell(&mut h, Event::SignInSaved(id(1), Ok(())));
+    assert_eq!(sent(&h, "open"), 2);
+}
+
+/// B3: opened from the menu bar without proof, and closed again before the list was read anew.
+#[test]
+fn parallel_tray_unconfirmed_cannot_reenter_batch() {
+    let mut h = harness(App::preview(snapshot(accounts()), states(&[1, 2], 5), &[]), TALL);
+    let op = 900;
+    answer(&mut h, op, Event::Opening(id(4)));
+    tell(&mut h, Event::States(Ok(states(&[1, 2, 4], 5))));
+    answer(&mut h, op, Event::Opened(id(4), Ok(Opened::Unconfirmed(4))));
+    assert!(has(&h, "did not see it use its own folder this time"));
+    tell(&mut h, Event::States(Ok(states(&[1, 2], 5))));
+    if by_id(&h, "open-ready").is_some() {
+        click_id(&mut h, "open-ready");
+    }
+    assert!(
+        !has(&h, "Opening… ChatGPT, Client"),
+        "A failed tray folder check did not exclude the copy from the next batch"
+    );
+}

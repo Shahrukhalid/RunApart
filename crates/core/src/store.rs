@@ -75,7 +75,8 @@ impl Store {
     /// The newest complete list from before: file, time and content.
     fn backup(&self) -> Option<(PathBuf, i64, Metadata)> {
         self.backup_files().into_iter().find_map(|path| {
-            let metadata = self.parse(&path).ok()??;
+            let mut metadata = self.parse(&path).ok()??;
+            metadata.doubt_accounts();
             let at = fs::metadata(&path).ok()?.modified().ok()?;
             let at = at.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
             Some((path, at, metadata))

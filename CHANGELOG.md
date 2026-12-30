@@ -15,7 +15,7 @@ You do not need to keep RunApart open:
 
 - **Close it as soon as your copies are open. They stay.** If some are still starting, RunApart finishes that first and then ends
 
-Safer. A second outside review found ten more cases, all fixed and each with a test:
+Safer. Two more outside reviews found fourteen cases. Each has a test:
 
 - A copy that once shared a folder with another never gets that folder back, in whatever order the two are removed and brought back
 - If two entries named one folder, the one that stays has to be confirmed again before it opens with others
@@ -25,6 +25,8 @@ Safer. A second outside review found ten more cases, all fixed and each with a t
 - One broken entry in a very old list no longer stops RunApart
 - A copy you reported as **Wrong account** never opens with the others, also when the rest of a group is resumed
 - A start from the menu bar and one from the window no longer lose each other's answer
+- If RunApart has to go on with an older list, it asks you to confirm each account again
+- If your answer about an account cannot be saved, you can save it again, and nothing else opens until then
 - One line for signing in per app, however many times you click. **Check account again** takes a confirmation back
 
 Under the hood:

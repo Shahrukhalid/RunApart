@@ -1,6 +1,19 @@
 # Audit resolution
 
-Two outside reviews, the newer one first.
+Three outside reviews, the newest one first.
+
+# The follow-up on accounts in parallel
+
+A review of commit bfe7036, before the changes below. It found A1 to A10 again and four more:
+
+| ID | Finding | Result | Test |
+|---|---|---|---|
+| B1 | The next copy opened before the answer about the one before was saved | Fixed. After a failed save, "Save again" saves and opens nothing | `parallel_signin_save_failure_keeps_second_copy_waiting` |
+| B2 | An older list brought back a confirmation that had been taken back since | Fixed. With a backup, every account has to be confirmed again; "Wrong account" stays | `parallel_backup_fallback_requires_review_before_batch` |
+| B3 | A copy opened from the menu bar without proof could open with the others before the list was read again | Fixed in the window, and the engine looks again before each start | `parallel_tray_unconfirmed_cannot_reenter_batch` |
+| B4 | After an update of an app, copies that were not looked at yet could open with the others | Changed in part, on purpose: one copy of each app has to be opened by itself first. Then the others may follow, because whether an app keeps to its folder depends on its version and not on the copy | `an_update_asks_for_one_look_first`, `what_changed_since_the_click_counts` |
+
+It also shows that a folder check says nothing about the account. RunApart never says it does, and `a_shared_login_is_never_called_separate` holds that.
 
 # The review of 0.3.1
 

@@ -350,7 +350,7 @@ impl App {
 
     fn problem_note(&mut self, ui: &mut Ui, id: Uuid, problem: &Problem) {
         let (tone, words) = match problem {
-            Problem::Failed(words) | Problem::Missing(words) => (Tone::Bad, words.clone()),
+            Problem::Failed(words) | Problem::NotSaved(_, words) | Problem::Missing(words) => (Tone::Bad, words.clone()),
             Problem::Skipped(why) => (Tone::Warn, format!("Not opened with the others. {why}")),
             Problem::Unconfirmed => (
                 Tone::Warn,
@@ -368,6 +368,7 @@ impl App {
         parts::note_with(ui, tone, &words, |ui| {
             let way = match problem {
                 Problem::Failed(_) => Some(("Try again", Action::Open(vec![id]))),
+                Problem::NotSaved(answer, _) => Some(("Save again", Action::SignedIn(id, *answer))),
                 Problem::Skipped(_) => Some(("Open it by itself", Action::Open(vec![id]))),
                 Problem::Missing(_) => Some(("Start with an empty folder", Action::StartAfresh(id))),
                 Problem::Unconfirmed => Some(("Wrong account", Action::SignedIn(id, SignIn::WrongWindow))),

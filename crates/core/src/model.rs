@@ -300,6 +300,15 @@ impl Metadata {
         self.profiles.iter().any(|p| p.app == app && seen(p))
     }
 
+    /// For a list that is not the newest. "This is the right account" may have been taken back since,
+    /// so it has to be said again. "Wrong account" stays.
+    pub fn doubt_accounts(&mut self) {
+        let away = self.set_aside.iter_mut().map(|a| &mut a.profile);
+        for p in self.profiles.iter_mut().chain(away).filter(|p| p.sign_in == SignIn::Confirmed) {
+            p.sign_in = SignIn::Pending;
+        }
+    }
+
     /// Why a copy may not start together with others, or nothing if it may.
     pub fn not_together(&self, id: Uuid, revision: u32, version: &str) -> Option<&'static str> {
         let Some(p) = self.profile(id) else { return Some("It is no longer in the list.") };
