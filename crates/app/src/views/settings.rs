@@ -88,9 +88,9 @@ impl App {
                 }
                 ui.hyperlink_to(
                     "Request an app",
-                    "https://github.com/Shahrukhalid/RunApart/issues/new?template=app-request.yml",
+                    "https://github.com/nexonic-technologies/RunApart/issues/new?template=app-request.yml",
                 );
-                ui.hyperlink_to("Project page", "https://github.com/Shahrukhalid/RunApart");
+                ui.hyperlink_to("Project page", "https://github.com/nexonic-technologies/RunApart");
             });
             ui.add_space(space::XS);
         });

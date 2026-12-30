@@ -7,8 +7,8 @@
 </picture>
 </p>
 
-[![Checks](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Shahrukhalid/RunApart/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Shahrukhalid/RunApart?color=2454CE&labelColor=0E1830)](https://github.com/Shahrukhalid/RunApart/releases/latest)
+[![Checks](https://github.com/nexonic-technologies/RunApart/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nexonic-technologies/RunApart/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/nexonic-technologies/RunApart?color=2454CE&labelColor=0E1830)](https://github.com/nexonic-technologies/RunApart/releases/latest)
 [![For macOS and Windows](https://img.shields.io/static/v1?label=for&message=macOS%20and%20Windows&color=2454CE&labelColor=0E1830)](#install)
 [![MIT licence](https://img.shields.io/static/v1?label=licence&message=MIT&color=2454CE&labelColor=0E1830)](LICENSE)
 [![Made with Rust](https://img.shields.io/static/v1?label=made%20with&message=Rust&color=2454CE&labelColor=0E1830)](docs/ARCHITECTURE.md)
@@ -17,7 +17,7 @@
 
 These apps normally give you one window with one account. RunApart starts the app you already have again, as a separate copy. RunApart itself needs no account and does not track you. It cannot see which account a window shows, so look at the account in each window before you use it.
 
-[**Download**](https://github.com/Shahrukhalid/RunApart/releases/latest) | [How it works](#how-it-works) | [Apps](#apps) | [Install](#install) | [Help](#help) | [Privacy](#privacy)
+[**Download**](https://github.com/nexonic-technologies/RunApart/releases/latest) | [How it works](#how-it-works) | [Apps](#apps) | [Install](#install) | [Help](#help) | [Privacy](#privacy)
 
 ## How it works
 
@@ -70,14 +70,14 @@ This is how it looks on a real Mac, with four Claude, three ChatGPT and one VS C
 
 Google keeps one Antigravity login for the whole computer and has no option to give a copy its own. Until there is one, RunApart does not open copies of it. Copies you made before stay in the list with their data.
 
-An app is missing? [Ask for it](https://github.com/Shahrukhalid/RunApart/issues/new?template=app-request.yml).
+An app is missing? [Ask for it](https://github.com/nexonic-technologies/RunApart/issues/new?template=app-request.yml).
 
 <details>
 <summary><b>What was tested, and what not</b></summary>
 
 With the real apps, nobody signed in, on macOS 15 and Windows Server 2025: two copies of each app beside the normal one, opened, closed and opened again three times. Each start was seen writing to its own folder. Versions and details are in [Compatibility](docs/COMPATIBILITY.md).
 
-**Signing in with real accounts has not been tested by us yet.** Separate folders are a good reason to expect separate logins, but no proof. Please [report it](https://github.com/Shahrukhalid/RunApart/issues/new?template=problem.yml) if a copy shows the wrong account. More in [Known limits](docs/KNOWN-LIMITATIONS.md).
+**Signing in with real accounts has not been tested by us yet.** Separate folders are a good reason to expect separate logins, but no proof. Please [report it](https://github.com/nexonic-technologies/RunApart/issues/new?template=problem.yml) if a copy shows the wrong account. More in [Known limits](docs/KNOWN-LIMITATIONS.md).
 
 </details>
 
@@ -94,7 +94,7 @@ Whether several accounts are allowed is up to each service. Please check its ter
 
 ## Install
 
-Get the file for your computer from [the latest release](https://github.com/Shahrukhalid/RunApart/releases/latest).
+Get the file for your computer from [the latest release](https://github.com/nexonic-technologies/RunApart/releases/latest).
 
 | | File | First start |
 |---|---|---|
@@ -143,7 +143,7 @@ Close the copy, open its menu with the three dots and choose **Remove**. Its fol
 <details>
 <summary><b>Something else is wrong</b></summary>
 
-**Settings, Copy support summary** copies the versions of your apps, without names or accounts. Paste it into a [problem report](https://github.com/Shahrukhalid/RunApart/issues/new?template=problem.yml).
+**Settings, Copy support summary** copies the versions of your apps, without names or accounts. Paste it into a [problem report](https://github.com/nexonic-technologies/RunApart/issues/new?template=problem.yml).
 
 </details>
 

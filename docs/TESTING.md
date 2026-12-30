@@ -8,7 +8,7 @@ cargo build --release --locked
 cargo deny check
 ```
 
-GitHub runs the same on macOS and Windows for every push, builds both packages and starts them.
+GitHub runs the same on macOS and Windows for every pull request and for `main`, builds both packages and starts them.
 
 ## What each part proves
 
