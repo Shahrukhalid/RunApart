@@ -7,6 +7,7 @@ It starts an app that is already installed once more, with another data folder.
 | `crates/core` | All rules: which apps, how each gets its own folder, starting and recognising copies, the saved list |
 | `crates/app` | The window, the tray menu and `--open <id>` for shortcuts, drawn with egui |
 | `crates/setup` | The installer and the uninstaller for Windows |
+| `crates/update` | New versions of RunApart: finding, checking, installing, going back. [How](UPDATES.md) |
 | `crates/testkit` | A stand-in app that behaves well or badly, for the tests. Not shipped |
 | `crates/tools` | Packaging, signing, the trial of packages, release steps, licence list and the pictures of the README. Not shipped |
 
