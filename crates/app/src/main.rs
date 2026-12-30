@@ -1,7 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use eframe::egui::{ViewportBuilder, vec2};
-use runapart_app::{App, icon, theme};
+use runapart_app::{App, glass, icon, theme};
 use runapart_core::engine::Opened;
 use runapart_core::{Engine, Result};
 use uuid::Uuid;
@@ -33,9 +33,16 @@ fn main() -> eframe::Result {
         viewport: ViewportBuilder::default()
             .with_title("RunApart")
             .with_app_id("com.nexonictechnologies.runapart")
-            .with_inner_size(vec2(860.0, 700.0))
+            .with_inner_size(vec2(1040.0, 680.0))
             .with_min_inner_size(vec2(480.0, 400.0))
-            .with_icon(icon::window_icon()),
+            .with_icon(icon::window_icon())
+            // On a Mac the search bar takes the place of the title bar. Elsewhere this changes nothing.
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false)
+            // The system draws the ground of the window, and its glass shines through.
+            .with_transparent(true),
+        wgpu_options: graphics(),
         ..Default::default()
     };
     eframe::run_native(
@@ -43,7 +50,22 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::install(&cc.egui_ctx);
-            Ok(Box::new(App::new(&cc.egui_ctx, engine, problem)))
+            let mut app = App::new(&cc.egui_ctx, engine, problem);
+            app.ground = glass::lay(cc);
+            Ok(Box::new(app))
         }),
     )
+}
+
+/// Windows only lets a window shine through when it is drawn as a visual of its own.
+fn graphics() -> eframe::egui_wgpu::WgpuConfiguration {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut options = eframe::egui_wgpu::WgpuConfiguration::default();
+    #[cfg(windows)]
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_setup {
+        use eframe::wgpu;
+        setup.instance_descriptor.backends = wgpu::Backends::DX12;
+        setup.instance_descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    }
+    options
 }

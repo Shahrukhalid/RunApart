@@ -84,6 +84,10 @@ pub fn reduce_motion() -> bool {
     false
 }
 
+pub fn reduce_transparency() -> bool {
+    true
+}
+
 pub fn create_shortcut(_name: &str, _program: &Path, _profile: Uuid) -> Result<PathBuf> {
     Err(Error::blocked("Shortcuts are available on macOS and Windows."))
 }

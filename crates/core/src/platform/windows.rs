@@ -25,7 +25,7 @@ use windows::Win32::System::Com::{
     IPersistFile,
 };
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
+    HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
 use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles, IShellLinkW, KF_FLAG_DEFAULT,
@@ -414,6 +414,31 @@ pub fn reduce_motion() -> bool {
         )
     };
     asked.is_ok() && !animations.as_bool()
+}
+
+/// "Transparency effects" in the Windows settings.
+pub fn reduce_transparency() -> bool {
+    let key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    let (mut on, mut size) = (1_u32, 4_u32);
+    // SAFETY: the buffer holds the one number that is asked for, and its size is given.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(key),
+            &HSTRING::from("EnableTransparency"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut on).cast()),
+            Some(&raw mut size),
+        )
+    };
+    status.is_ok() && on == 0
+}
+
+/// Windows 11 from version 22H2 draws a ground for windows itself.
+pub fn has_backdrop() -> bool {
+    let build = sysinfo::System::kernel_version().ok().and_then(|v| v.rsplit('.').next()?.parse::<u32>().ok());
+    build.is_some_and(|build| build >= 22621)
 }
 
 pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<PathBuf> {

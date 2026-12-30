@@ -22,6 +22,12 @@ pub enum Error {
     /// The system's bin did not take a folder. Nothing was deleted.
     #[error("{0}")]
     Bin(String),
+    /// Not started together with others, and why.
+    #[error("Not opened with the others. {0}")]
+    Skipped(String),
+    /// The files changed after a question was asked, so the answer no longer fits.
+    #[error("The list changed since you were asked. Look at it again.")]
+    Outdated,
     #[error("The folder of {0} is missing, and with it its login and chats. RunApart did not make a new one.")]
     FolderMissing(String),
     #[error("RunApart's saved list could not be read: {0}")]
@@ -43,6 +49,8 @@ pub struct Recovery {
     pub damaged: bool,
     /// A complete list that was saved earlier: when, and how many copies it has.
     pub backup: Option<(i64, usize)>,
+    /// Stands for the exact contents of both files, so an answer only counts for what was shown.
+    pub stamp: u64,
 }
 
 impl Error {

@@ -180,6 +180,10 @@ pub fn reduce_motion() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
+pub fn reduce_transparency() -> bool {
+    NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
+}
+
 /// A tiny app in ~/Applications/RunApart that asks RunApart to open one account.
 pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;

@@ -294,29 +294,65 @@ pub fn start(plan: &LaunchPlan, settle: Duration) -> Result<Started> {
     }
 }
 
+/// What came of asking an open app for its window by starting it once more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// The new process passed the request on and went away.
+    HandedOver,
+    /// It stayed. It was certainly the one started here, so it was closed again.
+    ClosedAgain,
+    /// Something new is there that RunApart cannot prove to have started. It is left alone.
+    Unclear,
+}
+
+/// A process, by the two numbers that no other one shares.
+type Who = (u32, u64);
+
+/// Judges the programs that turned up since `before`. `ours` is the one that was just started, as
+/// it was first seen. Being new is not enough to be ours: somebody may have opened the app at the
+/// same moment.
+fn newcomers(before: &HashSet<Who>, now: &[Who], ours: Option<Who>) -> (Option<Who>, bool) {
+    let mut own = None;
+    let mut others = false;
+    for who in now.iter().filter(|w| !before.contains(w)) {
+        if Some(*who) == ours { own = Some(*who) } else { others = true }
+    }
+    (own, others)
+}
+
 /// Asks an app that is open on this folder to show its window, by starting it there once more. It
-/// passes the request on and goes away. If it does not, the new one is closed again: it was only
-/// just started, so nothing can be lost in it.
-pub fn ask_again(plan: &LaunchPlan) -> Result<bool> {
-    let before: HashSet<(u32, u64)> = Table::scan()?.procs.iter().map(|p| (p.pid, p.start)).collect();
-    platform::spawn(plan)?;
+/// passes the request on and goes away. If it does not, it is closed again, but only if it is
+/// certainly the process that was started here: nothing can be lost in that one yet.
+pub fn ask_again(plan: &LaunchPlan) -> Result<Asked> {
+    let before: HashSet<Who> = Table::scan()?.procs.iter().map(|p| (p.pid, p.start)).collect();
+    let spawned = platform::spawn(plan)?;
     let begin = Instant::now();
     let mut appeared = false;
+    let mut ours: Option<Who> = None;
     // The normal app has no folder of its own in its command line.
     let normal = plan.data_dir.as_os_str().is_empty();
     loop {
         std::thread::sleep(Duration::from_millis(300));
         let table = Table::scan()?;
+        // Noted once, so a number that is given out again later does not count.
+        ours = ours.or_else(|| {
+            let p = table.by_pid(spawned?)?;
+            (!before.contains(&(p.pid, p.start))).then_some((p.pid, p.start))
+        });
         let all = if normal { table.of_app(&plan.executable) } else { table.owners_of(&plan.data_dir) };
-        let new = |p: &&&Proc| !before.contains(&(p.pid, p.start)) && !(normal && given_dirs(p).next().is_some());
-        match all.iter().find(new) {
-            Some(extra) if begin.elapsed() > Duration::from_secs(8) => {
-                stop_ours(extra, Duration::from_secs(3));
-                return Ok(false);
+        let now: Vec<Who> =
+            all.iter().filter(|p| !normal || given_dirs(p).next().is_none()).map(|p| (p.pid, p.start)).collect();
+        let (own, others) = newcomers(&before, &now, ours);
+        let long = begin.elapsed() > Duration::from_secs(8);
+        match (own, others) {
+            (Some((pid, _)), _) if long => {
+                let gone = table.by_pid(pid).is_none_or(|p| stop_ours(p, Duration::from_secs(3)));
+                return Ok(if gone && !others { Asked::ClosedAgain } else { Asked::Unclear });
             }
-            Some(_) => appeared = true,
-            None if appeared || begin.elapsed() > Duration::from_secs(3) => return Ok(true),
-            None => {}
+            (None, true) if long => return Ok(Asked::Unclear),
+            (None, false) if appeared || begin.elapsed() > Duration::from_secs(3) => return Ok(Asked::HandedOver),
+            (None, false) => {}
+            _ => appeared = true,
         }
     }
 }
@@ -440,6 +476,17 @@ mod tests {
         assert_eq!(after.state_of(dir, Some(&record), &["/app/x".into()]), RunState::Running(9));
     }
 
+    /// From the review of 0.3.0.
+    #[test]
+    fn audit_ambiguous_owner_should_be_unknown() {
+        let dir = Path::new("/test/d");
+        let make =
+            |pid| Proc { args: vec!["test".into(), "--user-data-dir=/test/d".into()], ..main_on(pid, 10, "/app/test") };
+        let table = Table::from_procs(vec![make(8), make(9)]);
+        let state = table.state_of(dir, Some(&RunRecord { pid: 9, start: 10 }), &["/app/test".into()]);
+        assert!(matches!(state, RunState::Unknown(_)), "ambiguous result: {state:?}");
+    }
+
     #[test]
     fn another_program_on_the_folder_is_not_our_app() {
         let dir = Path::new(DIR);
@@ -473,6 +520,18 @@ mod tests {
         table.procs[0].start = 8;
         // That number was given out again since.
         assert!(matches!(table.original(app, ours), RunState::Running(_)));
+    }
+
+    /// Two people, or a person and RunApart, open the app at the same moment.
+    #[test]
+    fn a_program_that_is_only_new_is_not_ours() {
+        let before: HashSet<Who> = [(1, 10), (2, 10)].into();
+        assert_eq!(newcomers(&before, &[(1, 10)], Some((5, 20))), (None, false), "handed over");
+        assert_eq!(newcomers(&before, &[(1, 10), (5, 20)], Some((5, 20))), (Some((5, 20)), false));
+        assert_eq!(newcomers(&before, &[(1, 10), (6, 20)], Some((5, 20))), (None, true), "somebody else's");
+        assert_eq!(newcomers(&before, &[(1, 10), (6, 20)], None), (None, true), "no number from the system");
+        assert_eq!(newcomers(&before, &[(5, 99)], Some((5, 20))), (None, true), "the number was given out again");
+        assert_eq!(newcomers(&before, &[(5, 20), (6, 20)], Some((5, 20))), (Some((5, 20)), true));
     }
 
     #[test]

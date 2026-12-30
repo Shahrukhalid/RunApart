@@ -2,9 +2,9 @@
 
 use eframe::egui::{self, Color32, CornerRadius, Rect, Sense, Ui, Vec2, pos2, vec2};
 
-const TILE: Color32 = Color32::from_rgb(0x24, 0x54, 0xCE);
+const TILE: Color32 = Color32::from_rgb(0x65, 0x43, 0xD8);
 const NEAR: Color32 = Color32::WHITE;
-const FAR: Color32 = Color32::from_rgb(0xA9, 0xC3, 0xFF);
+const FAR: Color32 = Color32::from_rgb(0xC9, 0xBC, 0xFF);
 
 /// Halves as parts of the tile: position, size, and corner radii (outer corners round, cut
 /// corners sharp, so the two read as pieces of one shape).

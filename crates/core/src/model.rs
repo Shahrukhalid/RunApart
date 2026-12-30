@@ -1,10 +1,10 @@
 //! What RunApart remembers: account names and folders. Never logins, emails or keys.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::paths::valid_token;
@@ -119,8 +119,8 @@ impl Profile {
         }
     }
 
-    /// Whether it may start together with others. One that was never seen in its own folder, or
-    /// whose account nobody has confirmed, is opened by itself first.
+    /// Whether it was once seen in its own folder and the person confirmed the account. Without
+    /// both it is always opened by itself. `Metadata::not_together` has all conditions.
     pub fn may_open_with_others(&self) -> bool {
         self.sign_in == SignIn::Confirmed && self.check.as_ref().is_some_and(|c| c.kept)
     }
@@ -138,6 +138,9 @@ pub enum Why {
     SameId,
     /// The folder name is not one that RunApart makes.
     BadFolder,
+    /// Not a copy, but files that two entries claimed and none owns any more. Restored, they become
+    /// a copy whose account has to be looked at.
+    LeftBehind,
 }
 
 /// A copy that is kept with its data, but never opens until it is restored.
@@ -149,6 +152,24 @@ pub struct SetAside {
     /// False until the person was told, when RunApart did it by itself.
     #[serde(default)]
     pub seen: bool,
+    /// Its folder was claimed by another entry too. Stays true for good, also when the other one is
+    /// gone: whose files they are cannot be found out later either.
+    #[serde(default)]
+    pub contested: bool,
+}
+
+/// A copy on its way out. Written before anything is touched, and gone when all is done, so a
+/// removal that was cut short is always known.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Removal {
+    pub profile: Profile,
+    /// How it was put away, if it was.
+    #[serde(default)]
+    pub aside: Option<SetAside>,
+    pub permanently: bool,
+    /// Deleting for good has begun, so what is left is no longer whole.
+    #[serde(default)]
+    pub begun: bool,
 }
 
 /// Facts read from an installed app without running it.
@@ -178,8 +199,9 @@ pub enum Packaging {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemeChoice {
-    System,
+    /// Follows the system.
     #[default]
+    System,
     Light,
     Dark,
 }
@@ -190,15 +212,17 @@ pub struct Settings {
     pub theme: ThemeChoice,
     pub text_scale: f32,
     pub reduce_motion: bool,
+    /// Solid colours instead of glass, for the best contrast.
+    pub solid: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: ThemeChoice::Light, text_scale: 1.0, reduce_motion: false }
+        Self { theme: ThemeChoice::System, text_scale: 1.0, reduce_motion: false, solid: false }
     }
 }
 
-pub const SCHEMA: u32 = 3;
+pub const SCHEMA: u32 = 4;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Metadata {
@@ -207,6 +231,8 @@ pub struct Metadata {
     pub profiles: Vec<Profile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub set_aside: Vec<SetAside>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removing: Vec<Removal>,
     #[serde(default)]
     pub settings: Settings,
     /// Website and terminal profiles from version 0.2. Kept as they were, together with their
@@ -224,6 +250,7 @@ impl Default for Metadata {
             schema: SCHEMA,
             profiles: Vec::new(),
             set_aside: Vec::new(),
+            removing: Vec::new(),
             settings: Settings::default(),
             retired: Vec::new(),
             recovered: None,
@@ -247,11 +274,58 @@ impl Metadata {
 
     /// Whether an entry other than this one names the folder.
     pub fn folder_shared(&self, dir: &str, except: Uuid) -> bool {
-        self.profiles
-            .iter()
-            .chain(self.set_aside.iter().map(|a| &a.profile))
-            .any(|p| p.id != except && same_token(&p.dir, dir))
+        self.entries().any(|p| p.id != except && same_token(&p.dir, dir))
             || self.retired_folders().any(|d| same_token(d, dir))
+    }
+
+    fn entries(&self) -> impl Iterator<Item = &Profile> {
+        let aside = self.set_aside.iter().map(|a| &a.profile);
+        self.profiles.iter().chain(aside).chain(self.removing.iter().map(|r| &r.profile))
+    }
+
+    /// Whether the folder belongs to this entry alone and always has. Only then may it go with it.
+    pub fn owns_folder(&self, id: Uuid) -> bool {
+        let contested = self.aside(id).is_some_and(|a| a.contested || a.why == Why::BadFolder);
+        self.any(id).is_some_and(|p| valid_token(&p.dir) && !contested && !self.folder_shared(&p.dir, id))
+    }
+
+    pub fn goes_with(&self, id: Uuid) -> crate::engine::Goes {
+        if self.owns_folder(id) { crate::engine::Goes::Folder } else { crate::engine::Goes::LineOnly }
+    }
+
+    /// Whether some copy of this app was seen in its own folder with exactly this version. After an
+    /// update one copy has to be opened by itself first.
+    pub fn seen_with(&self, app: &str, revision: u32, version: &str) -> bool {
+        let seen = |p: &Profile| p.separation(revision, Some(version)) == Separation::Verified;
+        self.profiles.iter().any(|p| p.app == app && seen(p))
+    }
+
+    /// Why a copy may not start together with others, or nothing if it may.
+    pub fn not_together(&self, id: Uuid, revision: u32, version: &str) -> Option<&'static str> {
+        let Some(p) = self.profile(id) else { return Some("It is no longer in the list.") };
+        if self.folder_shared(&p.dir, id) {
+            return Some("Another entry names its folder. Restore or remove that one first.");
+        }
+        match (p.sign_in, p.separation(revision, Some(version))) {
+            (SignIn::WrongWindow, _) => Some("It showed the wrong account."),
+            (SignIn::Pending, _) => Some("Its account is not confirmed."),
+            (_, Separation::Failed) => Some("It was not seen using its own folder last time."),
+            (_, Separation::Unverified) => Some("It was never seen using its own folder."),
+            (_, Separation::NeedsReview) if !self.seen_with(&p.app, revision, version) => {
+                Some("The app or the system was updated. Open one copy by itself first.")
+            }
+            _ => None,
+        }
+    }
+
+    /// Files that several entries claimed and that nobody claims any more are kept in sight.
+    pub fn keep_left_behind(&mut self, from: &Profile, since: i64) {
+        if valid_token(&from.dir) && !self.folder_shared(&from.dir, Uuid::nil()) {
+            let profile =
+                Profile { id: Uuid::new_v4(), shortcut: None, sign_in: SignIn::Pending, check: None, ..from.clone() };
+            let entry = SetAside { profile, since, why: Why::LeftBehind, seen: true, contested: false };
+            self.set_aside.push(entry);
+        }
     }
 
     fn retired_folders(&self) -> impl Iterator<Item = &str> {
@@ -260,23 +334,17 @@ impl Metadata {
 
     /// Reads a list saved by version 0.1 or 0.2. Desktop profiles go on as copies, archived ones
     /// stay put away.
-    pub fn from_first_version(mut old: Value) -> Self {
-        let mut new =
-            Self { settings: serde_json::from_value(old["settings"].take()).unwrap_or_default(), ..Self::default() };
-        let Value::Array(profiles) = old["profiles"].take() else { return new };
-        for mut profile in profiles {
-            let desktop = profile["route"]["kind"] == "desktop";
-            let whole = profile.clone();
-            let archived = profile["archived_at"].as_i64();
-            profile["app"] = profile["route"]["adapter"].take();
-            match serde_json::from_value(profile) {
-                Ok(profile) if desktop => match archived {
-                    Some(since) => {
-                        new.set_aside.push(SetAside { profile, since, why: Why::Archived, seen: true });
-                    }
-                    None => new.profiles.push(profile),
-                },
-                _ => new.retired.push(whole),
+    pub fn from_first_version(old: &Map<String, Value>) -> Self {
+        let settings = old.get("settings").cloned().and_then(|s| serde_json::from_value(s).ok());
+        let mut new = Self { settings: settings.unwrap_or_default(), ..Self::default() };
+        for row in old.get("profiles").and_then(Value::as_array).into_iter().flatten() {
+            match desktop_row(row) {
+                Some((profile, None)) => new.profiles.push(profile),
+                Some((profile, Some(since))) => {
+                    new.set_aside.push(SetAside { profile, since, why: Why::Archived, seen: true, contested: false })
+                }
+                // Websites, terminal tools and whatever cannot be read stay as they are.
+                None => new.retired.push(row.clone()),
             }
         }
         new
@@ -295,7 +363,7 @@ impl Metadata {
             }
             match before.and_then(|b| b["archived_at"].as_i64().map(|since| (since, b["last_opened"].as_i64()))) {
                 Some((since, opened)) if opened == profile.last_opened => {
-                    self.set_aside.push(SetAside { profile, since, why: Why::Archived, seen: false });
+                    self.set_aside.push(SetAside { profile, since, why: Why::Archived, seen: false, contested: false });
                 }
                 _ => self.profiles.push(profile),
             }
@@ -303,18 +371,43 @@ impl Metadata {
     }
 
     /// Puts entries aside that contradict another one, so a name always stands for one folder.
-    /// Their data is left alone. Gives the same answer for the same list every time.
+    /// Their data is left alone. Gives the same answer for the same list every time, and changes
+    /// nothing in a list it has already been through.
     pub fn sort_out(&mut self) {
-        let since = 0;
-        let mut ids = HashSet::new();
-        let mut folders: HashSet<String> = self.retired_folders().map(str::to_lowercase).collect();
-        let mut unsure: HashSet<String> = HashSet::new();
+        // Everybody who names a folder, before anybody is judged.
+        let mut claims: HashMap<String, usize> = HashMap::new();
+        for dir in self.entries().map(|p| p.dir.as_str()).chain(self.retired_folders()) {
+            *claims.entry(dir.to_lowercase()).or_default() += 1;
+        }
+        let shared = |dir: &str| claims.get(&dir.to_lowercase()).is_some_and(|n| *n > 1);
+
+        // A conflict is news as long as one of those put away does not know of it. Then nobody can
+        // tell whose login is in the folder, and the one that keeps it has to be looked at again.
+        let mut news: HashSet<String> = HashSet::new();
+        for entry in &mut self.set_aside {
+            if shared(&entry.profile.dir) && !entry.contested {
+                news.insert(entry.profile.dir.to_lowercase());
+                (entry.contested, entry.seen) = (true, false);
+                (entry.profile.sign_in, entry.profile.check) = (SignIn::Pending, None);
+                if matches!(entry.why, Why::Archived | Why::LeftBehind) {
+                    entry.why = Why::SameFolder;
+                }
+            }
+        }
+
+        let mut ids: HashSet<Uuid> = self.removing.iter().map(|r| r.profile.id).collect();
+        let mut taken: HashSet<String> = self
+            .retired_folders()
+            .chain(self.removing.iter().map(|r| r.profile.dir.as_str()))
+            .map(str::to_lowercase)
+            .collect();
         let mut kept: Vec<Profile> = Vec::new();
         for mut profile in std::mem::take(&mut self.profiles) {
+            let folder = profile.dir.to_lowercase();
+            let contested = shared(&profile.dir);
             let why = if !valid_token(&profile.dir) {
                 Some(Why::BadFolder)
-            } else if !folders.insert(profile.dir.to_lowercase()) {
-                unsure.insert(profile.dir.to_lowercase());
+            } else if !taken.insert(folder.clone()) {
                 Some(Why::SameFolder)
             } else if ids.contains(&profile.id) {
                 Some(Why::SameId)
@@ -322,14 +415,18 @@ impl Metadata {
                 None
             };
             unique(&mut profile, &mut ids);
-            match why {
-                Some(why) => self.set_aside.push(SetAside { profile, since, why, seen: false }),
-                None => kept.push(profile),
+            let Some(why) = why else {
+                kept.push(profile);
+                continue;
+            };
+            if contested {
+                news.insert(folder);
+                (profile.sign_in, profile.check) = (SignIn::Pending, None);
             }
+            self.set_aside.push(SetAside { profile, since: 0, why, seen: false, contested });
         }
         for profile in &mut kept {
-            // Nobody can tell from the list whose login is in a folder that two entries claimed.
-            if unsure.contains(&profile.dir.to_lowercase()) {
+            if news.contains(&profile.dir.to_lowercase()) {
                 (profile.sign_in, profile.check) = (SignIn::Pending, None);
             }
         }
@@ -339,16 +436,13 @@ impl Metadata {
             let taken = |label: &str| before.iter().any(|p| p.app == rest[0].app && same_label(&p.label, label));
             rest[0].label = free_label(&rest[0].label, taken);
         }
-        let mut used: HashSet<Uuid> = self.profiles.iter().map(|p| p.id).collect();
-        for n in 0..self.set_aside.len() {
-            if used.contains(&self.set_aside[n].profile.id) {
-                self.set_aside[n].why = Why::SameId;
+        let mut used: HashSet<Uuid> =
+            self.profiles.iter().map(|p| p.id).chain(self.removing.iter().map(|r| r.profile.id)).collect();
+        for entry in &mut self.set_aside {
+            if used.contains(&entry.profile.id) {
+                entry.why = if entry.contested { Why::SameFolder } else { Why::SameId };
             }
-            unique(&mut self.set_aside[n].profile, &mut used);
-            let (id, dir) = (self.set_aside[n].profile.id, self.set_aside[n].profile.dir.clone());
-            if self.set_aside[n].why == Why::Archived && self.folder_shared(&dir, id) {
-                (self.set_aside[n].why, self.set_aside[n].seen) = (Why::SameFolder, false);
-            }
+            unique(&mut entry.profile, &mut used);
         }
     }
 
@@ -363,7 +457,8 @@ impl Metadata {
                 return Some("two copies would share one folder or number");
             }
         }
-        if self.set_aside.iter().any(|a| !ids.insert(a.profile.id)) {
+        let others = self.set_aside.iter().map(|a| &a.profile).chain(self.removing.iter().map(|r| &r.profile));
+        if others.into_iter().any(|p| !ids.insert(p.id)) {
             return Some("two copies would share one number");
         }
         if self.retired_folders().any(|d| folders.contains(&d.to_lowercase())) {
@@ -371,6 +466,22 @@ impl Metadata {
         }
         None
     }
+}
+
+/// A desktop profile of the first format, and since when it was archived. Nothing in the row is
+/// taken for granted: a list may have been edited or half written.
+fn desktop_row(row: &Value) -> Option<(Profile, Option<i64>)> {
+    let route = row.get("route")?;
+    if route.get("kind")?.as_str()? != "desktop" {
+        return None;
+    }
+    let mut fields = row.as_object()?.clone();
+    fields.insert("app".into(), Value::from(route.get("adapter")?.as_str()?));
+    let archived = match fields.get("archived_at") {
+        None | Some(Value::Null) => None,
+        Some(since) => Some(since.as_i64()?),
+    };
+    Some((serde_json::from_value(Value::Object(fields)).ok()?, archived))
 }
 
 /// Windows and macOS do not tell `ABC` from `abc` in folder names.

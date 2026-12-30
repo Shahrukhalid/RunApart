@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Context, Frame, Id, Key, Margin, Modifiers, TextureHandle, TextureId, Ui};
-use runapart_core::engine::{Closed, Draft, Engine, Installed, Opened};
+use egui_phosphor::regular as ph;
+use runapart_core::engine::{Closed, Draft, Engine, Installed, Opened, Way};
 use runapart_core::error::Recovery;
 use runapart_core::model::{Profile, Settings, SignIn, ThemeChoice};
 use runapart_core::platform;
@@ -13,9 +14,11 @@ use runapart_core::process::RunState;
 use runapart_core::{Error, Result};
 use uuid::Uuid;
 
-use crate::jobs::{Event, Jobs, Message, Snapshot};
+use crate::glass::Ground;
+use crate::jobs::{Event, Jobs, Message, Requests, Snapshot};
 use crate::parts::{Tone, number_in};
-use crate::theme::{self, palette};
+use crate::queue::{Pause, Queue};
+use crate::theme::{self, colors};
 
 /// New copies from one click. More than this is a slip of the finger; the next click adds more.
 pub(crate) const MOST_COPIES: usize = 20;
@@ -27,12 +30,47 @@ pub enum Page {
     Settings,
 }
 
-/// Which copies the list shows.
+/// Which profiles the workspace shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Filter {
+pub enum Section {
     #[default]
     All,
-    Open,
+    Running,
+    Attention,
+    Away,
+}
+
+impl Section {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::All => "All profiles",
+            Self::Running => "Running",
+            Self::Attention => "Needs attention",
+            Self::Away => "Put away",
+        }
+    }
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::All => "section.all",
+            Self::Running => "section.running",
+            Self::Attention => "section.attention",
+            Self::Away => "section.away",
+        }
+    }
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Self::All => ph::SQUARES_FOUR,
+            Self::Running => ph::PLAY_CIRCLE,
+            Self::Attention => ph::WARNING,
+            Self::Away => ph::ARCHIVE,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Order {
+    #[default]
+    App,
     Recent,
 }
 
@@ -43,6 +81,12 @@ pub struct RenameDialog {
     /// The request on its way, and what it asked for.
     pub(crate) saving: Option<(u64, Draft)>,
     pub problem: Option<String>,
+}
+
+/// Which app, and how many new copies of it.
+pub struct NewDialog {
+    pub app: String,
+    pub count: String,
 }
 
 pub struct RemoveDialog {
@@ -78,6 +122,10 @@ pub enum Problem {
     Unconfirmed,
     /// Its window is closed, but it goes on working.
     Background,
+    /// It was not opened together with others, and why.
+    Skipped(String),
+    /// A second program turned up while its window was asked for.
+    PerhapsTwice,
 }
 
 pub(crate) struct Toast {
@@ -102,15 +150,30 @@ pub(crate) enum Shown {
 #[derive(Clone, Debug)]
 pub enum Action {
     Go(Page),
+    ShowSection(Section),
+    /// Only this app, or all of them.
+    ShowApp(Option<String>),
     /// New copies, as many as chosen, each with a login of its own. The first opens at once, the
     /// next when that one is signed in.
     New(&'static str),
+    /// The same as a question: which app, and how many.
+    AskNew,
+    /// Which apps work with RunApart, and where to get them.
+    AskApps,
     Rename(Uuid),
     Save,
+    /// Exactly these, because the person asked for each of them.
     Open(Vec<Uuid>),
+    /// All that are ready, together. Each is checked again right before it starts.
+    OpenTogether(Vec<Uuid>),
+    /// The next new copy of this app, whatever keeps it waiting.
+    NextNew(String),
+    /// None of the waiting copies of this app open by themselves any more.
+    CancelWaiting(String),
     /// The ones that were not opened for lack of memory.
     OpenHeld,
     ForgetHeld,
+    OpenLink(&'static str),
     /// The app the way it always was, without an account of RunApart.
     OpenNormal(&'static str),
     Close(Uuid),
@@ -121,6 +184,7 @@ pub enum Action {
     StartAfresh(Uuid),
     Shortcut(Uuid),
     Details(Uuid),
+    CloseDetails,
     ShowFolder(Uuid),
     PutAway(Uuid),
     Restore(Uuid),
@@ -128,6 +192,8 @@ pub enum Action {
     Remove,
     AskErase,
     Erase,
+    /// Goes on with a removal that stopped halfway.
+    FinishRemoval(Uuid),
     NoticesSeen,
     Recover {
         use_backup: bool,
@@ -150,25 +216,42 @@ pub struct App {
     states_at: u64,
     loaded_at: u64,
     pub(crate) page: Page,
+    requests: Requests,
     pub(crate) opening: HashMap<Uuid, u64>,
     opening_normal: HashMap<&'static str, u64>,
     pub(crate) closing: HashMap<Uuid, u64>,
     /// Shown under a row until it is dealt with.
     pub(crate) problems: HashMap<Uuid, Problem>,
-    /// New copies that wait for the one before them to be signed in, per app.
-    pub(crate) waiting: HashMap<String, VecDeque<Uuid>>,
-    /// Apps whose waiting copies stay closed, because one showed the wrong account.
-    pub(crate) halted: HashSet<String>,
-    /// Answers about a sign-in that are on their way to the list.
-    answers: HashMap<Uuid, (u64, SignIn)>,
+    /// New copies that wait for the one before them to be signed in.
+    pub(crate) queue: Queue,
+    /// Copies from an earlier run were put into the line once.
+    queued: bool,
+    /// Answers about a sign-in that are on their way to the list: request, answer, and what the
+    /// list says until then.
+    answers: HashMap<Uuid, (u64, SignIn, SignIn)>,
     /// What is typed in the number box of each app: how many new copies to open.
     pub(crate) counts: HashMap<&'static str, String>,
     creating: HashMap<&'static str, u64>,
+    /// Who was in the last list.
+    known: HashSet<Uuid>,
     pub(crate) held: Option<(Vec<Uuid>, u64)>,
     pub(crate) search: String,
-    pub(crate) filter: Filter,
-    pub(crate) show_put_away: bool,
+    pub(crate) section: Section,
+    pub(crate) app: Option<String>,
+    pub(crate) order: Order,
+    pub(crate) room: Option<crate::views::Room>,
+    /// What the system gives for the ground of the window.
+    pub ground: Ground,
+    /// The first question of all, answered in the panel itself.
+    pub(crate) first: Option<NewDialog>,
+    pub(crate) apps_open: bool,
+    pub(crate) drawer_shown: bool,
+    /// What had the keyboard before a dialog opened. It gets it back.
+    focus: Option<Id>,
+    was_asking: bool,
+    pub(crate) new: Option<NewDialog>,
     pub(crate) rename: Option<RenameDialog>,
+    link: Option<&'static str>,
     pub(crate) remove: Option<RemoveDialog>,
     pub(crate) erase: Option<EraseDialog>,
     pub(crate) end: Option<Uuid>,
@@ -181,8 +264,6 @@ pub struct App {
     icons_wanted: Vec<PathBuf>,
     pub(crate) actions: VecDeque<Action>,
     settings_op: Option<u64>,
-    /// Counts requests. Every answer carries the number of its request.
-    ops: u64,
     /// What was sent to the engine. Tests use it to prove that nothing is sent twice.
     sent: Vec<(&'static str, u64)>,
     looked_at: Option<Instant>,
@@ -197,8 +278,8 @@ impl App {
     /// `problem` is set when a shortcut could not open its account by itself.
     pub fn new(ctx: &Context, engine: Engine, problem: Option<(Uuid, Result<Opened>)>) -> Self {
         let mut app = Self { was_focused: true, looked_at: Some(Instant::now()), ..Self::default() };
-        // Known before the first frame, so the window never flashes in the other theme.
         let metadata = engine.metadata();
+        // Known before the first frame, so the window never flashes in the other theme.
         ctx.set_theme(theme_of(&metadata.as_ref().map(|m| m.settings.clone()).unwrap_or_default()));
         let jobs = Jobs::new(engine, ctx.clone());
         #[cfg(any(target_os = "macos", windows))]
@@ -208,6 +289,7 @@ impl App {
         jobs.finish_interrupted_removals();
         jobs.load(0);
         jobs.watch();
+        app.requests = jobs.reply().requests;
         app.jobs = Some(jobs);
         if let Some((id, result)) = problem {
             // A shortcut of a copy that is no longer in the list has no row to show this under.
@@ -225,7 +307,12 @@ impl App {
         let running = |id: &&'static str| (*id, RunState::Running(1));
         let mut all: HashMap<_, _> = snap.installed.iter().map(|i| (i.adapter.id, RunState::Stopped)).collect();
         all.extend(originals.iter().map(running));
-        Self { snap: Some(snap), states, originals: all, was_focused: true, ..Self::default() }
+        Self { snap: Some(snap), states, originals: all, was_focused: true, queued: true, ..Self::default() }
+    }
+    /// The same before its first list, as right after a start.
+    #[doc(hidden)]
+    pub fn starting() -> Self {
+        Self { was_focused: true, ..Self::default() }
     }
     #[doc(hidden)]
     pub fn sent(&self) -> &[(&'static str, u64)] {
@@ -237,12 +324,16 @@ impl App {
     }
 
     fn job(&mut self, what: &'static str, job: impl FnOnce(&Jobs, u64)) -> u64 {
-        self.ops += 1;
-        self.sent.push((what, self.ops));
+        let op = self.requests.number();
+        self.send(op, what, job);
+        op
+    }
+
+    fn send(&mut self, op: u64, what: &'static str, job: impl FnOnce(&Jobs, u64)) {
+        self.sent.push((what, op));
         if let Some(jobs) = &self.jobs {
-            job(jobs, self.ops);
+            job(jobs, op);
         }
-        self.ops
     }
 
     pub(crate) fn profile(&self, id: Uuid) -> Option<&Profile> {
@@ -278,27 +369,35 @@ impl App {
 
     /// The person's latest answer, also before it is saved.
     pub(crate) fn sign_in_of(&self, profile: &Profile) -> SignIn {
-        self.answers.get(&profile.id).map_or(profile.sign_in, |(_, answer)| *answer)
+        self.answers.get(&profile.id).map_or(profile.sign_in, |(_, answer, _)| *answer)
+    }
+
+    /// Why this copy cannot start together with others, or nothing if it can. The engine asks the
+    /// same again right before it starts.
+    pub(crate) fn not_together(&self, profile: &Profile) -> Option<&'static str> {
+        let Some(app) = self.installed(&profile.app).filter(|i| i.problem.is_none()) else {
+            return Some("Its app is not available.");
+        };
+        if self.answers.contains_key(&profile.id) {
+            return Some("Its account is not confirmed.");
+        }
+        self.snap.as_ref()?.metadata.not_together(profile.id, app.adapter.revision, &app.version)
     }
 
     /// Copies that can start together: closed for certain, seen in their own folder before, and with
     /// an account that the person confirmed.
     pub(crate) fn ready(&self, accounts: &[Profile]) -> Vec<Uuid> {
-        let ready = |p: &&Profile| {
-            let answered = Profile { sign_in: self.sign_in_of(p), ..(*p).clone() };
-            answered.may_open_with_others() && self.shown(p.id) == Shown::Closed
-        };
+        let ready = |p: &&Profile| self.shown(p.id) == Shown::Closed && self.not_together(p).is_none();
         accounts.iter().filter(ready).map(|p| p.id).collect()
     }
 
-    /// A new copy of this app is on its way.
-    pub(crate) fn is_starting(&self, app: &str) -> bool {
-        let first = |id: &Uuid| self.profile(*id).is_some_and(|p| p.app == app && p.last_opened.is_none());
-        self.creating.contains_key(app) || self.opening.keys().any(first)
+    /// New copies of this app are being made.
+    pub(crate) fn is_creating(&self, app: &str) -> bool {
+        self.creating.contains_key(app)
     }
 
     pub(crate) fn is_waiting(&self, profile: &Profile) -> bool {
-        self.waiting.get(&profile.app).is_some_and(|w| w.contains(&profile.id))
+        self.queue.is_waiting(&profile.app, profile.id)
     }
 
     /// The app's own icon, once it was read.
@@ -346,7 +445,14 @@ impl App {
                 if let (Some(_), Some(now)) = (self.settings_op, &self.snap) {
                     snap.metadata.settings = now.metadata.settings.clone();
                 }
+                // So is an answer about a sign-in.
+                for (id, (_, answer, saved)) in &mut self.answers {
+                    if let Some(p) = snap.metadata.profiles.iter_mut().find(|p| p.id == *id) {
+                        (*saved, p.sign_in) = (p.sign_in, *answer);
+                    }
+                }
                 self.snap = Some(*snap);
+                self.follow_list();
                 (self.recovery, self.recovering) = (None, false);
                 self.refresh_tray();
             }
@@ -356,6 +462,7 @@ impl App {
             Event::Loaded(Err(e)) => self.failure = Some(e.to_string()),
             Event::States(Ok(states)) => {
                 (self.states, self.blind) = (states, None);
+                self.advance_all();
                 self.refresh_tray();
             }
             // Shown as unknown, never as "not open": a second copy could be started otherwise.
@@ -379,16 +486,21 @@ impl App {
                 self.created(app, results);
             }
             Event::Renamed(result) => self.renamed(op, result),
+            Event::Opening(id) => drop(self.opening.insert(id, op)),
             Event::Opened(id, result) => {
-                // Zero: opened from the menu bar.
-                if op != 0 && self.opening.get(&id) != Some(&op) {
+                // Only the request that has this copy can say what became of it.
+                if self.opening.get(&id) != Some(&op) {
                     return;
                 }
-                self.opening.remove(&id);
+                self.stop_opening(id, op);
                 self.opened(id, result);
             }
             Event::Held(ids, free) => {
-                self.opening.retain(|id, by| *by != op || !ids.contains(id));
+                for id in &ids {
+                    if self.opening.get(id) == Some(&op) {
+                        self.stop_opening(*id, op);
+                    }
+                }
                 self.held = Some((ids, free));
             }
             Event::NormalOpened(app, result) => {
@@ -397,7 +509,7 @@ impl App {
                 }
                 self.opening_normal.remove(app);
                 match result {
-                    Ok(Opened::NotShown) => self.say(Tone::Info, NOT_SHOWN),
+                    Ok(Opened::NotShown | Opened::PerhapsTwice) => self.say(Tone::Info, NOT_SHOWN),
                     Ok(_) => {}
                     Err(e) => self.say(Tone::Bad, e.to_string()),
                 }
@@ -431,11 +543,25 @@ impl App {
                 }
             }
             Event::SignInSaved(id, result) => {
-                if self.answers.get(&id).is_some_and(|(by, _)| *by == op) {
-                    self.answers.remove(&id);
-                }
-                if let Err(e) = result {
-                    self.say(Tone::Bad, e.to_string());
+                // A newer answer for the same copy is still on its way.
+                let Some((_, answer, saved)) = self.answers.get(&id).copied().filter(|(by, ..)| *by == op) else {
+                    return;
+                };
+                self.answers.remove(&id);
+                let app = self.profile(id).map(|p| p.app.clone());
+                match (result, app) {
+                    // Only what is saved counts. The next one opens from here, not from the click.
+                    (Ok(()), Some(app)) if answer == SignIn::Confirmed => {
+                        self.queue.done(&app, id);
+                        self.advance(&app);
+                    }
+                    (Ok(()), _) => {}
+                    (Err(e), _) => {
+                        if let Some(p) = self.profile_mut(id) {
+                            p.sign_in = saved;
+                        }
+                        self.problems.insert(id, Problem::Failed(format!("Your answer was not saved. {e}")));
+                    }
                 }
             }
             Event::Size(id, bytes) => {
@@ -492,29 +618,64 @@ impl App {
                 }
             }
         }
-        // The click asked for a window, so the first opens now. The others take turns.
-        if let Some(first) = made.pop_front() {
-            self.actions.push_back(Action::Open(vec![first]));
-        }
-        if !made.is_empty() {
-            self.waiting.entry(app.to_owned()).or_default().extend(made);
+        self.queue.join(app, made);
+        self.advance(app);
+    }
+
+    /// Opens the next new copy of an app if nothing of that app is waiting for a login.
+    fn advance(&mut self, app: &str) {
+        let busy = self.accounts_of(app).iter().any(|p| {
+            let open = matches!(self.shown(p.id), Shown::Open | Shown::Opening | Shown::Unknown(_));
+            open && (self.sign_in_of(p) != SignIn::Confirmed || self.answers.contains_key(&p.id))
+        });
+        if let Some(next) = self.queue.next(app, busy) {
+            self.open(vec![next], Way::ByItself, false);
         }
     }
 
-    /// Signing in works best one after another, so the next new copy opens when none of that app is
-    /// waiting for a login.
-    fn next_new(&mut self, app: &str) {
-        let busy = self.accounts_of(app).iter().any(|p| {
-            let open = matches!(self.shown(p.id), Shown::Open | Shown::Opening);
-            open && self.sign_in_of(p) != SignIn::Confirmed
-        });
-        if busy {
-            return;
+    /// The app that is chosen, or the first one that works, and one copy.
+    pub(crate) fn first_choice(&self) -> Option<NewDialog> {
+        let usable = |id: &String| self.installed(id).is_some_and(|i| i.problem.is_none());
+        let first = self.snap.iter().flat_map(|s| &s.installed).find(|i| i.problem.is_none());
+        let app = self.app.clone().filter(usable).or(first.map(|i| i.adapter.id.to_owned()))?;
+        Some(NewDialog { app, count: "1".into() })
+    }
+
+    /// Something changed that may have kept a line waiting.
+    fn advance_all(&mut self) {
+        let apps: Vec<String> = self.queue.lines().map(|(app, _)| app.to_owned()).collect();
+        apps.iter().for_each(|app| self.advance(app));
+    }
+
+    /// After every new list: what left it is forgotten, and once at the start the copies that were
+    /// still waiting get their places back. They stay closed until the person goes on.
+    fn follow_list(&mut self) {
+        let Some(snap) = &self.snap else { return };
+        if !std::mem::replace(&mut self.queued, true) {
+            let fresh = |p: &&Profile| p.last_opened.is_none() && p.sign_in == SignIn::Pending;
+            for p in snap.metadata.profiles.iter().filter(fresh) {
+                self.queue.join(&p.app, [p.id]);
+                self.queue.pause_line(&p.app, Pause::Restart);
+            }
         }
-        if let Some(next) = self.waiting.get_mut(app).and_then(VecDeque::pop_front) {
-            self.actions.push_back(Action::Open(vec![next]));
+        let gone: Vec<Uuid> = self.queue.members().filter(|id| snap.metadata.profile(*id).is_none()).collect();
+        // A copy that was just made may not be in an older list that arrives late.
+        for id in gone.into_iter().filter(|id| self.known.contains(id)) {
+            self.queue.forget(id);
         }
-        self.waiting.retain(|_, w| !w.is_empty());
+        self.known = snap.metadata.profiles.iter().map(|p| p.id).collect();
+        self.held.iter_mut().for_each(|(ids, _)| ids.retain(|id| self.known.contains(id)));
+        self.held = self.held.take().filter(|(ids, _)| !ids.is_empty());
+        self.advance_all();
+    }
+
+    fn profile_mut(&mut self, id: Uuid) -> Option<&mut Profile> {
+        self.snap.as_mut()?.metadata.profiles.iter_mut().find(|p| p.id == id)
+    }
+
+    fn stop_opening(&mut self, id: Uuid, op: u64) {
+        self.opening.remove(&id);
+        self.requests.release(id, op);
     }
 
     fn opened(&mut self, id: Uuid, result: Result<Opened>) {
@@ -522,14 +683,21 @@ impl App {
             Ok(Opened::Started(_) | Opened::AlreadyOpen) => None,
             Ok(Opened::NotShown) => return self.say(Tone::Info, NOT_SHOWN),
             Ok(Opened::Unconfirmed(_)) => Some(Problem::Unconfirmed),
+            Ok(Opened::PerhapsTwice) => Some(Problem::PerhapsTwice),
+            Err(Error::Skipped(why)) => Some(Problem::Skipped(why)),
             Err(e @ Error::FolderMissing(_)) => Some(Problem::Missing(e.to_string())),
             Err(e) => Some(Problem::Failed(e.to_string())),
         };
-        let Some(problem) = problem else { return drop(self.problems.remove(&id)) };
+        let app = self.profile(id).map(|p| p.app.clone());
+        let Some(problem) = problem else {
+            self.problems.remove(&id);
+            app.iter().for_each(|app| self.queue.fine(app, id));
+            return;
+        };
         self.problems.insert(id, problem);
         // Whatever went wrong would go wrong with the next new one too.
-        if let Some(app) = self.profile(id).map(|p| p.app.clone()) {
-            self.waiting.remove(&app);
+        if let Some(app) = app {
+            self.queue.pause(&app, id, Pause::Trouble);
         }
     }
 
@@ -585,7 +753,8 @@ impl App {
     fn forget(&mut self, id: Uuid) {
         self.problems.remove(&id);
         self.answers.remove(&id);
-        self.waiting.values_mut().for_each(|w| w.retain(|i| *i != id));
+        self.queue.forget(id);
+        self.details = self.details.take().filter(|d| d.id != id);
     }
 
     fn say(&mut self, tone: Tone, words: impl Into<String>) {
@@ -615,9 +784,21 @@ impl App {
     fn apply(&mut self, action: Action) {
         match action {
             Action::Go(page) => self.page = page,
+            // One choice at a time: a view of everything, or one app.
+            Action::ShowSection(section) => {
+                (self.page, self.section, self.app) = (Page::Accounts, section, None);
+                self.search.clear();
+            }
+            Action::ShowApp(app) => {
+                (self.page, self.section, self.app) = (Page::Accounts, Section::All, app);
+                self.search.clear();
+            }
+            Action::OpenLink(url) => self.link = Some(url),
+            Action::AskNew => self.new = self.first_choice(),
+            Action::AskApps => self.apps_open = true,
             Action::New(app) => {
-                // A double click makes one copy. The next one can follow as soon as this one is up.
-                if !self.is_starting(app) {
+                // A double click makes one copy. The next click adds one more to the line.
+                if !self.is_creating(app) {
                     // Back to one, so a later click does not make many by surprise.
                     let count = self.counts.remove(app).map_or(1, |text| number_in(&text, MOST_COPIES));
                     let op = self.job("create", |j, op| j.create(op, app, count));
@@ -641,12 +822,36 @@ impl App {
                     (rename.saving, rename.problem) = (Some((op, asked)), None);
                 }
             }
-            Action::Open(ids) => self.open(ids, false),
+            Action::Open(ids) => {
+                for id in &ids {
+                    if let Some(app) = self.profile(*id).map(|p| p.app.clone()) {
+                        self.queue.opened_by_hand(&app, *id);
+                    }
+                }
+                self.open(ids, Way::ByItself, false);
+            }
+            Action::OpenTogether(ids) => self.open(ids, Way::Together, false),
+            // Only the memory is overruled. Whatever changed since then is looked at again, here for
+            // the words on the screen and in the engine for certain.
             Action::OpenHeld => {
-                if let Some((ids, _)) = self.held.take() {
-                    self.open(ids, true);
+                let Some((ids, _)) = self.held.take() else { return };
+                let (mut good, now) = (Vec::new(), self.snap.clone().unwrap_or_default());
+                for id in ids {
+                    let Some(profile) = now.metadata.profile(id) else { continue };
+                    match self.not_together(profile) {
+                        None => good.push(id),
+                        Some(why) => drop(self.problems.insert(id, Problem::Skipped(why.to_owned()))),
+                    }
+                }
+                self.open(good, Way::Together, true);
+            }
+            Action::NextNew(app) => {
+                self.queue.go_on(&app);
+                if let Some(next) = self.queue.next(&app, false) {
+                    self.open(vec![next], Way::ByItself, false);
                 }
             }
+            Action::CancelWaiting(app) => self.queue.cancel(&app),
             Action::ForgetHeld => self.held = None,
             Action::OpenNormal(app) => {
                 if !self.opening_normal.contains_key(app) {
@@ -668,15 +873,14 @@ impl App {
                 }
             }
             Action::SignedIn(id, answer) => {
+                let Some((app, before)) = self.profile(id).map(|p| (p.app.clone(), p.sign_in)) else { return };
                 let op = self.job("sign-in", |j, op| j.sign_in(op, id, answer));
-                self.answers.insert(id, (op, answer));
+                let saved = self.answers.get(&id).map_or(before, |(_, _, saved)| *saved);
+                self.answers.insert(id, (op, answer, saved));
+                self.profile_mut(id).into_iter().for_each(|p| p.sign_in = answer);
                 self.problems.remove(&id);
-                let Some(app) = self.profile(id).map(|p| p.app.clone()) else { return };
-                if answer == SignIn::Confirmed {
-                    self.halted.remove(&app);
-                    self.next_new(&app);
-                } else if self.waiting.remove(&app).is_some() {
-                    self.halted.insert(app);
+                if answer == SignIn::WrongWindow {
+                    self.queue.pause(&app, id, Pause::WrongAccount);
                 }
             }
             Action::Dismiss(id) => drop(self.problems.remove(&id)),
@@ -700,6 +904,7 @@ impl App {
                 self.details = Some(DetailsDialog { id, bytes: None });
                 self.job("size", |j, op| j.size(op, id));
             }
+            Action::CloseDetails => self.details = None,
             Action::ShowFolder(id) => drop(self.job("folder", |j, op| {
                 j.change(op, move |e| platform::reveal(&e.folder_of(id)?).map(|()| String::new()));
             })),
@@ -731,6 +936,9 @@ impl App {
                 let op = self.job("erase", |j, op| j.remove(op, id, true));
                 self.erase.iter_mut().for_each(|r| (r.working, r.failed) = (Some(op), None));
             }
+            Action::FinishRemoval(id) => drop(self.job("finish", |j, op| {
+                j.change(op, move |e| e.finish_removal(id).map(|()| "What was left of it is deleted.".into()));
+            })),
             Action::NoticesSeen => {
                 if let Some(snap) = &mut self.snap {
                     snap.metadata.recovered = None;
@@ -739,8 +947,10 @@ impl App {
                 self.job("seen", |j, op| j.change(op, |e| e.notices_seen().map(|()| String::new())));
             }
             Action::Recover { use_backup } => {
+                let Some(asked) = self.recovery.clone() else { return };
                 if !std::mem::replace(&mut self.recovering, true) {
-                    self.job("recover", |j, op| j.change(op, move |e| e.recover(use_backup).map(|()| String::new())));
+                    let answer = move |e: &Engine| e.recover_as_asked(use_backup, &asked).map(|()| String::new());
+                    self.job("recover", |j, op| j.change(op, answer));
                 }
             }
             Action::Settings(settings) => {
@@ -764,19 +974,21 @@ impl App {
         }
     }
 
-    /// Each account is asked for once, however often the button is pressed.
-    fn open(&mut self, ids: Vec<Uuid>, whatever_memory: bool) {
-        let ids: Vec<Uuid> = ids.into_iter().filter(|id| !self.opening.contains_key(id)).collect();
+    /// Each account is asked for once, however often the button is pressed and from wherever.
+    fn open(&mut self, ids: Vec<Uuid>, way: Way, whatever_memory: bool) {
+        let op = self.requests.number();
+        let free = |id: &Uuid| !self.opening.contains_key(id) && self.requests.take(*id, op);
+        let ids: Vec<Uuid> = ids.into_iter().filter(free).collect();
         if ids.is_empty() {
             return;
         }
         for id in &ids {
             self.problems.remove(id);
-            self.waiting.values_mut().for_each(|w| w.retain(|i| i != id));
+            self.opening.insert(*id, op);
         }
-        let list = ids.clone();
-        let op = self.job("open", |j, op| j.open(op, list, whatever_memory));
-        self.opening.extend(ids.into_iter().map(|id| (id, op)));
+        self.held.iter_mut().for_each(|(held, _)| held.retain(|id| !ids.contains(id)));
+        self.held = self.held.take().filter(|(held, _)| !held.is_empty());
+        self.send(op, "open", |j, op| j.open(op, ids, way, whatever_memory));
     }
 
     // ---- Drawing ------------------------------------------------------------------------------
@@ -789,60 +1001,53 @@ impl App {
         self.notice_updates(&ctx);
         self.shortcuts(&ctx);
 
-        let p = palette(ui);
-        self.toolbar(ui);
-        egui::CentralPanel::default().frame(Frame::new().fill(p.panel)).show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                // One comfortable column, in the middle of a wide window.
-                let mut rect = ui.available_rect_before_wrap();
-                let side = ((rect.width() - theme::COLUMN) / 2.0).max(theme::INSET);
-                rect = rect.shrink2(egui::vec2(side, 4.0));
-                ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| self.page_content(ui));
-                ui.add_space(theme::INSET);
-            });
-        });
+        theme::follow(&ctx);
+        self.shell(ui);
         self.dialogs(&ctx);
+        self.keep_focus(&ctx);
         self.show_toast(&ctx);
         self.carry_out();
+        if let Some(url) = self.link.take() {
+            ctx.open_url(egui::OpenUrl::new_tab(url));
+        }
     }
 
-    fn page_content(&mut self, ui: &mut Ui) {
-        ui.set_width(ui.available_width());
-        if let Some(recovery) = self.recovery.clone() {
-            return self.recovery_page(ui, &recovery);
+    /// A question is open that has to be answered first.
+    pub(crate) fn asking(&self) -> bool {
+        self.new.is_some()
+            || self.apps_open
+            || self.rename.is_some()
+            || self.remove.is_some()
+            || self.erase.is_some()
+            || self.end.is_some()
+    }
+
+    /// After a dialog the keyboard goes on where it was.
+    fn keep_focus(&mut self, ctx: &Context) {
+        let over = self.details.is_some() && self.room.is_some_and(|r| !r.side);
+        let asking = self.asking() || over;
+        if self.was_asking && !asking {
+            self.focus.take().into_iter().for_each(|id| ctx.memory_mut(|m| m.request_focus(id)));
+        } else if !asking && !ctx.any_popup_open() {
+            self.focus = ctx.memory(|m| m.focused());
         }
-        if let Some(why) = self.failure.clone() {
-            crate::parts::note_with(ui, Tone::Bad, &why, |ui| {
-                if crate::parts::secondary(ui, true, "Look again").clicked() {
-                    self.actions.push_back(Action::LookAgain);
-                }
-            });
-            ui.add_space(theme::space::M);
-        }
-        if self.snap.is_none() {
-            if self.failure.is_none() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    crate::parts::muted(ui, "Looking for your apps");
-                });
-            }
-            return;
-        }
-        match self.page {
-            Page::Accounts => self.accounts_page(ui),
-            Page::Settings => self.settings_page(ui),
-        }
+        self.was_asking = asking;
     }
 
     fn shortcuts(&mut self, ctx: &Context) {
-        let asking = self.rename.is_some() || self.remove.is_some() || self.erase.is_some();
-        if asking || self.end.is_some() || self.details.is_some() || ctx.any_popup_open() {
+        if self.asking() || ctx.any_popup_open() {
             return;
         }
+        let find = |i: &mut egui::InputState| {
+            i.consume_key(Modifiers::COMMAND, Key::K) || i.consume_key(Modifiers::COMMAND, Key::F)
+        };
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Comma)) {
             self.page = Page::Settings;
-        } else if self.page == Page::Accounts && ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
+        } else if ctx.input_mut(find) {
+            self.page = Page::Accounts;
             ctx.memory_mut(|m| m.request_focus(search_id()));
+        } else if self.details.is_some() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.details = None;
         } else if self.page == Page::Settings && ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.page = Page::Accounts;
         }
@@ -856,16 +1061,16 @@ impl App {
             return;
         }
         ctx.request_repaint_after(left);
-        let p = theme::palette_of(ctx);
+        let p = colors();
         let (glyph, tint) = tone.look(p);
         egui::Area::new(Id::unique("toast"))
             .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -20.0))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 Frame::new()
-                    .fill(p.panel)
-                    .stroke(egui::Stroke::new(1.0, p.control))
-                    .corner_radius(theme::PANEL_RADIUS)
+                    .fill(p.popup)
+                    .stroke(egui::Stroke::new(1.0, p.rim))
+                    .corner_radius(theme::PILL)
                     .inner_margin(Margin::symmetric(16, 10))
                     .show(ui, |ui| {
                         ui.set_max_width(520.0_f32.min(ctx.content_rect().width() - 64.0));
@@ -949,8 +1154,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
     }
-    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        visuals.panel_fill.to_normalized_gamma_f32()
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        // Nothing where the system draws the ground.
+        if self.ground == Ground::Glass { [0.0; 4] } else { theme::colors().base.to_normalized_gamma_f32() }
     }
 }
 

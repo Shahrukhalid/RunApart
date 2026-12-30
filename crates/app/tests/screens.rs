@@ -3,17 +3,17 @@
 
 use std::collections::{HashMap, HashSet};
 
-use eframe::egui::{self, Key, Theme, vec2};
+use eframe::egui::{self, Key, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use runapart_app::app::{Action, App, Page};
+use runapart_app::app::{Action, App, Page, Section};
 use runapart_app::jobs::{Event, Message, Snapshot};
 use runapart_core::Error;
 use runapart_core::adapter::{self, ADAPTERS};
 use runapart_core::engine::{Closed, Installed, Opened};
 use runapart_core::error::Recovery;
 use runapart_core::model::{
-    Check, Metadata, Profile, ProfileColor, ProfileIcon, SetAside, Settings, SignIn, ThemeChoice, Why, now,
+    Check, Metadata, Profile, ProfileColor, ProfileIcon, Removal, SetAside, Settings, SignIn, Why, now,
 };
 use runapart_core::platform;
 use runapart_core::process::RunState;
@@ -36,7 +36,8 @@ fn account(n: u128, app: &str, label: &str, color: ProfileColor, icon: ProfileIc
         label: label.into(),
         color,
         icon,
-        dir: "abcdefghjk".into(),
+        // A folder of its own for each, as in a real list.
+        dir: format!("copy{n:06}"),
         created_at: 1_798_500_000,
         last_opened: Some(1_798_540_000),
         shortcut: None,
@@ -62,9 +63,8 @@ fn new_copy(n: u128, app: &str, label: &str) -> Profile {
     }
 }
 
-fn snapshot(theme: Theme, profiles: Vec<Profile>) -> Snapshot {
-    let theme = if theme == Theme::Dark { ThemeChoice::Dark } else { ThemeChoice::Light };
-    let settings = Settings { theme, reduce_motion: true, ..Settings::default() };
+fn snapshot(profiles: Vec<Profile>) -> Snapshot {
+    let settings = Settings { reduce_motion: true, ..Settings::default() };
     Snapshot {
         metadata: Metadata { profiles, settings, ..Metadata::default() },
         installed: ["claude-desktop", "chatgpt-desktop", "cursor"].map(|id| Installed::example(id, None)).to_vec(),
@@ -84,8 +84,8 @@ fn accounts() -> Vec<Profile> {
     ]
 }
 
-fn sample(theme: Theme) -> App {
-    App::preview(snapshot(theme, accounts()), states(&[1, 2, 3], 5), &["claude-desktop"])
+fn sample() -> App {
+    App::preview(snapshot(accounts()), states(&[1, 2, 3], 5), &["claude-desktop"])
 }
 
 /// These are open, the others up to `all` are not.
@@ -94,18 +94,17 @@ fn states(open: &[u128], all: u128) -> HashMap<Uuid, RunState> {
     (1..=all).map(|n| (id(n), state(n))).collect()
 }
 
-fn harness(app: App, theme: Theme, size: egui::Vec2) -> Harness<'static, App> {
+fn harness(app: App, size: egui::Vec2) -> Harness<'static, App> {
     let mut ready = false;
     let draw = move |ui: &mut egui::Ui, app: &mut App| {
         if !ready {
             runapart_app::theme::install(ui.ctx());
-            ui.ctx().set_theme(theme);
             ready = true;
             return;
         }
         app.show(ui);
     };
-    let builder = Harness::builder().with_size(size).with_pixels_per_point(2.0).with_theme(theme);
+    let builder = Harness::builder().with_size(size).with_pixels_per_point(2.0).with_theme(egui::Theme::Light);
     let mut harness = builder.wgpu().build_ui_state(draw, app);
     harness.run_steps(6);
     harness
@@ -150,6 +149,22 @@ fn click(h: &mut Harness<'static, App>, label: &str) {
     h.run_steps(6);
 }
 
+/// Finds a control by the name that never changes, whatever its words say.
+fn by_id<'h>(h: &'h Harness<'static, App>, tag: &str) -> Option<egui_kittest::Node<'h>> {
+    let tag = tag.to_owned();
+    h.query_by(move |n| n.author_id() == Some(tag.as_str()))
+}
+
+fn click_id(h: &mut Harness<'static, App>, tag: &str) {
+    by_id(h, tag).unwrap_or_else(|| panic!("no control {tag}")).click();
+    h.run_steps(6);
+}
+
+/// How many are being opened, as the rows say it.
+fn opening(h: &Harness<'static, App>) -> usize {
+    h.query_all_by_label_contains("Opening… ").count()
+}
+
 fn press(h: &mut Harness<'static, App>, key: Key) {
     h.key_press(key);
     h.run_steps(4);
@@ -171,8 +186,8 @@ fn picture(h: &mut Harness<'static, App>, name: &str) {
 
 #[test]
 fn one_click_on_an_app_opens_a_new_copy() {
-    let mut h = harness(App::preview(snapshot(Theme::Light, vec![]), HashMap::new(), &[]), Theme::Light, TALL);
-    assert!(has(&h, "Choose how many copies you want."));
+    let mut h = harness(App::preview(snapshot(vec![]), HashMap::new(), &[]), TALL);
+    assert!(has(&h, "Choose an app and how many copies you want."));
     assert!(has(&h, "Also works with VS Code, once installed."));
     picture(&mut h, "first");
 
@@ -186,7 +201,7 @@ fn one_click_on_an_app_opens_a_new_copy() {
             let sign_in = if n <= signed_in { SignIn::Confirmed } else { SignIn::Pending };
             Profile { sign_in, ..copy(n) }
         };
-        Event::Loaded(Ok(Box::new(snapshot(Theme::Light, (1..=up_to).map(one).collect()))))
+        Event::Loaded(Ok(Box::new(snapshot((1..=up_to).map(one).collect()))))
     };
     let started = |h: &mut Harness<'static, App>, n: u128| {
         let mut open = h.state().sent().iter().filter(|(w, _)| *w == "open").count() as u128;
@@ -197,13 +212,13 @@ fn one_click_on_an_app_opens_a_new_copy() {
     tell(&mut h, list(1, 0));
     tell(&mut h, Event::Created("claude-desktop", vec![Ok(copy(1))]));
     assert_eq!(sent(&h, "open"), 1, "it opens by itself");
-    act(&mut h, Action::New("claude-desktop"));
-    assert_eq!(sent(&h, "create"), 1, "not while the first is still starting");
     started(&mut h, 1);
     assert!(has(&h, "Sign in to the new Claude window."));
     picture(&mut h, "sign-in");
     click(&mut h, "I am signed in");
     assert!(!has(&h, "Sign in to the new"));
+    tell(&mut h, list(1, 0));
+    assert!(!has(&h, "Sign in to the new"), "an older list does not undo the answer");
     tell(&mut h, list(1, 1));
     tell(&mut h, Event::SignInSaved(id(1), Ok(())));
     assert!(!has(&h, "Sign in to the new"));
@@ -220,27 +235,34 @@ fn one_click_on_an_app_opens_a_new_copy() {
     // The first of them opens, and each next one when the one before it is signed in.
     assert_eq!(sent(&h, "open"), 2);
     started(&mut h, 2);
-    assert_eq!(h.query_all_by_label_contains("Opens when the one before it is signed in").count(), 2);
+    assert_eq!(h.query_all_by_label_contains("Waits for its turn to sign in").count(), 2);
     assert_eq!(h.query_all_by_label_contains("Sign in to the new").count(), 1);
+    assert!(has(&h, "Sign in to Claude 3, then the next one opens. 2 more copies waiting."));
     picture(&mut h, "three-waiting");
     click(&mut h, "I am signed in");
+    assert_eq!(sent(&h, "open"), 2, "only an answer that was saved counts");
+    tell(&mut h, list(4, 2));
+    tell(&mut h, Event::SignInSaved(id(2), Ok(())));
     assert_eq!(sent(&h, "open"), 3);
     started(&mut h, 3);
     // A wrong account stops that. The last one stays closed until the person opens it.
     click(&mut h, "Wrong account");
     assert_eq!(sent(&h, "open"), 3);
-    assert!(has(&h, "The other new copies stay closed until you open them."));
+    assert!(has(&h, "Paused, because Claude 4 showed the wrong account. 1 more copy waiting."));
     assert!(has(&h, "This Claude window showed the wrong account."));
     picture(&mut h, "wrong-account");
     click(&mut h, "It is right now");
-    assert_eq!(sent(&h, "open"), 3, "a stopped row does not start again by itself");
-    click(&mut h, "Open Claude 5");
+    tell(&mut h, list(4, 3));
+    tell(&mut h, Event::SignInSaved(id(3), Ok(())));
+    assert_eq!(sent(&h, "open"), 3, "a stopped line does not start again by itself");
+    click_id(&mut h, "queue.next.claude-desktop");
     assert_eq!(sent(&h, "open"), 4);
+    assert!(h.query_by_label("Opening… Claude 5").is_some());
 }
 
 #[test]
 fn the_number_of_copies_can_be_typed_for_each_app() {
-    let mut h = harness(App::preview(snapshot(Theme::Light, vec![]), HashMap::new(), &[]), Theme::Light, NORMAL);
+    let mut h = harness(App::preview(snapshot(vec![]), HashMap::new(), &[]), NORMAL);
     let type_in = |h: &mut Harness<'static, App>, app: &str, text: &str| {
         let field = format!("Copies of {app}");
         h.get_by_label(&field).focus();
@@ -268,11 +290,15 @@ fn the_number_of_copies_can_be_typed_for_each_app() {
 
 #[test]
 fn open_all_opens_what_is_closed_and_nothing_twice() {
-    let mut h = harness(sample(Theme::Light), Theme::Light, TALL);
-    assert!(h.query_by_label("Open all Claude copies").is_none(), "all of them are open already");
-    assert!(h.query_by_label("Open all Grok Build (Cursor) copies").is_none(), "there is only one");
-    assert!(h.query_by_label("Open all ChatGPT copies").is_none(), "one is left, and it has its own button");
-    click(&mut h, "Open everything");
+    let mut h = harness(sample(), TALL);
+    // For one app: nothing left to open, only one, and one that has its own button.
+    for app in ["claude-desktop", "cursor", "chatgpt-desktop"] {
+        click_id(&mut h, &format!("app.{app}"));
+        assert!(by_id(&h, "open-ready").is_none(), "{app}");
+    }
+    click_id(&mut h, "section.all");
+    h.get_by_label("Open 2 ready profiles");
+    click_id(&mut h, "open-ready");
     act(&mut h, Action::Open(vec![id(3), id(4)]));
     act(&mut h, Action::Open(vec![id(4)]));
     // The second request was only for the open one, which is brought forward.
@@ -290,12 +316,16 @@ fn many_accounts_of_many_apps_open_with_one_button() {
             })
         })
         .collect();
-    let mut h =
-        harness(App::preview(snapshot(Theme::Light, list.clone()), states(&[1], 25), &[]), Theme::Light, NORMAL);
+    let mut h = harness(App::preview(snapshot(list.clone()), states(&[1], 25), &[]), NORMAL);
     picture(&mut h, "many");
-    click(&mut h, "Open everything");
+    // One app only, and then the rest of them.
+    click_id(&mut h, "app.cursor");
+    h.get_by_label("Open 5 ready profiles");
+    click_id(&mut h, "section.all");
+    h.get_by_label("Open 14 ready profiles");
+    click_id(&mut h, "open-ready");
     assert_eq!(sent(&h, "open"), 1, "one request for all of them");
-    assert_eq!(h.query_all_by_label_contains("Opening…").count(), 14, "all but the one that is open");
+    assert_eq!(opening(&h), 14, "all but the one that is open");
     // One that fails does not hold up the rest.
     let open: Vec<u128> = (1..=25).filter(|n| *n != 2).collect();
     tell(&mut h, Event::States(Ok(states(&open, 25))));
@@ -303,14 +333,19 @@ fn many_accounts_of_many_apps_open_with_one_button() {
     for p in &list[2..] {
         tell(&mut h, Event::Opened(p.id, Ok(Opened::Started(9))));
     }
-    assert_eq!(h.query_all_by_label_contains("Show ").count(), 14);
+    assert_eq!(
+        h.query_all_by_label_contains("Show ")
+            .filter(|n| n.accesskit_node().label().is_some_and(|l| l.contains(", Account")))
+            .count(),
+        14
+    );
     h.get_by_label("Open Claude, Account 2");
-    assert!(h.query_by_label("Open everything").is_none(), "one is left, and it has its own button");
+    assert!(by_id(&h, "open-ready").is_none(), "one is left, and it has its own button");
 }
 
 #[test]
 fn the_normal_app_has_its_own_button_and_accounts_can_be_closed() {
-    let mut h = harness(sample(Theme::Light), Theme::Light, TALL);
+    let mut h = harness(sample(), TALL);
     h.get_by_label("Show your normal Claude");
     click(&mut h, "Open your normal ChatGPT");
     act(&mut h, Action::OpenNormal("chatgpt-desktop"));
@@ -348,18 +383,19 @@ fn the_normal_app_has_its_own_button_and_accounts_can_be_closed() {
 
 #[test]
 fn problems_stay_under_the_account_until_dealt_with() {
-    let mut h = harness(sample(Theme::Light), Theme::Light, TALL);
+    let mut h = harness(sample(), TALL);
+    click(&mut h, "Open ChatGPT, Client");
     tell(&mut h, Event::Opened(id(4), Err(Error::Launch("ChatGPT closed right after it started.".into()))));
     assert!(has(&h, "ChatGPT closed right after it started."));
     picture(&mut h, "problem");
     click(&mut h, "Try again");
     assert!(!has(&h, "closed right after"));
-    assert_eq!(sent(&h, "open"), 1);
+    assert_eq!(sent(&h, "open"), 2);
     tell(&mut h, Event::Opened(id(4), Err(Error::Busy("Client".into()))));
     // When the list of programs cannot be read, nothing is called closed.
     tell(&mut h, Event::States(Err(Error::Launch("The list of programs could not be read.".into()))));
     assert!(has(&h, "Not sure"));
-    assert!(h.query_by_label("Open everything").is_none(), "nothing is started on a guess");
+    assert!(by_id(&h, "open-ready").is_none(), "nothing is started on a guess");
     click(&mut h, "More for ChatGPT, Client");
     for words in ["Remove (not sure if open)", "Put away"] {
         assert!(h.get_by_label(words).accesskit_node().is_disabled(), "{words}");
@@ -369,19 +405,19 @@ fn problems_stay_under_the_account_until_dealt_with() {
 
 #[test]
 fn an_account_can_be_renamed_and_removed() {
-    let mut h = harness(sample(Theme::Light), Theme::Light, TALL);
+    let mut h = harness(sample(), TALL);
     click(&mut h, "More for ChatGPT, Client");
     picture(&mut h, "more");
     click(&mut h, "Rename");
     // The old name is selected, so typing replaces it.
-    h.get_by_label("Name of this copy").type_text("Client North");
+    h.get_by_label("Name of this profile").type_text("Client North");
     h.run_steps(4);
     press(&mut h, Key::Enter);
     assert_eq!(sent(&h, "rename"), 1);
     tell(&mut h, Event::Renamed(Err(Error::Invalid("That name is already used.".into()))));
     assert!(has(&h, "That name is already used."));
     press(&mut h, Key::Escape);
-    assert!(h.query_by_label("Name of this copy").is_none());
+    assert!(h.query_by_label("Name of this profile").is_none());
 
     click(&mut h, "More for ChatGPT, Client");
     click(&mut h, "Remove…");
@@ -401,34 +437,65 @@ fn an_account_can_be_renamed_and_removed() {
 }
 
 #[test]
-fn every_screen_in_both_themes_and_all_sizes() {
-    for theme in [Theme::Light, Theme::Dark] {
-        for (size, name) in [(SMALL, "small"), (NORMAL, "normal"), (LARGE, "large")] {
-            let mut h = harness(sample(theme), theme, size);
-            picture(&mut h, &format!("accounts-{theme:?}-{name}").to_lowercase());
-            act(&mut h, Action::Go(Page::Settings));
-            assert!(has(&h, "Text size"));
-            picture(&mut h, &format!("settings-{theme:?}-{name}").to_lowercase());
-            press(&mut h, Key::Escape);
-            assert!(has(&h, "Your normal Claude"));
-        }
-        let mut h = harness(sample(theme), theme, SMALL);
-        act(&mut h, Action::Rename(id(4)));
-        picture(&mut h, &format!("rename-{theme:?}-small").to_lowercase());
-        h.get_by_label("Save");
+fn every_screen_in_all_sizes() {
+    let sizes = [(SMALL, "small"), (NORMAL, "normal"), (vec2(1200.0, 800.0), "usual"), (LARGE, "large")];
+    for (size, name) in sizes {
+        let mut h = harness(sample(), size);
+        picture(&mut h, &format!("profiles-{name}"));
+        // The one thing most people come for is in reach at every size.
+        let ready = by_id(&h, "open-ready").expect("the main action").rect();
+        assert!(ready.right() <= size.x && ready.bottom() <= size.y, "{name}: {ready:?}");
+        click_id(&mut h, "settings");
+        assert!(has(&h, "Text size"));
+        picture(&mut h, &format!("settings-{name}"));
+        press(&mut h, Key::Escape);
+        assert!(has(&h, "Details of Claude, Work"));
     }
+    let mut h = harness(sample(), SMALL);
+    act(&mut h, Action::Rename(id(4)));
+    picture(&mut h, "rename-small");
+    h.get_by_label("Save");
+}
+
+/// Everything the sidebar offers is in the menu of a narrow window too.
+#[test]
+fn a_narrow_window_has_the_same_ways() {
+    let mut h = harness(sample(), SMALL);
+    click_id(&mut h, "menu");
+    picture(&mut h, "menu-small");
+    for tag in ["section.running", "section.away", "app.cursor"] {
+        assert!(by_id(&h, tag).is_some(), "{tag}");
+    }
+    click_id(&mut h, "app.cursor");
+    assert!(has(&h, "Details of Grok Build, Work") && !has(&h, "Details of Claude"));
+}
+
+/// The button at the top asks two things and types nothing.
+#[test]
+fn a_new_profile_needs_two_answers() {
+    let mut h = harness(sample(), NORMAL);
+    click_id(&mut h, "new-profile");
+    click(&mut h, "ChatGPT");
+    click(&mut h, "One more: How many");
+    picture(&mut h, "new-profile");
+    click_id(&mut h, "new.go");
+    assert_eq!(sent(&h, "create"), 1);
+    assert!(h.query_by_label("How many").is_none(), "answered");
+    click_id(&mut h, "new-profile");
+    press(&mut h, Key::Escape);
+    assert_eq!(sent(&h, "create"), 1, "Escape asks for nothing");
 }
 
 #[test]
 fn every_control_can_be_told_apart_and_reached_with_tab() {
-    let mut h = harness(sample(Theme::Light), Theme::Light, TALL);
+    let mut h = harness(sample(), TALL);
     let names: Vec<String> = h
         .query_all_by(|n| n.role() == egui::accesskit::Role::Button && !n.is_disabled())
         .filter_map(|n| n.accesskit_node().label())
         .collect();
     assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len(), "{names:?}");
     let mut reached = HashSet::new();
-    for _ in 0..names.len() + 6 {
+    for _ in 0..names.len() + 16 {
         press(&mut h, Key::Tab);
         let focused = h.query_all_by(|n| n.is_focused()).filter_map(|n| n.accesskit_node().label());
         reached.extend(focused.collect::<Vec<_>>());
@@ -448,7 +515,7 @@ fn unusual_content_still_fits() {
         (10..40)
             .map(|n| account(n, "chatgpt-desktop", &format!("Account {n}"), ProfileColor::Teal, ProfileIcon::Letter)),
     );
-    let mut snap = snapshot(Theme::Light, list);
+    let mut snap = snapshot(list);
     snap.metadata.settings.text_scale = 1.5;
     snap.installed[2] = Installed::example(
         "cursor",
@@ -456,11 +523,16 @@ fn unusual_content_still_fits() {
     );
     snap.installed
         .push(Installed::example("google-antigravity-app", adapter::get("google-antigravity-app").unwrap().paused));
-    let mut h = harness(App::preview(snap, HashMap::new(), &[]), Theme::Light, NORMAL);
+    let mut h = harness(App::preview(snap, HashMap::new(), &[]), NORMAL);
     picture(&mut h, "unusual");
+    click_id(&mut h, "menu");
+    click_id(&mut h, "app.google-antigravity-app");
+    assert!(has(&h, "One account for the whole computer"));
+    click_id(&mut h, "menu");
+    click_id(&mut h, "app.cursor");
+    picture(&mut h, "unusual-app");
     assert!(has(&h, "not signed by its maker"));
     assert!(has(&h, "Not available"));
-    assert!(has(&h, "One account for the whole computer"));
     for app in ["Antigravity", "Grok Build (Cursor)"] {
         assert!(h.query_by_label(&format!("Open new copy of {app}")).is_none());
     }
@@ -468,9 +540,9 @@ fn unusual_content_still_fits() {
 
 #[test]
 fn says_what_to_do_when_nothing_is_installed_or_readable() {
-    let mut snap = snapshot(Theme::Light, vec![]);
+    let mut snap = snapshot(vec![]);
     snap.installed.clear();
-    let mut h = harness(App::preview(snap, HashMap::new(), &[]), Theme::Light, NORMAL);
+    let mut h = harness(App::preview(snap, HashMap::new(), &[]), NORMAL);
     assert!(has(&h, "No supported app found"));
     for app in ADAPTERS.iter().filter(|a| a.paused.is_none()) {
         assert!(has(&h, app.name), "{}", app.name);
@@ -485,7 +557,7 @@ fn says_what_to_do_when_nothing_is_installed_or_readable() {
 /// The app that handles a removal said it is busy. That is no reason to delete for good.
 #[test]
 fn a_failed_removal_never_turns_into_deleting_for_good() {
-    let mut h = harness(sample(Theme::Light), Theme::Light, TALL);
+    let mut h = harness(sample(), TALL);
     let ask = |h: &mut Harness<'static, App>| {
         click(h, "More for ChatGPT, Client");
         click(h, "Remove…");
@@ -530,11 +602,11 @@ fn a_failed_removal_never_turns_into_deleting_for_good() {
 /// Answers come in any order. Each only reaches the dialog that asked.
 #[test]
 fn a_late_answer_leaves_other_dialogs_and_newer_words_alone() {
-    let mut h = harness(sample(Theme::Light), Theme::Light, TALL);
+    let mut h = harness(sample(), TALL);
     let rename = |h: &mut Harness<'static, App>, who: &str, to: &str| {
         click(h, &format!("More for {who}"));
         click(h, "Rename");
-        h.get_by_label("Name of this copy").type_text(to);
+        h.get_by_label("Name of this profile").type_text(to);
         h.run_steps(4);
     };
     rename(&mut h, "ChatGPT, Client", "Client North");
@@ -543,19 +615,19 @@ fn a_late_answer_leaves_other_dialogs_and_newer_words_alone() {
     press(&mut h, Key::Escape);
     rename(&mut h, "Claude, Work", "Unfinished");
     answer(&mut h, first, Event::Renamed(Ok(())));
-    assert!(h.query_by_label("Name of this copy").is_some(), "the other draft is still there");
+    assert!(h.query_by_label("Name of this profile").is_some(), "the other draft is still there");
     answer(&mut h, first, Event::Renamed(Err(Error::Invalid("That name is taken.".into()))));
     assert!(has(&h, "The name was not changed. That name is taken."), "said outside the dialog");
     // Typed on while the first version was being saved.
     press(&mut h, Key::Enter);
     let second = last(&h, "rename");
     assert_ne!(first, second);
-    h.get_by_label("Name of this copy").focus();
+    h.get_by_label("Name of this profile").focus();
     h.run_steps(2);
-    h.get_by_label("Name of this copy").type_text(" name");
+    h.get_by_label("Name of this profile").type_text(" name");
     h.run_steps(2);
     answer(&mut h, second, Event::Renamed(Ok(())));
-    assert!(h.query_by_label("Name of this copy").is_some(), "newer words are not thrown away");
+    assert!(h.query_by_label("Name of this profile").is_some(), "newer words are not thrown away");
     press(&mut h, Key::Escape);
 
     // The same for removing, opening and creating.
@@ -574,7 +646,7 @@ fn a_late_answer_leaves_other_dialogs_and_newer_words_alone() {
 
 #[test]
 fn an_older_look_never_replaces_a_newer_one() {
-    let mut h = harness(sample(Theme::Light), Theme::Light, TALL);
+    let mut h = harness(sample(), TALL);
     let take = |h: &mut Harness<'static, App>, at: u64, event: Event| {
         let ctx = h.ctx.clone();
         h.state_mut().take(&ctx, Message { op: 0, at, event });
@@ -585,24 +657,24 @@ fn an_older_look_never_replaces_a_newer_one() {
     h.get_by_label("Show ChatGPT, Client");
     take(&mut h, 8, Event::States(Err(Error::Launch("Old trouble.".into()))));
     assert!(!has(&h, "Not sure"));
-    take(&mut h, 20, Event::Loaded(Ok(Box::new(snapshot(Theme::Light, accounts()[..2].to_vec())))));
-    take(&mut h, 19, Event::Loaded(Ok(Box::new(snapshot(Theme::Light, accounts())))));
+    take(&mut h, 20, Event::Loaded(Ok(Box::new(snapshot(accounts()[..2].to_vec())))));
+    take(&mut h, 19, Event::Loaded(Ok(Box::new(snapshot(accounts())))));
     assert!(!has(&h, "Client"));
 
     // A setting that is still being saved is newer than any list.
     let big = Settings { text_scale: 1.1, reduce_motion: true, ..Settings::default() };
     act(&mut h, Action::Settings(big));
-    take(&mut h, 21, Event::Loaded(Ok(Box::new(snapshot(Theme::Light, accounts())))));
+    take(&mut h, 21, Event::Loaded(Ok(Box::new(snapshot(accounts())))));
     act(&mut h, Action::Go(Page::Settings));
     assert!(has(&h, "110%"));
 }
 
 #[test]
 fn nothing_is_called_closed_before_it_was_looked_at() {
-    let app = App::preview(snapshot(Theme::Light, accounts()), HashMap::new(), &[]);
-    let mut h = harness(app, Theme::Light, TALL);
+    let app = App::preview(snapshot(accounts()), HashMap::new(), &[]);
+    let mut h = harness(app, TALL);
     assert_eq!(h.query_all_by_label("Checking").count(), 5);
-    assert!(h.query_by_label("Open everything").is_none());
+    assert!(by_id(&h, "open-ready").is_none());
     click(&mut h, "More for Claude, Work");
     assert!(h.get_by_label("Remove (not sure if open)").accesskit_node().is_disabled());
     press(&mut h, Key::Escape);
@@ -610,29 +682,31 @@ fn nothing_is_called_closed_before_it_was_looked_at() {
     assert!(has(&h, "Not sure if it is open. Scan unavailable"));
     tell(&mut h, Event::States(Ok(states(&[1], 5))));
     h.get_by_label("Show Claude, Personal");
-    h.get_by_label("Open everything");
+    by_id(&h, "open-ready").expect("the others are closed for certain now");
 }
 
 #[test]
 fn copies_stay_in_reach_when_their_app_is_gone() {
-    let mut snap = snapshot(Theme::Light, accounts());
+    let mut snap = snapshot(accounts());
     snap.installed.retain(|i| i.adapter.id != "chatgpt-desktop");
-    let mut h = harness(App::preview(snap, states(&[], 5), &[]), Theme::Light, TALL);
-    assert!(has(&h, "Not available at the moment") && has(&h, "ChatGPT was not found on this computer."));
+    let mut h = harness(App::preview(snap, states(&[], 5), &[]), TALL);
+    assert!(has(&h, "ChatGPT was not found on this computer."));
     picture(&mut h, "app-gone");
     assert!(h.get_by_label("Open ChatGPT, Client").accesskit_node().is_disabled());
     click(&mut h, "More for ChatGPT, Client");
-    for words in ["Rename", "Details", "Put away", "Remove…"] {
+    for words in ["Rename", "Put away", "Remove…"] {
         assert!(!h.get_by_label(words).accesskit_node().is_disabled(), "{words}");
     }
-    click(&mut h, "Details");
+    press(&mut h, Key::Escape);
+    click(&mut h, "Details of ChatGPT, Client");
     tell(&mut h, Event::Size(id(4), 1_500_000_000));
     assert!(has(&h, "1.5 GB") && has(&h, "Not found on this computer"));
-    click(&mut h, "Done");
+    picture(&mut h, "details-drawer");
+    click(&mut h, "Close details");
     // Nothing that opens several at once touches them.
     act(&mut h, Action::Go(Page::Accounts));
-    click(&mut h, "Open everything");
-    tell(&mut h, Event::States(Ok(states(&[1, 2, 5], 5))));
+    click_id(&mut h, "open-ready");
+    assert_eq!(opening(&h), 3);
     assert!(!h.query_all_by_label_contains("Opening… ChatGPT").any(|_| true));
 }
 
@@ -646,20 +720,29 @@ fn only_checked_and_confirmed_copies_open_together() {
     let mut updated = account(6, "claude-desktop", "Updated", ProfileColor::Red, ProfileIcon::Star);
     updated.check.as_mut().unwrap().app_version = "0.9".into();
     list.push(updated);
-    let mut h = harness(App::preview(snapshot(Theme::Light, list), states(&[], 6), &[]), Theme::Light, TALL);
+    let mut h = harness(App::preview(snapshot(list), states(&[], 6), &[]), TALL);
     for words in [
-        "Not open. Account not confirmed yet",
-        "Not open. Checked when it opens",
-        "Not open. Showed the wrong account",
-        "Not open. Its own folder was not confirmed",
-        "Not open. Checked again when it opens",
+        "Account not confirmed yet",
+        "Checked when it opens",
+        "Showed the wrong account",
+        "Its own folder was not confirmed",
+        "Checked again when it opens",
     ] {
         assert!(has(&h, words), "{words}");
     }
-    assert_eq!(h.query_all_by_label_contains("Seen using its own folder").count(), 1);
+    // Two facts, each only where it is true: what was seen, and what the person said.
+    for (n, folder, account) in
+        [(1, true, false), (2, false, true), (3, true, false), (4, false, true), (5, true, true)]
+    {
+        act(&mut h, Action::Details(id(n)));
+        assert_eq!(has(&h, "Folder checked"), folder && n != 2, "{n}");
+        assert_eq!(has(&h, "Account confirmed by you"), account, "{n}");
+        press(&mut h, Key::Escape);
+    }
     picture(&mut h, "remarks");
-    click(&mut h, "Open everything");
-    assert_eq!(h.query_all_by_label_contains("Opening… ").count(), 2, "the good one and the updated one");
+    // The updated one may, because another copy was seen with the new version already.
+    click_id(&mut h, "open-ready");
+    assert_eq!(opening(&h), 2, "the good one and the updated one");
 }
 
 #[test]
@@ -672,7 +755,7 @@ fn many_copies_can_be_searched_and_filtered() {
         list.push(p);
     }
     list[1].label = "فاطمہ".into();
-    let mut h = harness(App::preview(snapshot(Theme::Light, list), states(&[1, 20], 110), &[]), Theme::Light, NORMAL);
+    let mut h = harness(App::preview(snapshot(list), states(&[1, 20], 110), &[]), NORMAL);
     let begin = std::time::Instant::now();
     h.run_steps(30);
     eprintln!("a frame with 105 copies: {:?}", begin.elapsed() / 30);
@@ -681,9 +764,9 @@ fn many_copies_can_be_searched_and_filtered() {
         if h.query_by_label("Empty the search").is_some() {
             click(h, "Empty the search");
         }
-        h.get_by_label("Search your copies").focus();
+        h.get_by_label("Search profiles").focus();
         h.run_steps(2);
-        h.get_by_label("Search your copies").type_text(words);
+        h.get_by_label("Search profiles").type_text(words);
         h.run_steps(4);
     };
     assert_eq!(rows(&h), 105);
@@ -695,19 +778,24 @@ fn many_copies_can_be_searched_and_filtered() {
     find(&mut h, "فاطمہ");
     assert_eq!(rows(&h), 1);
     find(&mut h, "nobody");
-    assert!(has(&h, "No copy has that name."));
+    assert!(has(&h, "No profile has that name."));
     click(&mut h, "Empty the search");
-    click(&mut h, "Show: Open");
+    act(&mut h, Action::ShowSection(Section::Running));
     assert_eq!(rows(&h), 2);
-    click(&mut h, "Show: Recent");
-    assert_eq!(rows(&h), 12);
-    h.get_by_label("Show Claude, Personal");
+    act(&mut h, Action::ShowSection(Section::All));
+    click_id(&mut h, "sort");
+    click_id(&mut h, "sort.recent");
+    let order: Vec<String> =
+        h.query_all_by_label_contains("Details of ").filter_map(|n| n.accesskit_node().label()).collect();
+    assert_eq!(order.len(), 105);
+    assert!(order[..5].iter().any(|n| n.ends_with("Claude, Personal")), "the ones used last come first");
+    assert!(order[5].ends_with("Client 109") && order[104].ends_with("Client 10"));
     picture(&mut h, "recent");
 }
 
 #[test]
 fn put_away_copies_can_come_back() {
-    let mut h = harness(sample(Theme::Light), Theme::Light, TALL);
+    let mut h = harness(sample(), TALL);
     click(&mut h, "More for ChatGPT, Client");
     click(&mut h, "Put away");
     assert_eq!(sent(&h, "put away"), 1);
@@ -716,11 +804,12 @@ fn put_away_copies_can_come_back() {
     click(&mut h, "Undo");
     assert_eq!(sent(&h, "restore"), 1);
 
-    let mut snap = snapshot(Theme::Light, accounts()[..3].to_vec());
-    let aside = |n: usize, why, seen| SetAside { profile: accounts()[n].clone(), since: 1, why, seen };
+    let mut snap = snapshot(accounts()[..3].to_vec());
+    let aside =
+        |n: usize, why, seen| SetAside { profile: accounts()[n].clone(), since: 1, why, seen, contested: false };
     snap.metadata.set_aside = vec![aside(3, Why::Archived, false), aside(4, Why::SameFolder, false)];
     snap.metadata.recovered = Some(now() - 7200);
-    let mut h = harness(App::preview(snap, states(&[], 5), &[]), Theme::Light, vec2(860.0, 1300.0));
+    let mut h = harness(App::preview(snap, states(&[], 5), &[]), vec2(860.0, 1300.0));
     for words in ["backup from 2 hours ago", "1 copy was archived before version 0.3", "named the same folder"] {
         assert!(has(&h, words), "{words}");
     }
@@ -731,7 +820,7 @@ fn put_away_copies_can_come_back() {
     assert_eq!(sent(&h, "restore"), 1);
     click(&mut h, "More for Grok Build, Work");
     click(&mut h, "Remove…");
-    assert!(has(&h, "Remove Grok Build, Work?"));
+    assert!(has(&h, "Remove Grok Build, Work?") && has(&h, "Its data, including the login on this computer"));
     click(&mut h, "Keep it");
     click(&mut h, "Got it");
     assert!(!has(&h, "backup from") && !has(&h, "archived before") && sent(&h, "seen") == 1);
@@ -739,27 +828,27 @@ fn put_away_copies_can_come_back() {
 
 #[test]
 fn a_missing_or_damaged_list_is_a_question_not_an_empty_window() {
-    let mut h = harness(sample(Theme::Light), Theme::Light, NORMAL);
-    let lost = |damaged, backup| Event::Loaded(Err(Error::Recover(Recovery { damaged, backup })));
+    let mut h = harness(sample(), NORMAL);
+    let lost = |damaged, backup| Event::Loaded(Err(Error::Recover(Recovery { damaged, backup, stamp: 1 })));
     tell(&mut h, lost(false, Some((now() - 3 * 86_400, 4))));
-    assert!(has(&h, "Your list of copies is missing") && has(&h, "backup from 3 days ago with 4 copies"));
-    assert!(!has(&h, "Claude, Work") && !has(&h, "Open everything"), "nothing from before can be clicked");
+    assert!(has(&h, "Your list of profiles is missing") && has(&h, "backup from 3 days ago with 4 profiles"));
+    assert!(!has(&h, "Claude, Work") && by_id(&h, "open-ready").is_none(), "nothing from before can be clicked");
     picture(&mut h, "recovery");
     click(&mut h, "Use the backup");
     act(&mut h, Action::Recover { use_backup: false });
     assert_eq!(sent(&h, "recover"), 1, "one answer");
     tell(&mut h, lost(true, None));
-    assert!(has(&h, "Your list of copies is damaged") && h.query_by_label("Use the backup").is_none());
+    assert!(has(&h, "Your list of profiles is damaged") && h.query_by_label("Use the backup").is_none());
     click(&mut h, "Start with an empty list");
     assert_eq!(sent(&h, "recover"), 2);
-    tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(Theme::Light, vec![])))));
-    assert!(has(&h, "Choose how many copies you want."));
+    tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(vec![])))));
+    assert!(has(&h, "Choose an app and how many copies you want."));
 }
 
 #[test]
 fn little_memory_and_half_made_batches_are_explained() {
-    let mut h = harness(sample(Theme::Light), Theme::Light, TALL);
-    click(&mut h, "Open everything");
+    let mut h = harness(sample(), TALL);
+    click_id(&mut h, "open-ready");
     tell(&mut h, Event::Held(vec![id(4), id(5)], 700_000_000));
     assert!(has(&h, "Only 700.0 MB of memory is free, so 2 copies were not opened."));
     assert!(h.query_by_label("Open ChatGPT, Client").is_some(), "no longer opening");
@@ -767,7 +856,10 @@ fn little_memory_and_half_made_batches_are_explained() {
     click(&mut h, "Open them anyway");
     assert_eq!(sent(&h, "open"), 2);
 
+    let mut list = accounts();
+    list.extend([new_copy(6, "claude-desktop", "Claude 2"), new_copy(7, "claude-desktop", "Claude 3")]);
     click(&mut h, "Open new copy of Claude");
+    tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(list)))));
     let made = vec![
         Ok(new_copy(6, "claude-desktop", "Claude 2")),
         Ok(new_copy(7, "claude-desktop", "Claude 3")),
@@ -780,7 +872,7 @@ fn little_memory_and_half_made_batches_are_explained() {
 
 #[test]
 fn a_copy_without_its_folder_or_without_proof_asks_what_to_do() {
-    let mut h = harness(sample(Theme::Light), Theme::Light, TALL);
+    let mut h = harness(sample(), TALL);
     click(&mut h, "Open ChatGPT, Client");
     tell(&mut h, Event::Opened(id(4), Err(Error::FolderMissing("Client".into()))));
     assert!(has(&h, "RunApart did not make a new one."));
@@ -794,4 +886,329 @@ fn a_copy_without_its_folder_or_without_proof_asks_what_to_do() {
     picture(&mut h, "unconfirmed");
     click(&mut h, "Wrong account");
     assert_eq!(sent(&h, "sign-in"), 1);
+}
+
+// ---- What the review of 0.3.1 found, kept as tests ---------------------------------------------
+
+/// A9: every request has its own number, wherever it was made, and only its owner is answered.
+#[test]
+fn review31_tray_busy_must_not_consume_window_reply() {
+    for first in [Error::Busy("Client".into()), Error::Launch("Something else.".into())] {
+        let mut h = harness(sample(), TALL);
+        click(&mut h, "Open ChatGPT, Client");
+        let op = last(&h, "open");
+        assert_ne!(op, 0);
+        answer(&mut h, 0, Event::Opened(id(4), Err(first)));
+        assert!(h.query_by_label("Opening… ChatGPT, Client").is_some());
+        answer(&mut h, op, Event::Opened(id(4), Err(Error::FolderMissing("Client".into()))));
+        assert!(has(&h, "Start with an empty folder"), "the genuine result was lost after another reply");
+        // The other order: what comes too late changes nothing either.
+        answer(&mut h, 0, Event::Opened(id(4), Ok(Opened::Started(1))));
+        assert!(has(&h, "Start with an empty folder"));
+    }
+}
+
+/// A9: one that starts in the menu bar is shown in the window, with its result.
+#[test]
+fn a_start_from_the_menu_bar_has_one_result_too() {
+    let mut h = harness(sample(), TALL);
+    answer(&mut h, 900, Event::Opening(id(4)));
+    assert!(h.query_by_label("Opening… ChatGPT, Client").is_some());
+    act(&mut h, Action::Open(vec![id(4)]));
+    assert_eq!(sent(&h, "open"), 0, "it is being opened already");
+    answer(&mut h, 900, Event::Opened(id(4), Ok(Opened::Unconfirmed(4))));
+    assert!(has(&h, "did not see it use its own folder this time"));
+}
+
+/// A8: only the memory is overruled. What changed while the question was open counts.
+#[test]
+fn review31_held_batch_rechecks_wrong_account() {
+    for change in 0..5 {
+        let mut h = harness(sample(), TALL);
+        click_id(&mut h, "open-ready");
+        tell(&mut h, Event::Held(vec![id(4), id(5)], 700_000_000));
+        let mut list = accounts();
+        let mut snap = snapshot(Vec::new());
+        match change {
+            0 => list[3].sign_in = SignIn::WrongWindow,
+            1 => drop(list.remove(3)),
+            2 => list[3].check.as_mut().unwrap().kept = false,
+            3 => list[3].check.as_mut().unwrap().app_version = "0.9".into(),
+            _ => {
+                let mut other = list[3].clone();
+                other.id = id(77);
+                let aside = SetAside { profile: other, since: 1, why: Why::SameFolder, seen: true, contested: true };
+                snap.metadata.set_aside = vec![aside];
+                list[3].dir = "sharedfoldr".into();
+                snap.metadata.set_aside[0].profile.dir = "SHAREDFOLDR".into();
+            }
+        }
+        if change == 3 {
+            // The other one of this app was not looked at with the new version either.
+            list[2].check.as_mut().unwrap().app_version = "0.9".into();
+        }
+        snap.metadata.profiles = list;
+        tell(&mut h, Event::Loaded(Ok(Box::new(snap))));
+        click_id(&mut h, "held.open");
+        assert!(!has(&h, "Opening… ChatGPT, Client"), "change {change}: the memory was all that was overruled");
+        assert!(has(&h, "Opening… Grok Build, Work"), "change {change}: the other one is still fine");
+        assert_eq!(has(&h, "Not opened with the others."), change != 1, "change {change} is explained");
+        if change == 0 {
+            // Putting it right by itself is still possible.
+            click(&mut h, "Open it by itself");
+            assert!(has(&h, "Opening… ChatGPT, Client"));
+        }
+    }
+}
+
+/// A10: one line for signing in, however many clicks made the copies.
+#[test]
+fn review31_two_batches_keep_one_sign_in_at_a_time() {
+    let mut h = harness(App::preview(snapshot(vec![]), HashMap::new(), &[]), TALL);
+    let copy = |n| new_copy(n, "claude-desktop", &format!("Claude {n}"));
+    let list = |n: u128| Event::Loaded(Ok(Box::new(snapshot((1..=n).map(copy).collect()))));
+    for n in 1..=3 {
+        click(&mut h, "Open new copy of Claude");
+        tell(&mut h, list(n));
+        tell(&mut h, Event::Created("claude-desktop", vec![Ok(copy(n))]));
+        if n == 1 {
+            tell(&mut h, Event::States(Ok(states(&[1], 1))));
+            tell(&mut h, Event::Opened(id(1), Ok(Opened::Started(1))));
+            assert!(has(&h, "Sign in to the new Claude window."));
+        }
+        assert_eq!((sent(&h, "create"), sent(&h, "open")), (n as usize, 1), "one window until it is signed in");
+    }
+    assert!(has(&h, "Sign in to Claude 1, then the next one opens. 2 more copies waiting."));
+    // Another app is not held up by it.
+    click(&mut h, "Open new copy of ChatGPT");
+    let other = new_copy(9, "chatgpt-desktop", "ChatGPT 2");
+    tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(vec![copy(1), copy(2), copy(3), other.clone()])))));
+    tell(&mut h, Event::Created("chatgpt-desktop", vec![Ok(other)]));
+    assert_eq!(sent(&h, "open"), 2);
+    // An answer that could not be saved changes nothing, and says so where it was given.
+    click(&mut h, "I am signed in");
+    tell(&mut h, Event::SignInSaved(id(1), Err(Error::Blocked("The disk is full.".into()))));
+    assert_eq!(sent(&h, "open"), 2);
+    assert!(has(&h, "Your answer was not saved. The disk is full."));
+    picture(&mut h, "queue-not-saved");
+}
+
+/// A10: what else can happen to the one whose turn it is.
+#[test]
+fn the_line_goes_on_after_closing_removing_and_a_restart() {
+    let copy = |n| new_copy(n, "claude-desktop", &format!("Claude {n}"));
+    let list = |ns: &[u128]| Event::Loaded(Ok(Box::new(snapshot(ns.iter().map(|n| copy(*n)).collect()))));
+    let mut h = harness(App::preview(snapshot(vec![]), HashMap::new(), &[]), TALL);
+    act(&mut h, Action::New("claude-desktop"));
+    tell(&mut h, list(&[1, 2, 3, 4]));
+    tell(&mut h, Event::Created("claude-desktop", (1..=4).map(|n| Ok(copy(n))).collect()));
+    tell(&mut h, Event::States(Ok(states(&[1], 4))));
+    tell(&mut h, Event::Opened(id(1), Ok(Opened::Started(1))));
+    // Closed by hand before the person said anything: not signed in, so the others wait.
+    tell(&mut h, Event::States(Ok(states(&[], 4))));
+    assert_eq!(sent(&h, "open"), 1);
+    assert!(has(&h, "Claude 1 was closed before you confirmed its account. 3 more copies waiting."));
+    picture(&mut h, "queue-closed");
+    // Removed: nobody is in the way any more.
+    tell(&mut h, list(&[2, 3, 4]));
+    assert_eq!(sent(&h, "open"), 2);
+    tell(&mut h, Event::Opened(id(2), Err(Error::Launch("It closed again.".into()))));
+    assert!(has(&h, "Paused, because Claude 2 needs a look first. 2 more copies waiting."));
+    click(&mut h, "Try again");
+    tell(&mut h, Event::States(Ok(states(&[2], 4))));
+    tell(&mut h, Event::Opened(id(2), Ok(Opened::Started(2))));
+    assert!(has(&h, "Sign in to Claude 2, then the next one opens."), "no trouble, no pause");
+    click_id(&mut h, "queue.cancel.claude-desktop");
+    assert!(!has(&h, "waiting"));
+    h.get_by_label("Open Claude 3");
+
+    // After a restart nothing opens by itself, and the line is still known.
+    let mut h = harness(App::starting(), TALL);
+    tell(&mut h, list(&[1, 2]));
+    tell(&mut h, Event::States(Ok(states(&[], 2))));
+    assert_eq!(sent(&h, "open"), 0);
+    assert!(has(&h, "2 copies were never opened."));
+    click_id(&mut h, "queue.next.claude-desktop");
+    assert_eq!(sent(&h, "open"), 1);
+}
+
+/// An account that was confirmed can be doubted again, and then it no longer starts with others.
+#[test]
+fn a_confirmed_account_can_be_taken_back() {
+    for (entry, words) in
+        [("Check account again", "Account not confirmed yet"), ("Wrong account", "Showed the wrong account")]
+    {
+        let mut h = harness(sample(), TALL);
+        by_id(&h, "open-ready").expect("two are ready");
+        click(&mut h, "More for ChatGPT, Client");
+        click(&mut h, entry);
+        assert_eq!(sent(&h, "sign-in"), 1);
+        assert!(has(&h, words), "{words}");
+        assert!(by_id(&h, "open-ready").is_none(), "at once, not only when it is saved");
+        act(&mut h, Action::OpenTogether(vec![id(5)]));
+        tell(&mut h, Event::SignInSaved(id(4), Err(Error::Blocked("The disk is full.".into()))));
+        assert!(has(&h, "Your answer was not saved."));
+    }
+}
+
+/// After an update one is tried before several start by themselves.
+#[test]
+fn an_update_asks_for_one_look_first() {
+    let mut list = accounts();
+    for p in &mut list[..2] {
+        p.check.as_mut().unwrap().app_version = "0.9".into();
+    }
+    let mut h = harness(App::preview(snapshot(list.clone()), states(&[], 5), &[]), TALL);
+    assert!(has(&h, "Open one by itself first."));
+    h.get_by_label("Open 3 ready profiles");
+    picture(&mut h, "updated");
+    click_id(&mut h, "check.claude-desktop");
+    assert_eq!(sent(&h, "open"), 1);
+    list[1].check.as_mut().unwrap().app_version = "1.0".into();
+    tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(list)))));
+    assert!(!has(&h, "Open one by itself first."));
+}
+
+/// A6 and A1: what is half removed is in sight, and a dialog says when only a line goes.
+#[test]
+fn half_removed_copies_and_shared_folders_are_explained() {
+    let mut snap = snapshot(accounts()[..2].to_vec());
+    let removal = |n: usize, begun| Removal { profile: accounts()[n].clone(), aside: None, permanently: true, begun };
+    snap.metadata.removing = vec![removal(2, true)];
+    let mut left = accounts()[3].clone();
+    left.dir = "contested12".into();
+    snap.metadata.set_aside =
+        vec![SetAside { profile: left, since: 1, why: Why::SameFolder, seen: true, contested: true }];
+    let mut h = harness(App::preview(snap, states(&[], 5), &[]), TALL);
+    act(&mut h, Action::ShowSection(Section::Away));
+    assert!(has(&h, "Only partly deleted.") && has(&h, "Named the folder of another profile."));
+    picture(&mut h, "half-removed");
+    click(&mut h, "Finish removing ChatGPT, Personal");
+    assert_eq!(sent(&h, "finish"), 1);
+    click(&mut h, "More for ChatGPT, Client");
+    click(&mut h, "Remove…");
+    assert!(has(&h, "Only its line in the list goes.") && !has(&h, "Trash") && !has(&h, "Recycle Bin"));
+    picture(&mut h, "remove-line");
+    click_id(&mut h, "remove.go");
+    assert_eq!(sent(&h, "remove"), 1);
+}
+
+/// The states that matter, large. Each is checked for what must be obvious in it.
+#[test]
+fn every_state_that_matters() {
+    {
+        let save = |h: &mut Harness<'static, App>, name: &str| picture(h, &format!("state-{name}"));
+        let start = |profiles: Vec<Profile>, open: &[u128]| {
+            harness(App::preview(snapshot(profiles), states(open, 130), &["claude-desktop"]), LARGE)
+        };
+        let claude = |n: u128, label: &str| {
+            let color = ProfileColor::ALL[n as usize % ProfileColor::ALL.len()];
+            account(n, "claude-desktop", label, color, ProfileIcon::Letter)
+        };
+
+        let mut h = start(vec![], &[]);
+        assert!(has(&h, "Several accounts, side by side"));
+        save(&mut h, "first");
+
+        let three = vec![claude(1, "Personal"), claude(2, "Work"), claude(3, "Client North")];
+        let mut h = start(three.clone(), &[1, 2, 3]);
+        assert!(has(&h, "3 profiles running"));
+        save(&mut h, "three");
+
+        let mut h = start(accounts(), &[1, 2, 3]);
+        save(&mut h, "mixed");
+        click(&mut h, "Details of Claude, Work");
+        tell(&mut h, Event::Size(id(2), 1_240_000_000));
+        assert!(has(&h, "Account confirmed by you") && has(&h, "RunApart cannot see which account it is."));
+        assert!(h.query_by_label("Close details").is_some());
+        save(&mut h, "details");
+        press(&mut h, Key::Escape);
+        assert!(h.query_by_label("Close details").is_none());
+        click(&mut h, "Show as: Cards");
+        save(&mut h, "cards");
+        click(&mut h, "More for ChatGPT, Client");
+        save(&mut h, "menu");
+        click(&mut h, "Remove…");
+        tell(&mut h, Event::Size(id(4), 420_000_000));
+        save(&mut h, "removal");
+
+        let mut many = accounts();
+        many.extend((10..105).map(|n| {
+            let app = ["claude-desktop", "chatgpt-desktop", "cursor"][n as usize % 3];
+            account(n, app, &format!("Client {n}"), ProfileColor::ALL[n as usize % 8], ProfileIcon::Letter)
+        }));
+        let mut h = start(many, &[1, 2, 14, 20]);
+        assert!(has(&h, "4 profiles running") && has(&h, "Open 96 ready profiles"));
+        save(&mut h, "hundred");
+
+        let mut line = three.clone();
+        line.truncate(1);
+        line.extend((2..=4).map(|n| new_copy(n, "claude-desktop", &format!("Claude {n}"))));
+        let mut h = start(vec![three[0].clone()], &[1]);
+        act(&mut h, Action::New("claude-desktop"));
+        tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(line.clone())))));
+        tell(&mut h, Event::Created("claude-desktop", line[1..].iter().cloned().map(Ok).collect()));
+        tell(&mut h, Event::States(Ok(states(&[1, 2], 130))));
+        tell(&mut h, Event::Opened(id(2), Ok(Opened::Started(2))));
+        assert!(has(&h, "Next steps") && has(&h, "Sign in to Claude 2, then the next one opens."));
+        save(&mut h, "queue");
+        click(&mut h, "Wrong account");
+        assert!(has(&h, "Paused, because Claude 2 showed the wrong account."));
+        // Nothing runs out of the panel, also not where two buttons do not fit side by side.
+        let stop = h.get_by_label_contains("Don't open the rest").rect();
+        assert!(stop.right() <= LARGE.x - 16.0, "{stop:?}");
+        save(&mut h, "wrong-account");
+
+        let recovery = Recovery { damaged: true, backup: Some((now() - 7200, 5)), stamp: 1 };
+        tell(&mut h, Event::Loaded(Err(Error::Recover(recovery))));
+        assert!(has(&h, "Nothing is deleted either way."));
+        save(&mut h, "recovery");
+    }
+}
+
+// ---- What the review of 0.3.0 found, kept as reported -------------------------------------------
+
+#[test]
+fn audit_busy_cannot_turn_trash_into_permanent_delete() {
+    let mut h = harness(sample(), TALL);
+    click(&mut h, "More for ChatGPT, Client");
+    click(&mut h, "Remove…");
+    h.get_by_label_contains("Move to").click();
+    h.run_steps(4);
+    tell(&mut h, Event::Removed(id(4), Err(Error::Busy("Client".into()))));
+    assert!(!has(&h, "for good"), "busy state promoted to permanent deletion");
+}
+
+#[test]
+fn audit_uninstalled_app_profile_visible_for_management() {
+    let mut snap = snapshot(accounts());
+    snap.installed.retain(|i| i.adapter.id != "chatgpt-desktop");
+    let h = harness(App::preview(snap, HashMap::new(), &[]), TALL);
+    assert!(has(&h, "More for ChatGPT, Client"), "saved profile is missing from management");
+}
+
+#[test]
+fn audit_unavailable_process_table_not_closed() {
+    let mut h = harness(App::preview(snapshot(accounts()), HashMap::new(), &[]), TALL);
+    tell(&mut h, Event::States(Err(Error::Launch("Scan unavailable".into()))));
+    assert!(has(&h, "Scan unavailable") || has(&h, "Not sure"), "first scan error hidden");
+}
+
+#[test]
+fn audit_rename_reply_does_not_discard_another_draft() {
+    let mut h = harness(sample(), TALL);
+    click(&mut h, "More for ChatGPT, Client");
+    click(&mut h, "Rename");
+    h.get_by_label("Name of this profile").type_text("Client North");
+    h.run_steps(4);
+    press(&mut h, Key::Enter);
+    assert_eq!(sent(&h, "rename"), 1);
+    press(&mut h, Key::Escape);
+    assert!(h.query_by_label("Name of this profile").is_none());
+    click(&mut h, "More for Claude, Work");
+    click(&mut h, "Rename");
+    h.get_by_label("Name of this profile").type_text("Unfinished");
+    h.run_steps(4);
+    tell(&mut h, Event::Renamed(Ok(())));
+    assert!(has(&h, "Name of this profile"), "reply for ChatGPT closed Claude edit");
 }

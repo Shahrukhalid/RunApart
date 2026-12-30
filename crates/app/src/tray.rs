@@ -1,7 +1,6 @@
 //! Menu bar (macOS) and notification area (Windows): what is open, and the accounts used last.
 
-use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use eframe::egui::{Context, ViewportCommand};
 use runapart_core::adapter;
@@ -51,27 +50,28 @@ impl Tray {
         let tray = tray.with_icon(picture);
         let icon = tray.build().ok()?;
         let ctx = ctx.clone();
-        let busy: Arc<Mutex<HashSet<Uuid>>> = Arc::default();
         MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| match event.id.0.as_str() {
             SHOW => show(&ctx),
             QUIT => ctx.send_viewport_cmd(ViewportCommand::Close),
             id => {
                 let Ok(id) = id.parse::<Uuid>() else { return };
-                let (engine, ctx, busy, reply) = (engine.clone(), ctx.clone(), Arc::clone(&busy), reply.clone());
-                if busy.lock().is_ok_and(|mut b| !b.insert(id)) {
+                let op = reply.requests.number();
+                // Being opened already, from here or from the window. That request has the answer.
+                if !reply.requests.take(id, op) {
                     return;
                 }
+                let (engine, ctx, reply) = (engine.clone(), ctx.clone(), reply.for_request(op));
+                reply.tell(Event::Opening(id));
                 std::thread::spawn(move || {
                     let result = engine.open(id);
                     // Anything that needs an answer is handled in the window, which says why.
                     let fine = matches!(result, Ok(Opened::Started(_) | Opened::AlreadyOpen));
+                    reply.loaded(&engine);
                     reply.look(&engine);
+                    reply.requests.release(id, op);
                     reply.tell(Event::Opened(id, result));
                     if !fine {
                         show(&ctx);
-                    }
-                    if let Ok(mut busy) = busy.lock() {
-                        busy.remove(&id);
                     }
                 });
             }

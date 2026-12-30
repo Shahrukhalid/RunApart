@@ -66,6 +66,8 @@ pub struct Adapter {
     /// Inside the copy's folder. Each must hold something soon after the start, or the app ignored
     /// its folder and could be showing the normal account.
     pub proof: &'static [&'static str],
+    /// Where its maker offers it.
+    pub website: &'static str,
     /// What to know when signing in.
     pub sign_in: &'static str,
     /// What to know about the copies: what they still have in common, or what is new in each.
@@ -99,6 +101,7 @@ pub const ADAPTERS: &[Adapter] = &[
         // The second one is for Claude Code inside the app.
         env: &[("CLAUDE_USER_DATA_DIR", Value::Data), ("CLAUDE_CONFIG_DIR", Value::Home)],
         proof: &["d"],
+        website: "https://claude.ai/download",
         sign_in: "Use your email address, not Google. Open the emailed link on your phone and type the code it shows into this window. Opened on this computer, the link can sign in another Claude that is open.",
         shared: "Claude Code inside this copy starts fresh too, with its own sessions, memory and settings.",
     },
@@ -126,6 +129,7 @@ pub const ADAPTERS: &[Adapter] = &[
             ("CODEX_SPARKLE_ENABLED", Value::Text("false")),
         ],
         proof: &["d", "h"],
+        website: "https://chatgpt.com/download",
         sign_in: ONE_AT_A_TIME,
         shared: "The ChatGPT browser extension connects to the copy that was opened last. Open your normal ChatGPT again to give it back.",
     },
@@ -144,6 +148,7 @@ pub const ADAPTERS: &[Adapter] = &[
         hands_over: false,
         env: &[],
         proof: &["d"],
+        website: "https://antigravity.google/download",
         sign_in: ONE_AT_A_TIME,
         shared: ONE_GOOGLE_LOGIN,
     },
@@ -162,6 +167,7 @@ pub const ADAPTERS: &[Adapter] = &[
         hands_over: false,
         env: &[],
         proof: &["d"],
+        website: "https://antigravity.google/download",
         sign_in: ONE_AT_A_TIME,
         shared: ONE_GOOGLE_LOGIN,
     },
@@ -181,6 +187,7 @@ pub const ADAPTERS: &[Adapter] = &[
         hands_over: false,
         env: &[],
         proof: &["d"],
+        website: "https://cursor.com/download",
         sign_in: ONE_AT_A_TIME,
         shared: "Rules and tool connections in the .cursor folder of your home folder are used by every copy.",
     },
@@ -202,6 +209,7 @@ pub const ADAPTERS: &[Adapter] = &[
         hands_over: false,
         env: &[("COPILOT_HOME", Value::Home)],
         proof: &["d"],
+        website: "https://code.visualstudio.com/download",
         sign_in: ONE_AT_A_TIME,
         shared: "Some extensions keep files in your home folder, which every copy uses.",
     },

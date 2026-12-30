@@ -19,7 +19,7 @@ use linux as imp;
 
 pub use imp::{
     app_icon, ask_to_close, create_shortcut, focus, has_window, home_dir, local_data_dir, locate, opens_at_login,
-    reduce_motion, reveal, set_open_at_login, short_data_dir, signer, spawn,
+    reduce_motion, reduce_transparency, reveal, set_open_at_login, short_data_dir, signer, spawn,
 };
 
 /// What came of the wish to see a window.
@@ -31,6 +31,9 @@ pub enum Focus {
     /// It has a window, and the system did not bring it forward.
     Refused,
 }
+
+#[cfg(windows)]
+pub use imp::has_backdrop;
 
 pub fn os_and_arch() -> (&'static str, &'static str) {
     (std::env::consts::OS, std::env::consts::ARCH)
