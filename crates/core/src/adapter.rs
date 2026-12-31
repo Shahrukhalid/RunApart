@@ -108,6 +108,9 @@ pub struct Adapter {
     /// Asked again on the same folder, the app shows the window it hid in the notification area and
     /// starts nothing new. Only set where that was tried.
     pub hands_over: bool,
+    /// It writes a name over what it was started with. Then it is told by its number instead of by
+    /// its folder.
+    pub renames_itself: bool,
     pub env: &'static [(&'static str, Value)],
     /// Inside the copy's folder. Each must hold something soon after the start, or the app ignored
     /// its folder and could be showing the normal account.
@@ -149,6 +152,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["claude"],
         before_link: &["--"],
         hands_over: true,
+        renames_itself: false,
         // The second one is for Claude Code inside the app.
         env: &[("CLAUDE_USER_DATA_DIR", Value::Data), ("CLAUDE_CONFIG_DIR", Value::Home)],
         proof: &["d"],
@@ -178,6 +182,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &[],
         before_link: &[],
         hands_over: true,
+        renames_itself: false,
         env: &[
             ("CODEX_HOME", Value::Home),
             ("CODEX_ELECTRON_USER_DATA_PATH", Value::Data),
@@ -199,7 +204,7 @@ pub const ADAPTERS: &[Adapter] = &[
         }],
         linux: &[],
         extensions: false,
-        revision: 3,
+        revision: 4,
         accounts_tried: None,
         web: None,
         own_home: true,
@@ -207,6 +212,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["antigravity"],
         before_link: &["--"],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d", "h/.gemini"],
         website: "https://antigravity.google/download",
@@ -223,7 +229,7 @@ pub const ADAPTERS: &[Adapter] = &[
         }],
         linux: &[],
         extensions: true,
-        revision: 3,
+        revision: 4,
         accounts_tried: None,
         web: None,
         own_home: true,
@@ -231,6 +237,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["antigravity-ide"],
         before_link: &["--open-url", "--"],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d", "h/.gemini"],
         website: "https://antigravity.google/download",
@@ -256,6 +263,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["cursor"],
         before_link: &["--open-url", "--"],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://cursor.com/download",
@@ -283,6 +291,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["vscode"],
         before_link: &["--open-url", "--"],
         hands_over: false,
+        renames_itself: false,
         env: &[("COPILOT_HOME", Value::Home)],
         proof: &["d"],
         website: "https://code.visualstudio.com/download",
@@ -313,6 +322,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["devin", "windsurf"],
         before_link: &["--open-url", "--"],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://devin.ai/desktop",
@@ -334,6 +344,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &[],
         before_link: &[],
         hands_over: true,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://poe.com/download",
@@ -351,7 +362,7 @@ pub const ADAPTERS: &[Adapter] = &[
         }],
         linux: &[],
         extensions: false,
-        revision: 1,
+        revision: 2,
         accounts_tried: None,
         web: None,
         own_home: true,
@@ -359,6 +370,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["kimi", "kimi-work"],
         before_link: &["--"],
         hands_over: true,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://www.kimi.com/products/download",
@@ -383,6 +395,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["dsh"],
         before_link: &[],
         hands_over: false,
+        renames_itself: false,
         env: &[("DSH_HOME", Value::Home)],
         proof: &["d", "h"],
         website: "https://www.deepseek.com/en/download/",
@@ -407,6 +420,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &[],
         before_link: &[],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://gemini.google/desktop/",
@@ -431,6 +445,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["manus"],
         before_link: &[],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &[],
         website: "https://manus.im/desktop",
@@ -455,6 +470,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["gensparkaio"],
         before_link: &[],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://superapp.genspark.ai/",
@@ -479,6 +495,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["grokbot", "sand"],
         before_link: &["--"],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &[],
         website: "https://x.ai/bot",
@@ -503,6 +520,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["zcode"],
         before_link: &["--"],
         hands_over: false,
+        renames_itself: cfg!(target_os = "macos"),
         env: &[],
         proof: &[],
         website: "https://zcode.z.ai/en",
@@ -524,6 +542,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["qwen"],
         before_link: &[],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://qwen.ai/download",
@@ -548,6 +567,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["kiro"],
         before_link: &["--open-url", "--"],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://kiro.dev/downloads/",
@@ -572,6 +592,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["trae"],
         before_link: &["--open-url", "--"],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://www.trae.ai/download",
@@ -596,6 +617,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["qoder", "qoder-app"],
         before_link: &["--"],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &[],
         website: "https://qoder.com/download",
@@ -624,6 +646,7 @@ pub const ADAPTERS: &[Adapter] = &[
         links: &["replit"],
         before_link: &[],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://replit.com/desktop",
@@ -708,6 +731,7 @@ pub(crate) const fn web(
         before_link: &[],
         // Asked again on the same folder, the browser opens the window anew.
         hands_over: true,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: address,
@@ -755,6 +779,7 @@ pub struct LaunchPlan {
     /// Links to make first: what they lead to, and where they are.
     pub links: Vec<(PathBuf, PathBuf)>,
     pub proof: Vec<PathBuf>,
+    pub renames_itself: bool,
 }
 
 impl LaunchPlan {
@@ -770,6 +795,7 @@ impl LaunchPlan {
             create: Vec::new(),
             links: Vec::new(),
             proof: Vec::new(),
+            renames_itself: false,
         }
     }
 }
@@ -891,6 +917,7 @@ impl Adapter {
             args.push(flag("--shared-data-dir", &dir.join("s")));
         }
         let mut env: Vec<(String, OsString)> = Vec::new();
+        let mut links = Vec::new();
         for (name, value) in self.env {
             env.push((
                 (*name).to_owned(),
@@ -912,24 +939,22 @@ impl Adapter {
                 env.push(("SSH_CONNECTION".into(), "127.0.0.1 50000 127.0.0.1 22".into()));
                 env.push(("SSH_CLIENT".into(), "127.0.0.1 50000 22".into()));
             }
-            // Its terminal and Git go on with what the person set up. Both only read these.
             if let Some(home) = crate::platform::home_dir() {
+                // Its terminal and Git go on with what the person set up. Both only read these.
                 env.extend(settings_of(&home));
+                // The way to the system's password store, which stays where it is. Without it macOS
+                // reports that there is none.
+                if app.packaging == Packaging::MacBundle {
+                    links.push((home.join("Library/Keychains"), own_home.join("Library/Keychains")));
+                }
             }
         }
         let mut proof: Vec<PathBuf> =
             self.proof.iter().map(|p| p.split('/').fold(dir.to_owned(), |dir, part| dir.join(part))).collect();
-        let mut links = Vec::new();
         if let Some(name) = self.fixed_folder {
             let places = if app.packaging == Packaging::MacBundle {
-                let library = own_home.join("Library");
                 env.push(("CFFIXED_USER_HOME".into(), own_home.clone().into()));
-                // The way to the system's password store, which stays where it is. Without it macOS
-                // reports that there is none.
-                if let Some(home) = crate::platform::home_dir() {
-                    links.push((home.join("Library/Keychains"), library.join("Keychains")));
-                }
-                library.join("Application Support")
+                own_home.join("Library/Application Support")
             } else {
                 let places = own_home.join("AppData");
                 env.push(("APPDATA".into(), places.join("Roaming").into()));
@@ -958,6 +983,7 @@ impl Adapter {
             create,
             links,
             proof,
+            renames_itself: self.renames_itself,
         })
     }
 
@@ -1110,7 +1136,8 @@ mod tests {
         assert!(windows.links.is_empty() && value(&windows, "CFFIXED_USER_HOME").is_none());
         for other in ADAPTERS.iter().filter(|a| a.fixed_folder.is_none()) {
             let plan = other.plan(&app(Packaging::MacBundle, "", None), &dir).unwrap();
-            assert!(value(&plan, "CFFIXED_USER_HOME").is_none() && plan.links.is_empty(), "{}", other.id);
+            assert!(value(&plan, "CFFIXED_USER_HOME").is_none(), "{}", other.id);
+            assert!(plan.links.is_empty() || other.own_home, "{}", other.id);
         }
     }
 

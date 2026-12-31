@@ -90,6 +90,7 @@ impl Added {
             links: &[],
             before_link: &[],
             hands_over: false,
+            renames_itself: false,
             env: &[],
             proof: &["d"],
             website: "",

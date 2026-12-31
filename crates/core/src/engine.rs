@@ -463,7 +463,7 @@ impl Engine {
 
     pub fn look(&self) -> Result<Look> {
         let metadata = self.metadata()?;
-        let table = Table::scan()?;
+        let table = self.table(&metadata.profiles)?;
         let copies = metadata.profiles.iter().map(|p| (p.id, self.state_in(&table, p))).collect();
         let original = |adapter: &'static Adapter| {
             // A service has no normal app, only the person's own browser.
@@ -484,19 +484,38 @@ impl Engine {
         Ok(apps.iter().map(|app| app.adapter.id).filter(open).collect())
     }
 
+    /// What runs now, with the copies noted that can only be told by their number.
+    fn table<'a>(&self, profiles: impl IntoIterator<Item = &'a Profile>) -> Result<Table> {
+        let mut table = Table::scan()?;
+        for profile in profiles {
+            if adapter::get(&profile.app).is_some_and(|a| a.renames_itself)
+                && let Some(launch) = self.launch_of(profile)
+            {
+                table.knows(&launch.record, &self.programs_of(profile, Some(&launch)));
+            }
+        }
+        Ok(table)
+    }
+
+    /// Where the app of a copy may run from: where it is installed, and where it was started from.
+    fn programs_of(&self, profile: &Profile, launch: Option<&Launch>) -> Vec<PathBuf> {
+        let places = adapter::get(&profile.app).map(|a| self.places(a)).unwrap_or_default();
+        let places = places.into_iter().map(|app| app.executable).chain(launch.and_then(|l| l.exe.clone()));
+        places.flat_map(|exe| [paths::canonical(&exe).unwrap_or_else(|_| exe.clone()), exe]).collect()
+    }
+
     fn state_in(&self, table: &Table, profile: &Profile) -> RunState {
         let dir = match self.data().profile_dir(&profile.dir) {
             Ok(dir) => dir.join("d"),
             Err(e) => return RunState::Unknown(e.to_string()),
         };
         let launch = self.launch_of(profile);
-        let places = adapter::get(&profile.app).map(|a| self.places(a)).unwrap_or_default();
-        let programs: Vec<PathBuf> = places
-            .into_iter()
-            .map(|app| app.executable)
-            .chain(launch.as_ref().and_then(|l| l.exe.clone()))
-            .flat_map(|exe| [paths::canonical(&exe).unwrap_or_else(|_| exe.clone()), exe])
-            .collect();
+        if let Some(Launch { record, .. }) = &launch
+            && table.is_renamed(record)
+        {
+            return RunState::Running(record.pid);
+        }
+        let programs = self.programs_of(profile, launch.as_ref());
         let state = table.state_of(&dir, launch.as_ref().map(|l| &l.record), &programs);
         let mut lingering = self.lingering.lock().unwrap_or_else(PoisonError::into_inner);
         if matches!(state, RunState::Unknown(_)) && !self.left_behind(table, profile).is_empty() {
@@ -534,7 +553,7 @@ impl Engine {
     fn settled_state(&self, profile: &Profile) -> Result<RunState> {
         let begin = Instant::now();
         loop {
-            let state = self.state_in(&Table::scan()?, profile);
+            let state = self.state_in(&self.table([profile])?, profile);
             if !matches!(state, RunState::Unknown(_)) || begin.elapsed() > PATIENCE + Duration::from_secs(1) {
                 return Ok(state);
             }
@@ -594,8 +613,9 @@ impl Engine {
             return Err(Error::blocked(format!("{} has no app of its own. Use your browser.", adapter.name)));
         }
         let app = self.find(adapter, None)?;
-        let state =
-            || -> Result<RunState> { Ok(Table::scan()?.original(&app.executable, |dir| self.data().holds(dir))) };
+        let state = || -> Result<RunState> {
+            Ok(self.table(&self.metadata()?.profiles)?.original(&app.executable, |dir| self.data().holds(dir)))
+        };
         match state()? {
             RunState::Unknown(why) => return Err(Error::blocked(why)),
             RunState::Running(pid) => return self.show(adapter, &LaunchPlan::normal(&app), pid),
@@ -716,7 +736,7 @@ impl Engine {
     pub(crate) fn running(&self, id: Uuid) -> Result<Option<(process::Proc, Profile)>> {
         let metadata = self.metadata()?;
         let profile = metadata.profile(id).ok_or_else(missing)?;
-        let table = Table::scan()?;
+        let table = self.table([profile])?;
         match self.state_in(&table, profile) {
             RunState::Stopped => Ok(None),
             RunState::Unknown(why) => Err(Error::blocked(why)),
