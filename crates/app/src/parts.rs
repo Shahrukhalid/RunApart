@@ -522,16 +522,38 @@ fn tile(ui: &mut Ui, sample: &Draft, on: bool, label: &str) -> Response {
 }
 
 /// The app's own icon from this computer, or a neutral first letter. Never someone else's logo.
-pub fn app_icon(ui: &mut Ui, picture: Option<egui::TextureId>, app: &str, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    paint_app_icon(ui, rect, picture, app);
+/// How an app is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Art {
+    /// Its own icon.
+    Picture(egui::TextureId),
+    /// A service that a browser shows has none on this computer.
+    Tile(&'static str, Color32),
+    /// Not here, or not read yet: its first letter.
+    Letter,
 }
 
-pub fn paint_app_icon(ui: &Ui, rect: Rect, picture: Option<egui::TextureId>, app: &str) {
+pub fn app_icon(ui: &mut Ui, art: Art, app: &str, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    paint_app_icon(ui, rect, art, app);
+}
+
+pub fn paint_app_icon(ui: &Ui, rect: Rect, art: Art, app: &str) {
     let size = rect.width();
-    if let Some(id) = picture {
-        ui.painter().image(id, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        return;
+    match art {
+        Art::Picture(id) => {
+            ui.painter().image(id, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            return;
+        }
+        Art::Tile(letters, colour) => {
+            // As much free edge as the icons of apps have.
+            let tile = rect.shrink(size * 0.08);
+            ui.painter().rect_filled(tile, CornerRadius::same((size * 0.21) as u8), colour);
+            let font = theme::font(size * 0.38, theme::semibold());
+            ui.painter().text(tile.center(), Align2::CENTER_CENTER, letters, font, Color32::WHITE);
+            return;
+        }
+        Art::Letter => {}
     }
     let p = colors();
     ui.painter().rect(
@@ -546,7 +568,8 @@ pub fn paint_app_icon(ui: &Ui, rect: Rect, picture: Option<egui::TextureId>, app
 }
 
 /// One app among several to choose from. The chosen one has an edge and a tick, not only a colour.
-pub fn choice(ui: &mut Ui, on: bool, picture: Option<egui::TextureId>, label: &str, width: f32) -> Response {
+/// One that is not `here` can be chosen too, to learn how to get it.
+pub fn choice(ui: &mut Ui, on: bool, art: Art, label: &str, width: f32, here: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(width, 48.0), Sense::click());
     let (fill, edge) = match (on, response.hovered()) {
         (true, _) => (colors().hover, Stroke::new(2.0, colors().accent)),
@@ -554,9 +577,18 @@ pub fn choice(ui: &mut Ui, on: bool, picture: Option<egui::TextureId>, label: &s
         _ => (colors().button, Stroke::new(1.0, colors().control)),
     };
     ui.painter().rect(rect, theme::CONTROL_RADIUS, fill, edge, StrokeKind::Inside);
-    paint_app_icon(ui, Rect::from_center_size(rect.left_center() + vec2(26.0, 0.0), Vec2::splat(28.0)), picture, label);
+    paint_app_icon(ui, Rect::from_center_size(rect.left_center() + vec2(26.0, 0.0), Vec2::splat(28.0)), art, label);
     let at = rect.left_center() + vec2(50.0, 0.0);
-    ui.painter().text(at, Align2::LEFT_CENTER, label, TextStyle::Body.resolve(ui.style()), colors().ink);
+    let ink = if here { colors().ink } else { colors().muted };
+    let place = Rect::from_min_max(pos2(at.x, rect.top()), pos2(rect.right() - 34.0, rect.bottom()));
+    inside(ui, place, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.add(egui::Label::new(RichText::new(label).color(ink)).truncate().selectable(false));
+    });
+    if !here && !on {
+        let font = theme::font(17.0, egui::FontFamily::Proportional);
+        let at = rect.right_center() - vec2(20.0, 0.0);
+        ui.painter().text(at, Align2::CENTER_CENTER, ph::DOWNLOAD_SIMPLE, font, colors().muted);
+    }
     if on {
         let font = theme::font(18.0, egui::FontFamily::Proportional);
         ui.painter().text(
@@ -568,7 +600,8 @@ pub fn choice(ui: &mut Ui, on: bool, picture: Option<egui::TextureId>, label: &s
         );
     }
     ring(ui, &response, theme::CONTROL_RADIUS);
-    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, label));
+    let spoken = if here { label.to_owned() } else { format!("{label}, not installed") };
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, &spoken));
     response
 }
 

@@ -1,7 +1,7 @@
 use crate::symbols as ph;
 use eframe::egui::text::CCursorRange;
 use eframe::egui::{self, Context, Key, Margin, Role, TextEdit, vec2};
-use runapart_core::adapter::{ADAPTERS, Adapter};
+use runapart_core::adapter::{self, ADAPTERS, Adapter};
 use runapart_core::engine::{Goes, Installed, human_size};
 use runapart_core::links;
 use runapart_core::model::Profile;
@@ -22,6 +22,7 @@ const IN_TESTING: &str = "Separate copies start, and each was seen using its own
 
 impl App {
     pub(crate) fn dialogs(&mut self, ctx: &Context) {
+        self.link_dialog(ctx);
         self.new_dialog(ctx);
         self.apps_dialog(ctx);
         self.about_dialog(ctx);
@@ -38,7 +39,7 @@ impl App {
         let Some(mut new) = self.new.take() else { return };
         let (mut go, mut close) = (false, false);
         let modal = dialog(ctx, "new").show(ctx, |ui| {
-            ui.set_width(width(ctx));
+            ui.set_width(620.0_f32.min(ctx.content_rect().width() - 80.0));
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     close = parts::icon_button(ui, ph::X, "Cancel").clicked();
@@ -49,7 +50,7 @@ impl App {
             });
             parts::muted(ui, "A window of its own, with a login of its own. You can name it later.");
             ui.add_space(space::S);
-            go = self.new_form(ui, &mut new);
+            go = self.new_form(ui, &mut new, 330.0);
         });
         if go {
             if let Some(id) = self.installed(&new.app).map(|i| i.adapter.id) {
@@ -61,33 +62,55 @@ impl App {
         }
     }
 
-    /// Two questions, nothing to type: which app, and how many. Answers whether to go ahead.
-    pub(crate) fn new_form(&mut self, ui: &mut egui::Ui, new: &mut NewDialog) -> bool {
-        let good = |i: &Installed| i.problem.is_none();
-        let apps: Vec<Installed> = self.snap.iter().flat_map(|s| s.installed.clone()).filter(good).collect();
-        let columns = if ui.available_width() > 330.0 { 2 } else { 1 };
-        let gap = space::S;
-        let wide = ((ui.available_width() - gap * (columns - 1) as f32) / columns as f32).floor();
-        for line in apps.chunks(columns) {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for app in line {
-                    let (on, icon) = (new.app == app.adapter.id, self.icon(&app.path));
-                    let choice = parts::choice(ui, on, icon, app.adapter.short_name(), wide);
-                    parts::tag(&choice, format!("new.app.{}", app.adapter.id));
-                    if choice.clicked() {
-                        new.app = app.adapter.id.to_owned();
-                    }
+    /// Two questions, nothing to type: which app, and how many. Answers whether to go ahead. Apps
+    /// that are not installed are there too, and say what is missing. `around` is the height that
+    /// everything else needs.
+    pub(crate) fn new_form(&mut self, ui: &mut egui::Ui, new: &mut NewDialog, around: f32) -> bool {
+        let columns = ((ui.available_width() / 175.0) as usize).clamp(1, 3);
+        let most = (ui.ctx().content_rect().height() - around).clamp(110.0, 480.0);
+        egui::ScrollArea::vertical().id_salt("which app").max_height(most).show(ui, |ui| {
+            let gap = space::S;
+            // Room for the bar at the side.
+            let free = ui.available_width() - 12.0;
+            let wide = ((free - gap * (columns - 1) as f32) / columns as f32).floor();
+            for (title, apps) in self.all_apps() {
+                parts::small(ui, title);
+                for line in apps.chunks(columns) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for app in line {
+                            let art = self.art_of(app.id);
+                            let here = self.installed(app.id).is_some();
+                            let choice = parts::choice(ui, new.app == app.id, art, app.short_name(), wide, here);
+                            parts::tag(&choice, format!("new.app.{}", app.id));
+                            if choice.clicked() {
+                                new.app = app.id.to_owned();
+                            }
+                            if new.app == app.id && !std::mem::replace(&mut new.seen, true) {
+                                choice.scroll_to_me(None);
+                            }
+                        }
+                    });
                 }
-            });
-        }
+                ui.add_space(space::XS);
+            }
+        });
         ui.add_space(space::S);
+        let here = self.installed(&new.app).cloned();
+        if let (None, Some(chosen)) = (&here, adapter::get(&new.app)) {
+            self.missing_note(ui, chosen);
+            return false;
+        }
+        if let Some(Installed { problem: Some(why), .. }) = &here {
+            parts::note(ui, Tone::Warn, why);
+            return false;
+        }
         let count = parts::number_in(&new.count, MOST_COPIES);
         let mut go = false;
         ui.horizontal(|ui| {
             go = parts::number_box(ui, &mut new.count, MOST_COPIES, "How many", 116.0);
             let label = if count == 1 { "Open new copy".to_owned() } else { format!("Open {count} new copies") };
-            let ready = !apps.is_empty() && !self.is_creating(&new.app);
+            let ready = here.is_some() && !self.is_creating(&new.app);
             let button = parts::filled(ui, ready, &label, vec2(ui.available_width(), 36.0));
             parts::tag(&button, "new.go");
             go |= button.clicked();
@@ -98,59 +121,77 @@ impl App {
         go
     }
 
-    /// What works with RunApart, what of it is here, and where to get the rest.
+    /// Every supported app: those that are here first, and services without an app of their own apart.
+    fn all_apps(&self) -> [(&'static str, Vec<&'static Adapter>); 2] {
+        let (mut own, web): (Vec<&Adapter>, Vec<&Adapter>) = ADAPTERS.iter().partition(|a| a.web.is_none());
+        own.sort_by_key(|a| self.installed(a.id).is_none());
+        [("Desktop apps", own), ("In a browser window of their own", web)]
+    }
+
+    /// RunApart brings no app along. What is missing comes from its maker.
+    pub(crate) fn missing_note(&mut self, ui: &mut egui::Ui, app: &'static Adapter) {
+        parts::note_with(ui, Tone::Warn, &app.missing(), |ui| {
+            self.get_button(ui, app);
+            if parts::secondary(ui, true, "Look again").clicked() {
+                self.actions.push_back(Action::LookAgain);
+            }
+        });
+    }
+
+    pub(crate) fn get_button(&mut self, ui: &mut egui::Ui, app: &'static Adapter) {
+        let what = if app.web.is_some() { "Chrome" } else { app.short_name() };
+        let get = parts::secondary(ui, true, &format!("Go to the {what} website"));
+        parts::name(&get, Role::Link, &format!("Go to the {what} website"));
+        parts::tag(&get, format!("get.{}", app.id));
+        if get.clicked() {
+            self.actions.push_back(Action::OpenLink(app.get_it()));
+        }
+    }
+
+    /// What works with RunApart, and what of it is here.
     fn apps_dialog(&mut self, ctx: &Context) {
         if !self.apps_open {
             return;
         }
         let mut close = false;
+        let mut chosen = None;
         let modal = dialog(ctx, "apps").show(ctx, |ui| {
             ui.set_width(width(ctx));
             ui.label(theme::text("Add app", theme::section()));
-            parts::muted(ui, "Install an app the usual way, and it appears here by itself.");
+            parts::muted(ui, "Choose an app for a new profile. RunApart opens the official app that you installed.");
             ui.add_space(space::S);
-            // Those that cannot be used at the moment come last.
-            let (paused, usable): (Vec<&Adapter>, Vec<&Adapter>) = ADAPTERS.iter().partition(|a| a.paused.is_some());
-            let most = (ctx.content_rect().height() - 220.0).max(100.0);
+            let most = (ctx.content_rect().height() - 236.0).max(100.0);
             egui::ScrollArea::vertical().id_salt("all apps").max_height(most).show(ui, |ui| {
-                for app in usable.into_iter().chain(paused) {
-                    let here = self.installed(app.id).cloned();
-                    let picture = here.as_ref().and_then(|i| self.icon(&i.path));
-                    ui.horizontal(|ui| {
-                        ui.set_height(44.0);
-                        parts::app_icon(ui, picture, app.name, 32.0);
-                        ui.add_space(space::XS);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let state = match &here {
-                                _ if app.paused.is_some() => {
-                                    Some(("Unavailable", app.paused.unwrap_or_default().to_owned()))
+                for (title, apps) in self.all_apps() {
+                    parts::small(ui, title);
+                    for app in apps {
+                        let art = self.art_of(app.id);
+                        let (state, why) = self.state_of_app(app);
+                        ui.horizontal(|ui| {
+                            ui.set_height(50.0);
+                            parts::app_icon(ui, art, app.name, 32.0);
+                            ui.add_space(space::XS);
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.add_space(12.0);
+                                let add = parts::secondary(ui, true, "Add");
+                                parts::name(&add, Role::Button, &format!("Add {}. {state}", app.name));
+                                parts::tag(&add, format!("add.{}", app.id));
+                                if add.clicked() {
+                                    chosen = Some(app.id);
                                 }
-                                Some(Installed { problem: Some(why), .. }) => Some(("Needs review", why.clone())),
-                                Some(_) => Some(match app.accounts_tried {
-                                    Some(version) => (
-                                        "Accounts tested",
-                                        format!("Two accounts side by side, with version {version}."),
-                                    ),
-                                    None => ("In testing", IN_TESTING.to_owned()),
-                                }),
-                                None => None,
-                            };
-                            if let Some((state, why)) = state {
-                                let muted = egui::RichText::new(state).small().color(colors().muted);
-                                ui.label(muted).on_hover_text(why);
-                            } else {
-                                let get = parts::secondary(ui, true, "Get it");
-                                parts::name(&get, Role::Link, &format!("Get {} from its maker", app.name));
-                                parts::tag(&get, format!("get.{}", app.id));
-                                if get.clicked() {
-                                    self.actions.push_back(Action::OpenLink(app.website));
-                                }
-                            }
-                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                ui.add(egui::Label::new(app.name).truncate());
+                                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 1.0;
+                                        ui.add_space(6.0);
+                                        ui.add(egui::Label::new(app.name).truncate());
+                                        let small = egui::RichText::new(state).small().color(colors().muted);
+                                        ui.add(egui::Label::new(small).truncate()).on_hover_text(why);
+                                    });
+                                });
                             });
                         });
-                    });
+                    }
+                    ui.add_space(space::S);
                 }
             });
             dialog_buttons(ui, |ui| {
@@ -163,8 +204,24 @@ impl App {
                 }
             });
         });
-        if close || modal.should_close() {
+        if let Some(app) = chosen {
+            (self.apps_open, self.new) = (false, self.choice_of(app));
+        } else if close || modal.should_close() {
             self.apps_open = false;
+        }
+    }
+
+    /// In a few words, and in full.
+    fn state_of_app(&self, app: &Adapter) -> (&'static str, String) {
+        match self.installed(app.id) {
+            Some(Installed { problem: Some(why), .. }) => ("Needs review", why.clone()),
+            None if app.web.is_some() => ("Needs Chrome, Edge or Brave", app.missing()),
+            None => ("Not installed", app.missing()),
+            Some(_) if app.web.is_some() => ("Opens in a browser window", app.shared.to_owned()),
+            Some(_) => match app.accounts_tried {
+                Some(date) => ("Works with several accounts", format!("Tried with several accounts on {date}.")),
+                None => ("Installed", IN_TESTING.to_owned()),
+            },
         }
     }
 

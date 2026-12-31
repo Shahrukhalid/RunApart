@@ -48,6 +48,19 @@ impl App {
                 parts::switch(ui, &mut settings.reduce_motion, "Reduce motion");
             });
         });
+        ui.add_space(space::L);
+        parts::heading(ui, "Signing in");
+        parts::group(ui, |ui| {
+            setting(
+                ui,
+                "Ask which profile a link is for",
+                "At the end of a sign-in your browser calls the app",
+                |ui| {
+                    let ask = parts::switch(ui, &mut settings.ask_links, "Ask which profile a link is for");
+                    parts::tag(&ask, "ask-links");
+                },
+            );
+        });
         if let Some(on) = login {
             ui.add_space(space::L);
             parts::heading(ui, "Startup");

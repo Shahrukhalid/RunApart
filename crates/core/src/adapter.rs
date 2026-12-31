@@ -140,7 +140,7 @@ pub const ADAPTERS: &[Adapter] = &[
         env: &[("CLAUDE_USER_DATA_DIR", Value::Data), ("CLAUDE_CONFIG_DIR", Value::Home)],
         proof: &["d"],
         website: "https://claude.ai/download",
-        sign_in: "Use your email address, not Google. Open the emailed link on your phone and type the code it shows into this window. Opened on this computer, the link can sign in another Claude that is open.",
+        sign_in: ONE_AT_A_TIME,
         shared: "Claude Code inside this copy starts fresh too, with its own sessions, memory and settings.",
     },
     Adapter {
@@ -224,7 +224,7 @@ pub const ADAPTERS: &[Adapter] = &[
     Adapter {
         id: "cursor",
         // Renamed on 30 November 2026. The app still uses its earlier identity and folders.
-        name: "Grok Build (Cursor)",
+        name: "Cursor (Grok Build)",
         mac: &[MacMatch { bundle: "com.todesktop.230313mzl4w4u92", team: "VDXQ22DGB9" }],
         windows: &[WindowsMatch {
             signer: Some("Anysphere"),
@@ -506,6 +506,11 @@ impl Adapter {
     /// Without what is in brackets.
     pub fn short_name(&self) -> &'static str {
         self.name.split(" (").next().unwrap_or(self.name)
+    }
+
+    /// Whether it can come as a Windows app package.
+    pub fn is_packaged(&self) -> bool {
+        self.windows.iter().any(|w| w.places.iter().any(|p| matches!(p, Place::Package { .. })))
     }
 
     /// What has to be there first, in the words that are shown when it is not.

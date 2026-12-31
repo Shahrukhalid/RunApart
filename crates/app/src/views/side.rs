@@ -77,12 +77,12 @@ impl App {
         ui.add_space(space::XS);
 
         // The profile's own mark, with its app in the corner.
-        let picture = self.installed(&profile.app).map(|i| i.path.clone()).and_then(|p| self.icon(&p));
+        let art = self.art_of(&profile.app);
         let (mark, _) = ui.allocate_exact_size(vec2(68.0, 68.0), Sense::hover());
         parts::paint_mark(ui, mark, &look(&profile));
         let badge = Rect::from_center_size(mark.right_bottom() - vec2(4.0, 4.0), vec2(28.0, 28.0));
         ui.painter().rect_filled(badge.expand(2.0), 10, colors().popup);
-        parts::paint_app_icon(ui, badge, picture, app_name(&profile));
+        parts::paint_app_icon(ui, badge, art, app_name(&profile));
         ui.add_space(space::S);
 
         ui.horizontal(|ui| {
@@ -105,7 +105,7 @@ impl App {
             let app = build
                 .as_ref()
                 .map_or_else(|| short_name(&profile).to_owned(), |b| format!("{} {}", short_name(&profile), b.version));
-            ui.label(app);
+            ui.label(app.trim_end());
             if active {
                 ui.add_space(2.0);
                 super::list::state_dot(ui, &shown);
@@ -167,7 +167,10 @@ impl App {
     fn checks(&mut self, ui: &mut Ui, profile: &Profile, build: Option<&Build>, active: bool) {
         let p = colors();
         let revision = adapter::get(&profile.app).map_or(0, |a| a.revision);
-        let checked = profile.check.as_ref().map(|c| format!("Version {}, {}.", c.app_version, ago(c.at, now())));
+        let checked = profile.check.as_ref().map(|c| match c.app_version.as_str() {
+            "" => format!("In a browser window, {}.", ago(c.at, now())),
+            version => format!("Version {version}, {}.", ago(c.at, now())),
+        });
         let checked = checked.unwrap_or_default();
         let folder = match profile.separation(revision, build) {
             Separation::Verified => {

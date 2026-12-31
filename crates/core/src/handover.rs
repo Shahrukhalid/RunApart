@@ -54,8 +54,8 @@ impl Link {
 pub struct Receivers {
     /// Open copies. Those that wait for a sign-in come first, then the one opened last.
     pub copies: Vec<Uuid>,
-    /// Whether the normal app is installed.
-    pub normal: bool,
+    /// Where the normal app is, if it is installed.
+    pub normal: Option<PathBuf>,
 }
 
 impl Engine {
@@ -67,7 +67,7 @@ impl Engine {
         copies.sort_by_key(|p| (p.sign_in == SignIn::Confirmed, std::cmp::Reverse(p.last_opened)));
         Ok(Receivers {
             copies: copies.into_iter().map(|p| p.id).collect(),
-            normal: !self.places(known(link.app)?).is_empty(),
+            normal: self.places(known(link.app)?).into_iter().next().map(|app| app.path),
         })
     }
 

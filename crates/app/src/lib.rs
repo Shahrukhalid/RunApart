@@ -16,3 +16,4 @@ pub mod tray;
 mod views;
 
 pub use app::App;
+pub use views::LinkDialog;

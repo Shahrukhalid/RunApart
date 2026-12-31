@@ -5,6 +5,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, Frame, Label, Layout, Margin, Rect, RichText, Role, Sense, Stroke, Ui, pos2, vec2,
 };
 use runapart_core::adapter::{self, ADAPTERS};
+use runapart_core::engine::Installed;
 use runapart_core::model::{Profile, Separation, SetAside, SignIn, Why};
 use uuid::Uuid;
 
@@ -81,10 +82,16 @@ impl App {
         for app in apps {
             ui.add_space(space::M);
             let name = adapter::get(&app).map_or(app.as_str(), |a| a.name).to_owned();
-            let words = self.installed(&app).and_then(|a| a.problem.clone()).unwrap_or_else(|| {
-                format!("{name} was not found on this computer. Install it again to open these profiles.")
-            });
+            let missing = adapter::get(&app).filter(|_| self.installed(&app).is_none());
+            let words = match (self.installed(&app), missing) {
+                (Some(Installed { problem: Some(why), .. }), _) => why.clone(),
+                (_, Some(adapter)) => adapter.missing(),
+                _ => format!("This version of RunApart does not support {name}."),
+            };
             parts::note_with(ui, Tone::Warn, &format!("{words} Their logins and data are kept."), |ui| {
+                if let Some(adapter) = missing {
+                    self.get_button(ui, adapter);
+                }
                 if parts::secondary(ui, true, "Look again").clicked() {
                     self.actions.push_back(Action::LookAgain);
                 }
@@ -316,6 +323,23 @@ impl App {
         }
     }
 
+    /// What to know when signing in, and what happens at the end of it.
+    fn sign_in_words(&self, adapter: &adapter::Adapter) -> String {
+        let asks = self.snap.as_ref().is_some_and(|s| s.metadata.settings.ask_links);
+        let end = match (adapter.links.is_empty(), asks) {
+            (true, _) => "",
+            // An app from a package keeps its links, and only Windows itself can offer another one.
+            (_, true) if cfg!(windows) && adapter.is_packaged() => {
+                " At the end Windows may ask which app opens the link. Choose RunApart, and then this window."
+            }
+            (_, true) => {
+                " Your browser opens for it. At the end RunApart asks which window it is for. Choose this one."
+            }
+            (_, false) => " At the end your browser may open another window of this app than this one.",
+        };
+        format!("{}{end}", adapter.sign_in)
+    }
+
     fn sign_in_note(&mut self, ui: &mut Ui, profile: &Profile, adapter: &adapter::Adapter) {
         let (id, name) = (profile.id, adapter.name);
         let wrong = self.sign_in_of(profile) == SignIn::WrongWindow;
@@ -326,15 +350,15 @@ impl App {
                 Tone::Warn,
                 format!(
                     "This {name} window showed the wrong account. Sign out in it, then sign in again with the right one. {}",
-                    adapter.sign_in
+                    self.sign_in_words(adapter)
                 ),
             )
         } else if again {
             (Tone::Info, format!("Look at this {name} window. Is it still the account you want in {}?", profile.label))
         } else if seen {
-            (Tone::Info, format!("Sign in to the new {name} window. {}", adapter.sign_in))
+            (Tone::Info, format!("Sign in to the new {name} window. {}", self.sign_in_words(adapter)))
         } else {
-            (Tone::Warn, format!("Look which account the {name} window shows. {}", adapter.sign_in))
+            (Tone::Warn, format!("Look which account the {name} window shows. {}", self.sign_in_words(adapter)))
         };
         let words = if again { words } else { format!("{words} {}", adapter.shared) };
         parts::note_with(ui, tone, words.trim(), |ui| {

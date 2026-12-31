@@ -438,7 +438,10 @@ fn a_link_reaches_exactly_the_chosen_copy() {
     let accounts = [desk.add_to(OTHER), desk.add_to(OTHER), desk.add_to(OTHER)];
     let strange = desk.add();
     let link = Link::read("claude://login/callback?code=example&state=1").unwrap();
-    assert_eq!(desk.engine.receivers(&link).unwrap(), Receivers { copies: vec![], normal: true });
+    assert_eq!(
+        desk.engine.receivers(&link).unwrap(),
+        Receivers { copies: vec![], normal: Some(desk.other.path.clone()) }
+    );
     for account in &accounts[..2] {
         assert!(matches!(desk.engine.open(account.id).unwrap(), Opened::Started(_)));
     }

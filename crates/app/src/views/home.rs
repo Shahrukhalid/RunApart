@@ -19,7 +19,6 @@ use crate::theme::{self, colors, space};
 struct Entry {
     id: String,
     name: String,
-    path: Option<std::path::PathBuf>,
     works: bool,
     count: usize,
 }
@@ -55,11 +54,11 @@ impl App {
         let Some(snap) = &self.snap else { return Vec::new() };
         let count = |id: &str| snap.metadata.profiles.iter().filter(|p| p.app == id).count();
         let mut entries: Vec<Entry> = Vec::new();
-        for i in &snap.installed {
+        // Every browser could show all of the services, so only those in use are listed.
+        for i in snap.installed.iter().filter(|i| i.adapter.web.is_none() || count(i.adapter.id) > 0) {
             entries.push(Entry {
                 id: i.adapter.id.to_owned(),
                 name: i.adapter.short_name().to_owned(),
-                path: Some(i.path.clone()),
                 works: i.problem.is_none(),
                 count: count(i.adapter.id),
             });
@@ -67,7 +66,7 @@ impl App {
         for p in &snap.metadata.profiles {
             if !entries.iter().any(|e| e.id == p.app) {
                 let name = short_name(p).to_owned();
-                entries.push(Entry { id: p.app.clone(), name, path: None, works: false, count: count(&p.app) });
+                entries.push(Entry { id: p.app.clone(), name, works: false, count: count(&p.app) });
             }
         }
         entries
@@ -97,7 +96,7 @@ impl App {
             egui::ScrollArea::vertical().id_salt("apps").auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 let total = self.snap.as_ref().map_or(0, |s| s.metadata.profiles.len());
-                let all = Entry { id: String::new(), name: "All apps".into(), path: None, works: true, count: total };
+                let all = Entry { id: String::new(), name: "All apps".into(), works: true, count: total };
                 self.app_line(ui, all, words);
                 self.entries().into_iter().for_each(|entry| self.app_line(ui, entry, words));
             });
@@ -125,8 +124,8 @@ impl App {
             let font = theme::font(24.0, egui::FontFamily::Proportional);
             ui.painter().text(at, Align2::CENTER_CENTER, ph::SQUARES_FOUR, font, p.ink);
         } else {
-            let picture = entry.path.as_ref().and_then(|path| self.icon(path));
-            parts::paint_app_icon(ui, Rect::from_center_size(at, vec2(34.0, 34.0)), picture, &entry.name);
+            let art = self.art_of(&entry.id);
+            parts::paint_app_icon(ui, Rect::from_center_size(at, vec2(34.0, 34.0)), art, &entry.name);
         }
         if words {
             let ink = if entry.works { p.ink } else { p.muted };
@@ -155,8 +154,8 @@ impl App {
     /// The apps as the person always uses them. On a Mac their own icons only bring forward whatever
     /// copy is open, so this is the sure way to them.
     fn normal_apps(&mut self, ui: &mut Ui) {
-        let usable: Vec<Installed> =
-            self.snap.iter().flat_map(|s| s.installed.clone()).filter(|i| i.problem.is_none()).collect();
+        let own = |i: &Installed| i.problem.is_none() && i.adapter.web.is_none();
+        let usable: Vec<Installed> = self.snap.iter().flat_map(|s| s.installed.clone()).filter(own).collect();
         if usable.is_empty() {
             return;
         }
@@ -233,10 +232,6 @@ impl App {
         self.notices(ui, &away);
         self.lines(ui);
         self.updates(ui);
-        let some = self.snap.as_ref().is_some_and(|s| !s.installed.is_empty());
-        if !some && total == 0 && away.is_empty() {
-            return self.nothing_installed(ui);
-        }
         if self.section == Section::Away {
             return self.away_list(ui);
         }
@@ -337,7 +332,7 @@ impl App {
     fn first_steps(&mut self, ui: &mut Ui) {
         ui.add_space(space::L);
         ui.vertical_centered(|ui| {
-            ui.set_max_width(420.0);
+            ui.set_max_width(560.0);
             ui.add(Label::new(theme::text("Several accounts, side by side", theme::section())).wrap());
             let words = "Choose an app and how many copies you want. Each has its own window and its own login.";
             parts::muted(ui, words);
@@ -345,7 +340,7 @@ impl App {
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 let mut new = self.first.take().or_else(|| self.first_choice());
                 if let Some(form) = &mut new
-                    && self.new_form(ui, form)
+                    && self.new_form(ui, form, 420.0)
                     && let Some(id) = self.installed(&form.app).map(|i| i.adapter.id)
                 {
                     self.counts.insert(id, form.count.clone());
@@ -358,7 +353,15 @@ impl App {
 
     /// For one app: how many new copies, and the normal app.
     fn app_strip(&mut self, ui: &mut Ui) {
-        let Some(app) = self.app.as_deref().and_then(|id| self.installed(id)).cloned() else { return };
+        let Some(chosen) = self.app.as_deref().and_then(adapter::get) else { return };
+        let Some(app) = self.installed(chosen.id).cloned() else {
+            // Its profiles say it themselves.
+            if self.accounts_of(chosen.id).is_empty() {
+                self.missing_note(ui, chosen);
+                ui.add_space(space::S);
+            }
+            return;
+        };
         let (id, name) = (app.adapter.id, app.adapter.name);
         if let Some(problem) = &app.problem {
             parts::note(ui, Tone::Warn, problem);
@@ -387,7 +390,7 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let shown = self.normal_shown(id);
                 let word = if shown == Shown::Open { "Show normal app" } else { "Open normal app" };
-                if ui.available_width() > 130.0 {
+                if ui.available_width() > 130.0 && app.adapter.web.is_none() {
                     let button = parts::quiet(ui, word);
                     parts::name(&button, Role::Button, &format!("{} your normal {name}", &word[..4]));
                     parts::tag(&button, "strip.normal");
