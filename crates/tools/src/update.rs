@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use crate::{Result, version};
 
 /// The first version that has an updater.
-const FIRST: &str = "0.4.0";
+pub const FIRST: &str = "0.4.0";
 /// Where the workflow puts the private half. Its name is the one in keys.txt.
 const PRIVATE: &str = "RUNAPART_UPDATE_KEY";
 
@@ -78,7 +78,8 @@ fn from_environment() -> Result<(String, SigningKey)> {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Found {
     pub file: String,
-    pub signer: String,
+    /// `None` as long as there is no certificate for this system.
+    pub signer: Option<String>,
 }
 
 /// What an installed RunApart downloads, with system, processor and file.
@@ -120,7 +121,7 @@ pub fn write(folder: &Path, notes: String) -> Result<PathBuf> {
     let version = version()?;
     let mut all = Vec::new();
     for (os, arch, file) in packages(&version) {
-        all.push(package(os, arch, &folder.join(&file), Some(signer_of(folder, &file)?))?);
+        all.push(package(os, arch, &folder.join(&file), signer_of(folder, &file)?)?);
     }
     let manifest = manifest(&version, FIRST, notes, all)?;
     let bytes = serde_json::to_vec_pretty(&Envelope::sign(&manifest, &[(&name, &key)])?)?;
@@ -132,16 +133,19 @@ pub fn write(folder: &Path, notes: String) -> Result<PathBuf> {
     Ok(out)
 }
 
-/// Fails for a package that no known developer has signed.
-pub fn signer_of(folder: &Path, file: &str) -> Result<String> {
+/// What the package job found out. Fails when it did not say: "nobody signed it" has to be an answer
+/// and never a guess.
+pub fn signer_of(folder: &Path, file: &str) -> Result<Option<String>> {
     let note = folder.join(format!("{file}.signer.json"));
-    let none = || format!("{file} is not signed by a known developer.");
+    let none = || format!("Nobody looked who signed {file}.");
     let found: Found = serde_json::from_slice(&fs::read(note).map_err(|_| none())?)?;
-    if found.file == file && !found.signer.is_empty() { Ok(found.signer) } else { Err(none().into()) }
+    let said = found.file == file && found.signer.as_ref().is_none_or(|s| !s.is_empty());
+    if said { Ok(found.signer) } else { Err(none().into()) }
 }
 
-/// On the system that can tell: who signed the package that was built here. Nothing is written for
-/// one that is not signed.
+/// On the system that can tell: who signed the package that was built here. An unsigned one is fine
+/// as long as there is no certificate. With one it is an error, so a failed signature is never
+/// published as "not signed".
 pub fn note_signer() -> Result<()> {
     let version = version()?;
     let here = packages(&version).into_iter().find(|(os, ..)| *os == std::env::consts::OS);
@@ -151,17 +155,21 @@ pub fn note_signer() -> Result<()> {
     } else {
         Path::new("dist").join(&file)
     };
-    match runapart_core::platform::signed_by(&program, runapart_update::install::IDENTIFIER) {
-        Some(signer) => {
-            println!("{file} is signed by {signer}.");
-            let found = Found { file: file.clone(), signer };
-            Ok(fs::write(Path::new("dist").join(format!("{file}.signer.json")), serde_json::to_vec(&found)?)?)
-        }
-        None => {
-            println!("{file} is not signed by a known developer. It cannot be released.");
-            Ok(())
-        }
+    let signer = runapart_core::platform::signed_by(&program, runapart_update::install::IDENTIFIER);
+    let wanted = if cfg!(target_os = "macos") { "SIGN_MAC" } else { "SIGN_WINDOWS" };
+    let found = found(file, signer, std::env::var(wanted).is_ok_and(|v| v == "true"))?;
+    match &found.signer {
+        Some(signer) => println!("{} is signed by {signer}.", found.file),
+        None => println!("{} is not signed by a known developer. There is no certificate yet.", found.file),
     }
+    Ok(fs::write(Path::new("dist").join(format!("{}.signer.json", found.file)), serde_json::to_vec(&found)?)?)
+}
+
+fn found(file: String, signer: Option<String>, wanted: bool) -> Result<Found> {
+    if wanted && signer.is_none() {
+        return Err(format!("{file} should be signed, but it is not.").into());
+    }
+    Ok(Found { file, signer })
 }
 
 #[cfg(test)]
@@ -183,16 +191,26 @@ mod tests {
     }
 
     #[test]
-    fn an_unsigned_package_is_never_announced() {
+    fn who_signed_a_package_is_said_and_never_guessed() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(signer_of(tmp.path(), "a.dmg").is_err());
-        for (note, good) in [
-            (r#"{"file":"a.dmg","signer":"TEAM"}"#, true),
-            (r#"{"file":"b.dmg","signer":"TEAM"}"#, false),
-            (r#"{"file":"a.dmg","signer":""}"#, false),
+        for (note, said) in [
+            (r#"{"file":"a.dmg","signer":"TEAM"}"#, Some(Some("TEAM"))),
+            (r#"{"file":"a.dmg","signer":null}"#, Some(None)),
+            (r#"{"file":"b.dmg","signer":"TEAM"}"#, None),
+            (r#"{"file":"b.dmg","signer":null}"#, None),
+            (r#"{"file":"a.dmg","signer":""}"#, None),
         ] {
             fs::write(tmp.path().join("a.dmg.signer.json"), note).unwrap();
-            assert_eq!(signer_of(tmp.path(), "a.dmg").is_ok(), good, "{note}");
+            let answer = signer_of(tmp.path(), "a.dmg").ok();
+            assert_eq!(answer.as_ref().map(Option::as_deref), said, "{note}");
         }
+    }
+
+    #[test]
+    fn a_signature_that_failed_is_never_published_as_unsigned() {
+        assert!(found("a.dmg".into(), None, true).is_err());
+        assert_eq!(found("a.dmg".into(), None, false).unwrap().signer, None);
+        assert_eq!(found("a.dmg".into(), Some("TEAM".into()), true).unwrap().signer.as_deref(), Some("TEAM"));
     }
 }

@@ -33,10 +33,9 @@ jobs:
       - id: version
         env:
           GH_TOKEN: ${{ github.token }}
-          # Without all of these nothing is released. See docs/RELEASING.md.
+          # Without the trial nothing is released. Certificates can come later. See docs/RELEASING.md.
           CAN_SIGN_MAC: ${{ secrets.MACOS_CERTIFICATE != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
           CAN_NOTARIZE: ${{ secrets.NOTARY_KEY != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER != '' }}
-          CAN_SIGN_WINDOWS: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_SIGNING_POLICY == 'release-signing' }}
           TRIED_VERSION: ${{ vars.TRIED_VERSION }}
         run: cargo run -q --locked -p runapart-tools -- release new
 

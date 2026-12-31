@@ -1,6 +1,6 @@
 # Signing, step by step
 
-For the owner. The build does everything below by itself as soon as the values are in GitHub. Until then it makes unsigned downloads, as before. Only a new version is signed, not every change.
+For the owner. The build does everything below by itself as soon as the values are in GitHub. Until then it releases unsigned downloads, which update themselves too. The first signed version reaches everyone as an ordinary update. Only a new version is signed, not every change.
 
 Put values only into **Settings, Secrets and variables, Actions** of the repository. Never into a file, an issue or a chat.
 

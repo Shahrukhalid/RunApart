@@ -4,11 +4,13 @@ A change on `main` with a new version in `Cargo.toml` is released by the workflo
 
 | Needed | Where |
 |---|---|
-| Apple certificate and the key for Apple's check | Secrets, see [Signing](SIGNING.md) |
-| Windows certificate | Secrets and variables, see [Signing](SIGNING.md) |
 | A key for updates | `crates/update/keys.txt` and `RUNAPART_UPDATE_KEY` in the environment `release`, see [Updates](UPDATES.md) |
-| The trial with real accounts | Done by the owner with [this list](TRIAL.md). Then set the variable `TRIED_VERSION` to the version, such as `0.4.0` |
+| The trial with real accounts | Done by the owner with [this list](TRIAL.md). Then set the variable `TRIED_VERSION` to the version that was tried, such as `0.4.0`. It counts for that version and the later ones. After a change to how profiles are kept apart, do the trial again |
 
-In **Settings, Environments** make the environment `release`, allow only the branch `main`, and add yourself as a reviewer. Then a release also waits for your click.
+**Certificates can come later.** Without them the packages are published unsigned, and macOS and Windows warn at the first start. Once they are there ([Signing](SIGNING.md)), every new version is signed, and a signature that fails stops the release. Never take them away again: a RunApart that is signed does not accept an update that is not.
+
+The environment `release` in **Settings, Environments** allows only the branch `main`. Add yourself there as a reviewer if a release should also wait for your click.
+
+**Then it reaches everyone by itself.** With the packages goes `RunApart-update.json`. Each RunApart from 0.4 on looks for it after the start and once a day, and offers the new version. [How that works](UPDATES.md).
 
 What is published is exactly what was tested in the same run. It is never built again.

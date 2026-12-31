@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::Path;
 
+use runapart_update::Version;
 use sha2::{Digest, Sha256};
 
 use crate::{Result, capture, run, version};
@@ -26,8 +27,7 @@ fn is_new() -> Result<()> {
         && std::env::var("GITHUB_EVENT_NAME").is_ok_and(|e| e == "push");
     let new = main && !exists(&tag)?;
     let missing = missing(|name| match name {
-        // The owner names the version that he tried, so a trial never counts for a later one.
-        "TRIED" => std::env::var("TRIED_VERSION").is_ok_and(|v| format!("v{v}") == tag),
+        "TRIED" => std::env::var("TRIED_VERSION").is_ok_and(|v| is_tried(&v, tag.trim_start_matches('v'))),
         name => std::env::var(name).is_ok_and(|v| v == "true"),
     });
     if new && !missing.is_empty() {
@@ -37,18 +37,27 @@ fn is_new() -> Result<()> {
     tell("new", if new && missing.is_empty() { "yes" } else { "no" })
 }
 
+/// Whether the owner tried this version with real accounts, or one before it that already had the
+/// window and the profiles of today.
+fn is_tried(tried: &str, version: &str) -> bool {
+    let read = |v: &str| v.trim().parse::<Version>().ok();
+    let (tried, version, first) = (read(tried), read(version), read(crate::update::FIRST));
+    tried.is_some() && first <= tried && tried <= version
+}
+
 /// What a release needs and this repository does not have yet.
 fn missing(there: impl Fn(&str) -> bool) -> Vec<&'static str> {
-    let mut missing: Vec<_> = [
-        ("CAN_SIGN_MAC", "the Apple certificate"),
-        ("CAN_NOTARIZE", "the key for Apple's check"),
-        ("CAN_SIGN_WINDOWS", "the Windows certificate"),
-        ("TRIED", "the trial with real accounts, confirmed by the owner"),
-    ]
-    .into_iter()
-    .filter(|(name, _)| !there(name))
-    .map(|(_, words)| words)
-    .collect();
+    let mut missing = Vec::new();
+    if !there("TRIED") {
+        missing.push("the trial with real accounts, confirmed by the owner");
+    }
+    // Without a certificate the packages are not signed. With half of what Apple wants they would be
+    // signed and still be blocked.
+    match (there("CAN_SIGN_MAC"), there("CAN_NOTARIZE")) {
+        (true, false) => missing.push("the key for Apple's check"),
+        (false, true) => missing.push("the Apple certificate"),
+        _ => {}
+    }
     if runapart_update::keys::ours().is_empty() {
         missing.push("a key for updates");
     }
@@ -194,8 +203,25 @@ mod tests {
     fn a_release_waits_for_everything() {
         let all = missing(|_| true);
         assert_eq!(all.is_empty(), !runapart_update::keys::ours().is_empty());
-        for name in ["CAN_SIGN_MAC", "CAN_NOTARIZE", "CAN_SIGN_WINDOWS", "TRIED"] {
+        for name in ["CAN_SIGN_MAC", "CAN_NOTARIZE", "TRIED"] {
             assert_eq!(missing(|n| n != name).len(), all.len() + 1, "{name}");
+        }
+        assert_eq!(missing(|n| n == "TRIED"), all, "certificates can come later");
+        assert_eq!(missing(|_| false).len(), all.len() + 1, "the trial cannot");
+    }
+
+    #[test]
+    fn a_trial_counts_for_this_version_and_the_later_ones() {
+        for (tried, version, good) in [
+            ("0.4.0", "0.4.0", true),
+            ("0.4.0", "0.4.1", true),
+            ("0.4.0", "0.10.0", true),
+            ("0.5.0", "0.4.1", false),
+            ("0.3.1", "0.4.0", false),
+            ("", "0.4.0", false),
+            ("yes", "0.4.0", false),
+        ] {
+            assert_eq!(is_tried(tried, version), good, "{tried} for {version}");
         }
     }
 

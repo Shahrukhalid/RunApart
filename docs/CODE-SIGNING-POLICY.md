@@ -1,6 +1,6 @@
 # Code signing policy
 
-**State:** downloads are not signed yet. This page says how it will be once they are.
+**State:** downloads are not signed by a known developer yet. This page says how it will be once they are. Updates are checked all the same, with the project's own key: [Updates](UPDATES.md).
 
 - **Windows:** planned are free code signing provided by [SignPath.io](https://about.signpath.io) and a certificate by [SignPath Foundation](https://signpath.org). The project has not applied yet.
 - **macOS:** signed with the owner's Apple Developer ID and checked by Apple.

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use runapart_core::{paths, store};
-use semver::Version;
+pub use semver::Version;
 
 pub use fetch::Trouble;
 pub use install::{Failed, Place, Unfit};

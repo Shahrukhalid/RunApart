@@ -18,7 +18,7 @@ The code is in `crates/update`. The window for it is `crates/app/src/news.rs` an
 - A version that is not newer. RunApart never goes back to an older one, except to the one it just came from
 - An answer that is older than one it saw before, so nobody can hide a new version by playing back an old answer
 - A package with one wrong byte, and one for another system or processor
-- A program that is not signed by whom the signed file names. A signed RunApart never takes an unsigned one
+- A program that is not signed by whom the signed file names. As long as there are no certificates, the file says that nobody signed it, and an unsigned RunApart accepts that. A signed one never takes an unsigned one
 - Any address that is not `github.com` or GitHub's own store for downloads, and anything but HTTPS
 
 ## So that a RunApart always works
