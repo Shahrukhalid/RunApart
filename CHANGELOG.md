@@ -1,5 +1,25 @@
 # Changes
 
+## 0.5.0
+
+**Many more apps.** New as desktop apps: **Google Antigravity**, **Antigravity IDE**, **Kimi** and **DeepSeek Harness**. New in a window of their own through Chrome, Edge or Brave, because they have no desktop app that can be opened several times: **DeepSeek, Grok, Perplexity, Gemini, Microsoft Copilot, Mistral, Qwen, Meta AI, Manus, Z.ai, Gemini Notebook** and **Genspark**. Every copy has its own login.
+
+**Sign in with your usual browser.** At the end of a sign-in your browser calls the app. RunApart now asks which copy it is for, and passes it on to exactly that window. With no copy open, the normal app gets it without a question. A switch in the settings turns this off.
+
+**Is the app missing?** RunApart says that you need to download the official desktop app first, and shows the way to its maker's website. It brings no apps along.
+
+**A real installer for Windows**, with a welcome, a choice of the folder, a desktop shortcut, and what to do first.
+
+**Slimmer.** Smaller header, side bar, rows, buttons and dialogs, so more fits on the screen.
+
+**A new logo**: an R in two parts, with the sign for "run" in it.
+
+Also:
+
+- **Add app** and **New profile** show every supported app, installed or not
+- On a Mac, an app that was downloaded and never opened is recognised, instead of being reported as not working
+- Claude and ChatGPT were used with several real accounts and count as tested
+
 ## 0.4.0
 
 A new window:

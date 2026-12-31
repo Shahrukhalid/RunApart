@@ -14,7 +14,9 @@ RunApart has no account, no analytics and no server. The only thing it does on t
 - `update/`: what you want to happen with new versions, when RunApart last looked, and a downloaded version that waits
 - `run/` and `locks/`: small files that stop the same copy from opening twice
 
-Many apps protect the login with the system's password store, some keep it in a file in the copy's folder. Treat that folder like a password. Copies of Antigravity made with version 0.3.0 may have a login file in it.
+RunApart passes links from your browser on to the copy that you choose, for example at the end of a sign-in. It keeps nothing of them. DeepSeek, Grok and other services that open in a browser window get what any browser tells them, and nothing from RunApart.
+
+Many apps protect the login with the system's password store, some keep it in a file in the copy's folder. Treat that folder like a password. Copies of Antigravity have a login file in it.
 
 The folders stay on this computer and are not part of a roaming Windows profile. Backup programs may include it.
 
