@@ -150,9 +150,9 @@ impl App {
     ) {
         let works = self.installed(&profile.app).is_some_and(|i| i.problem.is_none());
         let (label, button) = match shown {
-            Shown::Opening => ("Opening…", parts::sized(ui, false, "Opening…", size)),
+            Shown::Opening => ("Opening…", parts::stepping(ui, false, "Opening…", size, 0.0)),
             Shown::Open => ("Show", parts::stepping(ui, works, "Show", size, lit)),
-            _ if !works => ("Open", parts::sized(ui, false, "Open", size)),
+            _ if !works => ("Open", parts::stepping(ui, false, "Open", size, 0.0)),
             // Asked while it is not known, the engine looks again before it does anything.
             _ => ("Open", parts::stepping(ui, true, "Open", size, lit)),
         };
@@ -168,7 +168,7 @@ impl App {
         let button = parts::icon_button(ui, ph::DOTS_THREE, &label);
         parts::tag(&button, format!("more.{}", profile.id));
         egui::Popup::menu(&button).accessible_name(label).show(|ui| {
-            ui.set_width(204.0);
+            ui.set_width(188.0);
             ui.spacing_mut().item_spacing.y = 1.0;
             let id = profile.id;
             let has_shortcut = profile.shortcut.as_ref().is_some_and(|s| s.exists());
@@ -398,7 +398,7 @@ impl App {
                 "Its removal was not finished"
             };
             self.away_row(ui, &removal.profile, why, |app, ui, title| {
-                let button = parts::sized(ui, true, "Finish removing", vec2(0.0, 28.0));
+                let button = parts::sized(ui, true, "Finish removing", vec2(0.0, 24.0));
                 parts::name(&button, Role::Button, &format!("Finish removing {title}"));
                 parts::tag(&button, format!("finish.{id}"));
                 if button.clicked() {
@@ -413,7 +413,7 @@ impl App {
                 let button = parts::icon_button(ui, ph::DOTS_THREE, &label);
                 parts::tag(&button, format!("more.{id}"));
                 egui::Popup::menu(&button).accessible_name(label).show(|ui| {
-                    ui.set_width(204.0);
+                    ui.set_width(188.0);
                     for (glyph, words, danger, action) in [
                         (ph::INFO, "Details", false, Action::Details(id)),
                         (ph::FOLDER_OPEN, "Show folder", false, Action::ShowFolder(id)),
@@ -425,7 +425,7 @@ impl App {
                         }
                     }
                 });
-                let button = parts::sized(ui, true, "Restore", vec2(78.0, 28.0));
+                let button = parts::sized(ui, true, "Restore", vec2(68.0, 24.0));
                 parts::name(&button, Role::Button, &format!("Restore {title}"));
                 parts::tag(&button, format!("restore.{id}"));
                 if button.clicked() {
@@ -505,16 +505,16 @@ impl App {
 /// The state as a shape. A word always stands next to it, so colour is never the only sign.
 pub(crate) fn state_dot(ui: &mut Ui, shown: &Shown) {
     let p = colors();
-    let (rect, _) = ui.allocate_exact_size(vec2(11.0, 18.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(9.0, 16.0), Sense::hover());
     let at = rect.center();
     let glyph = |ui: &Ui, glyph: &str, ink: Color32| {
-        let font = theme::font(14.0, egui::FontFamily::Proportional);
+        let font = theme::font(12.5, egui::FontFamily::Proportional);
         ui.painter().text(at, Align2::CENTER_CENTER, glyph, font, ink);
     };
     match shown {
-        Shown::Open => drop(ui.painter().circle_filled(at, 5.0, p.success)),
-        Shown::Opening => drop(ui.painter().circle_stroke(at, 3.5, Stroke::new(2.0, p.accent_ink))),
-        Shown::Closed => drop(ui.painter().circle_filled(at, 4.5, p.control.gamma_multiply(0.85))),
+        Shown::Open => drop(ui.painter().circle_filled(at, 3.2, p.success)),
+        Shown::Opening => drop(ui.painter().circle_stroke(at, 2.8, Stroke::new(1.3, p.accent_ink))),
+        Shown::Closed => drop(ui.painter().circle_filled(at, 3.0, p.control.gamma_multiply(0.6))),
         Shown::Checking => glyph(ui, ph::DOTS_THREE, p.muted),
         Shown::Unknown(_) => glyph(ui, ph::QUESTION, p.warning),
     }

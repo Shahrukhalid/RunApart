@@ -78,9 +78,9 @@ impl App {
 
         // The profile's own mark, with its app in the corner.
         let art = self.art_of(&profile.app);
-        let (mark, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
+        let (mark, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
         parts::paint_mark(ui, mark, &look(&profile));
-        let badge = Rect::from_center_size(mark.right_bottom() - vec2(3.0, 3.0), vec2(20.0, 20.0));
+        let badge = Rect::from_center_size(mark.right_bottom() - vec2(3.0, 3.0), vec2(18.0, 18.0));
         ui.painter().rect_filled(badge.expand(1.5), 7, colors().popup);
         parts::paint_app_icon(ui, badge, art, app_name(&profile));
         ui.add_space(space::S);
@@ -89,7 +89,7 @@ impl App {
             let room = ui.available_width() - 36.0;
             ui.scope(|ui| {
                 ui.set_max_width(room);
-                ui.add(Label::new(theme::text(&profile.label, theme::title()).size(16.0)).truncate())
+                ui.add(Label::new(theme::text(&profile.label, theme::title()).size(14.0)).truncate())
                     .on_hover_text(&profile.label);
             });
             if active {
@@ -119,7 +119,7 @@ impl App {
         if active {
             self.main_button(ui, &profile, &shown, &title);
         } else {
-            let restore = parts::filled(ui, true, "Restore", vec2(ui.available_width(), 32.0));
+            let restore = parts::filled(ui, true, "Restore", vec2(ui.available_width(), 28.0));
             parts::name(&restore, Role::Button, &format!("Restore {title}, from its details"));
             if restore.clicked() {
                 self.actions.push_back(Action::Restore(id));
@@ -155,7 +155,7 @@ impl App {
             Shown::Open => (ph::APP_WINDOW, "Show window"),
             _ => (ph::PLAY, "Open"),
         };
-        let button = parts::filled(ui, works, &format!("{glyph}  {label}"), vec2(ui.available_width(), 32.0));
+        let button = parts::filled(ui, works, &format!("{glyph}  {label}"), vec2(ui.available_width(), 28.0));
         parts::name(&button, Role::Button, &format!("{label} {title}, from its details"));
         parts::tag(&button, "details.open");
         if button.clicked() {
@@ -211,7 +211,7 @@ impl App {
         };
         for (glyph, ink, words, more) in [folder, account] {
             ui.horizontal_top(|ui| {
-                ui.label(RichText::new(glyph).size(16.0).color(ink));
+                ui.label(RichText::new(glyph).size(14.0).color(ink));
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     ui.add(Label::new(words).wrap());

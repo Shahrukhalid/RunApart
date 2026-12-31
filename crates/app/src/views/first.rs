@@ -46,7 +46,7 @@ impl App {
                     self.actions.push_back(Action::Recover { use_backup: true });
                 }
             }
-            let empty = parts::sized(ui, !busy, "Start with an empty list", vec2(0.0, 30.0));
+            let empty = parts::sized(ui, !busy, "Start with an empty list", vec2(0.0, 26.0));
             parts::tag(&empty, "recover.empty");
             if empty.clicked() {
                 self.actions.push_back(Action::Recover { use_backup: false });

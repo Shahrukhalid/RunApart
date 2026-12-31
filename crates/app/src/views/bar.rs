@@ -13,7 +13,7 @@ impl App {
     pub(crate) fn menu_bar(&mut self, ui: &mut Ui, rect: Rect) {
         let menus = self.menus();
         let mut chosen = None;
-        parts::inside(ui, rect.shrink2(vec2(8.0, 3.0)), Layout::left_to_right(Align::Center), |ui| {
+        parts::inside(ui, rect.shrink2(vec2(6.0, 2.0)), Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 1.0;
             let titles: Vec<_> = menus.iter().map(|m| title(ui, m.name)).collect();
             let places: Vec<_> = titles.iter().map(Popup::default_response_id).collect();
@@ -43,7 +43,7 @@ impl App {
             }
             for (menu, title) in menus.iter().zip(&titles) {
                 Popup::menu(title).gap(4.0).accessible_name(menu.name).show(|ui| {
-                    ui.set_width(238.0);
+                    ui.set_width(218.0);
                     lines(ui, &menu.items, &mut chosen);
                 });
             }
@@ -69,13 +69,13 @@ impl App {
 
 fn title(ui: &mut Ui, name: &str) -> egui::Response {
     let p = colors();
-    let font = theme::font(13.0, egui::FontFamily::Proportional);
+    let font = theme::font(12.0, egui::FontFamily::Proportional);
     let words = ui.painter().layout_no_wrap(name.to_owned(), font, p.ink);
-    let (rect, response) = ui.allocate_exact_size(vec2(words.size().x + 18.0, ui.available_height()), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(words.size().x + 14.0, ui.available_height()), Sense::click());
     let open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response));
     let warm = crate::glass::warmth(ui, &response);
     let ground = if open { p.selected } else { p.hover.gamma_multiply(warm) };
-    ui.painter().rect_filled(rect, 6, ground);
+    ui.painter().rect_filled(rect, 5, ground);
     ui.painter().galley(rect.center() - words.size() / 2.0, words, p.ink);
     parts::ring(ui, &parts::smaller(&response, 2.0), 5);
     response.widget_info(|| egui::WidgetInfo::selected(Role::MenuItem, true, open, name));
@@ -89,8 +89,8 @@ fn lines(ui: &mut Ui, items: &[Item], chosen: &mut Option<Step>) {
         match item {
             Item::Line => parts::menu_line(ui),
             Item::Words(words) => {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-                let place = Rect::from_min_max(pos2(rect.left() + 28.0, rect.top()), rect.max);
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+                let place = Rect::from_min_max(pos2(rect.left() + 25.0, rect.top()), rect.max);
                 parts::inside(ui, place, Layout::left_to_right(Align::Center), |ui| {
                     ui.add(egui::Label::new(egui::RichText::new(words).small().color(colors().muted)).truncate());
                 });
@@ -99,7 +99,7 @@ fn lines(ui: &mut Ui, items: &[Item], chosen: &mut Option<Step>) {
                 let response = line(ui, words, None, "", true, true);
                 parts::tag(&response, format!("menu.more.{}", words.to_lowercase().replace(' ', "-")));
                 SubMenu::new().show(ui, &response, |ui| {
-                    ui.set_width(170.0);
+                    ui.set_width(150.0);
                     lines(ui, more, chosen);
                 });
             }
@@ -122,19 +122,19 @@ fn lines(ui: &mut Ui, items: &[Item], chosen: &mut Option<Step>) {
 fn line(ui: &mut Ui, words: &str, on: Option<bool>, keys: &str, works: bool, more: bool) -> egui::Response {
     let p = colors();
     let sense = if works { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 27.0), sense);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), sense);
     if works && (response.hovered() || response.has_focus()) {
-        ui.painter().rect_filled(rect, 7, p.selected);
+        ui.painter().rect_filled(rect, 5, p.selected);
     }
     let ink = if works { p.ink } else { p.muted.gamma_multiply(0.6) };
     let font = |size| theme::font(size, egui::FontFamily::Proportional);
     let at = |x: f32| pos2(rect.left() + x, rect.center().y);
     if on == Some(true) {
-        ui.painter().text(at(15.0), Align2::CENTER_CENTER, ph::CHECK, font(14.0), p.ink);
+        ui.painter().text(at(13.0), Align2::CENTER_CENTER, ph::CHECK, font(12.5), p.ink);
     }
-    ui.painter().text(at(28.0), Align2::LEFT_CENTER, words, font(13.0), ink);
+    ui.painter().text(at(25.0), Align2::LEFT_CENTER, words, font(12.0), ink);
     let end = pos2(rect.right() - 10.0, rect.center().y);
-    let (sign, size) = if more { (ph::CARET_RIGHT, 13.0) } else { (keys, 12.0) };
+    let (sign, size) = if more { (ph::CARET_RIGHT, 11.5) } else { (keys, 11.0) };
     ui.painter().text(end, Align2::RIGHT_CENTER, sign, font(size), p.muted);
     response.widget_info(|| match on {
         Some(on) => egui::WidgetInfo::selected(Role::MenuItemRadio, works, on, words),

@@ -19,11 +19,8 @@ type Point = (f64, f64);
 
 pub fn draw() -> Result<()> {
     let app = Path::new("crates/app/assets/fonts");
-    let fonts = Fonts::load([
-        (Wide, &app.join("Display.ttf")),
-        (Bold, &app.join("Strong.ttf")),
-        (Text, &app.join("Text.ttf")),
-    ])?;
+    let fonts =
+        Fonts::load([(Wide, &app.join("Strong.ttf")), (Bold, &app.join("Strong.ttf")), (Text, &app.join("Text.ttf"))])?;
     let out = Path::new("docs/readme");
     for (narrow, end) in [(false, ""), (true, "-phone")] {
         hero(&fonts, narrow, &DAY).save(out, &format!("hero{end}"))?;
@@ -101,8 +98,14 @@ fn open_words(n: usize) -> String {
 }
 
 fn tile(art: &mut Art, x: f64, y: f64, size: f64, number: &str, color: &str) -> String {
-    let words = art.text((x + size / 2.0, y + size * 0.7), number, size * 0.56, WHITE, Bold, Middle);
-    rect(x, y, size, size, size * 0.27, color, None) + &words
+    let words = art.text((x + size / 2.0, y + size * 0.68), number, size * 0.5, WHITE, Bold, Middle);
+    // Round, as profiles are in the app.
+    format!(
+        r#"<circle cx="{0}" cy="{1}" r="{2}" fill="{color}"/>"#,
+        G(x + size / 2.0),
+        G(y + size / 2.0),
+        G(size / 2.0)
+    ) + &words
 }
 
 fn tick(x: f64, y: f64, size: f64, color: &str) -> String {
@@ -135,16 +138,15 @@ fn hline(x: f64, y: f64, w: f64) -> String {
 
 // ---- 1. Everything opens, RunApart closes, and what it opened stays -----------------------------------
 
-/// The colours of the app on one kind of day, and a sky to put behind its glass.
+/// The colours of the app in one theme, and what is around its window.
 struct Look {
     sky: [&'static str; 2],
     lights: [&'static str; 5],
-    veil: &'static str,
-    sheet: &'static str,
+    page: &'static str,
+    card: &'static str,
     chosen: &'static str,
     button: &'static str,
     rim: &'static str,
-    line: &'static str,
     ink: &'static str,
     soft: &'static str,
     main: (&'static str, &'static str),
@@ -154,42 +156,35 @@ struct Look {
 }
 
 const DAY: Look = Look {
-    sky: ["#8FC3F2", "#F3D9C2"],
-    lights: ["#FFFFFF", "#F6B46A", "#4E9BEF", "#7CC79B", "#F2A0B5"],
-    veil: "#F4F7FC73",
-    sheet: "#FFFFFF52",
-    chosen: "#FFFFFFB8",
-    button: "#FFFFFFA6",
-    rim: "#FFFFFFD9",
-    line: "#3A446033",
-    ink: "#10131F",
-    soft: "#3C4357",
-    main: ("#0A5CFF", "#FFFFFF"),
-    live: "#067A43",
-    shut: "#7A8194",
-    window: ("#FFFFFF", "#E3E8F2", "#4B5468"),
+    sky: ["#F1EFF0", "#E3E0E6"],
+    lights: ["#FFFFFF", "#FBE0D3", "#D3D6F8", "#EDEBEC", "#E3D6F3"],
+    page: "#FCFCFB",
+    card: "#FFFFFF",
+    chosen: "#EDECEA",
+    button: "#F3F3F1",
+    rim: "#E6E5E2",
+    ink: "#1D1C1A",
+    soft: "#66645F",
+    main: ("#23221F", "#FFFFFF"),
+    live: "#0B7A45",
+    shut: "#8A91A0",
+    window: ("#FFFFFF", "#E6E9EF", "#545C6B"),
 };
 const NIGHTFALL: Look = Look {
-    sky: ["#141A3C", "#3A1F4D"],
-    lights: ["#6B5BD6", "#E08A3C", "#2B4FA8", "#8A3F8F", "#F0A860"],
-    veil: "#14162673",
-    sheet: "#FFFFFF14",
-    chosen: "#FFFFFF38",
-    button: "#FFFFFF1F",
-    rim: "#FFFFFF4D",
-    line: "#FFFFFF2B",
-    ink: "#FFFFFF",
-    soft: "#D5D8E6",
-    main: ("#FFFFFF", "#10131F"),
-    live: "#4FE3A5",
-    shut: "#A9AEC0",
-    window: ("#23263A", "#3A3F58", "#B4BAD0"),
+    sky: ["#262429", "#0F0E12"],
+    lights: ["#33334A", "#5A3A32", "#35408E", "#1B1A20", "#4A3A78"],
+    page: "#181817",
+    card: "#1F1F1E",
+    chosen: "#2C2C2A",
+    button: "#292927",
+    rim: "#31302E",
+    ink: "#EEEDEA",
+    soft: "#A5A39D",
+    main: ("#EEEDEA", "#1A1918"),
+    live: "#43D695",
+    shut: "#8B929F",
+    window: ("#1F1F1E", "#363634", "#A5A39D"),
 };
-
-/// Quieter ones for behind plain words.
-const DUSK: Look = Look { lights: ["#2E2C6B", "#5A331F", "#1D3570", "#46264F", "#4E3322"], ..NIGHTFALL };
-const MORNING: Look =
-    Look { lights: ["#BFD3F2", "#FBDDB8", "#B9D8FA", "#CDEBDA", "#FADCE3"], sky: ["#D3E6FA", "#F8EDE4"], ..DAY };
 
 /// Name, app, account and colour of the profiles in the picture.
 const PROFILES: [(&str, &str, &str, &str); 4] = [
@@ -331,7 +326,7 @@ fn hero<'a>(fonts: &'a Fonts, narrow: bool, look: &Look) -> Art<'a> {
     art
 }
 
-/// The window of RunApart as it is, on glass. Answers where to close it and where Open all is.
+/// The window of RunApart as it is. Answers where to close it and where Open all is.
 fn own_window(
     art: &mut Art,
     look: &Look,
@@ -342,193 +337,121 @@ fn own_window(
 ) -> (String, Point, Point) {
     use egui_phosphor::regular as ph;
     let rim = Some((look.rim, 1.5));
-    art.defs.push(mark_colours());
-    art.defs.push(format!(r#"<clipPath id="win">{}</clipPath>"#, rect(x, y, w, h, 26.0, WHITE, None)));
-    let mut all = format!(
-        r##"<g filter="url(#drop)">{}</g><g clip-path="url(#win)"><use href="#scene" filter="url(#soft)"/></g>"##,
-        rect(x + 2.0, y + 2.0, w - 4.0, h - 4.0, 26.0, look.sky[0], None)
-    );
-    all += &rect(x, y, w, h, 26.0, look.veil, rim);
+    let mut all = format!(r##"<g filter="url(#drop)">{}</g>"##, rect(x, y, w, h, 24.0, look.page, rim));
     // The three buttons of a Mac window. The first one closes it.
     for (n, color) in ["#FF5F57", "#FEBC2E", "#28C840"].into_iter().enumerate() {
         all +=
-            &format!(r#"<circle cx="{}" cy="{}" r="6.5" fill="{color}"/>"#, G(x + 25.0 + n as f64 * 21.0), G(y + 23.0));
+            &format!(r#"<circle cx="{}" cy="{}" r="6.5" fill="{color}"/>"#, G(x + 26.0 + n as f64 * 21.0), G(y + 25.0));
     }
-    let closer = (x + 25.0, y + 23.0);
+    let closer = (x + 26.0, y + 25.0);
 
-    // The rail.
-    let (rx, ry, rw) = (x + 12.0, y + 42.0, 54.0);
-    all += &rect(rx, ry, rw, h - 54.0, 16.0, look.sheet, rim);
-    let mid = rx + rw / 2.0;
-    all += &mark((mid - 18.0, ry + 9.0), 36.0);
-    for (n, symbol) in [ph::SQUARES_FOUR, ph::PLAY_CIRCLE, ph::ARCHIVE].into_iter().enumerate() {
-        let cy = ry + 78.0 + n as f64 * 44.0;
-        if n == 0 {
-            all += &rect(rx + 8.0, cy - 19.0, 38.0, 38.0, 10.0, look.chosen, None);
-        }
-        all += &art.icon((mid, cy), symbol, 20.0, look.ink);
+    // The bar at the side.
+    let bw = if narrow { 70.0 } else { 204.0 };
+    all += &mark((x + 19.0, y + 47.0), 32.0);
+    if !narrow {
+        all += &art.text((x + 60.0, y + 70.0), "RunApart", 17.0, look.ink, Bold, Start);
     }
-    all += &art.icon((mid, y + h - 36.0), ph::INFO, 20.0, look.ink);
+    let lines = [(ph::SQUARES_FOUR, "Profiles", ""), (ph::STACK, "All copies", "4"), (ph::ARCHIVE, "Put away", "")];
+    for (n, (symbol, words, count)) in lines.into_iter().enumerate() {
+        let cy = y + 112.0 + n as f64 * 38.0;
+        if n == 1 {
+            all += &rect(x + 12.0, cy - 17.0, bw - 24.0, 34.0, 10.0, look.chosen, None);
+        }
+        all += &art.icon((x + 34.0, cy), symbol, 19.0, look.ink);
+        if !narrow {
+            all += &art.text((x + 56.0, cy + 5.0), words, 15.0, look.ink, if n == 1 { Bold } else { Text }, Start);
+            all += &art.text((x + bw - 28.0, cy + 5.0), count, 14.0, look.soft, Bold, Middle);
+        }
+    }
+    if !narrow {
+        all += &art.text((x + 26.0, y + 248.0), "Apps", 13.5, look.soft, Text, Start);
+    }
+    let apps = [("Claude", "2"), ("ChatGPT", "2"), ("Cursor", ""), ("DeepSeek", ""), ("Kimi", "")];
+    for (n, (name, count)) in apps.into_iter().enumerate() {
+        let cy = y + if narrow { 236.0 } else { 276.0 } + n as f64 * 36.0;
+        all += &rect(x + 22.0, cy - 12.0, 24.0, 24.0, 7.0, look.card, rim);
+        all += &art.text((x + 34.0, cy + 5.0), &name[..1], 13.0, look.ink, Bold, Middle);
+        if !narrow {
+            all += &art.text((x + 56.0, cy + 5.0), name, 15.0, look.ink, Text, Start);
+            all += &art.text((x + bw - 28.0, cy + 5.0), count, 14.0, look.soft, Bold, Middle);
+        }
+    }
 
     // The head.
-    let left = rx + rw + 10.0;
-    all += &art.text((left + 6.0, y + 63.0), "RunApart", 19.0, look.ink, Wide, Start);
-    let theme = if look.ink == WHITE { ph::MOON } else { ph::SUN };
-    for (from_end, symbol) in [(70.0, theme), (30.0, ph::GEAR_SIX)] {
-        let cx = x + w - from_end;
-        all += &rect(cx - 17.0, y + 39.0, 34.0, 34.0, 17.0, look.button, rim);
-        all += &art.icon((cx, y + 56.0), symbol, 18.0, look.ink);
+    let (left, right) = (x + bw + 14.0, x + w - 24.0);
+    all += &art.text((left, y + 58.0), "All copies", 25.0, look.ink, Bold, Start);
+    let theme = if look.page == NIGHTFALL.page { ph::MOON } else { ph::SUN };
+    for (from_end, symbol) in [(46.0, theme), (10.0, ph::GEAR_SIX)] {
+        all += &art.icon((right - from_end, y + 50.0), symbol, 19.0, look.ink);
     }
-    let nw = 130.0;
-    let nx = x + w - 94.0 - nw;
-    all += &rect(nx, y + 39.0, nw, 34.0, 17.0, look.main.0, None);
-    all += &art.icon((nx + 20.0, y + 56.0), ph::PLUS, 16.0, look.main.1);
-    all += &art.text((nx + 33.0, y + 61.0), "New profile", 15.0, look.main.1, Bold, Start);
-    if !narrow {
-        all += &rect(nx - 196.0, y + 39.0, 188.0, 34.0, 17.0, look.button, rim);
-        all += &art.icon((nx - 178.0, y + 56.0), ph::MAGNIFYING_GLASS, 17.0, look.ink);
-        all += &art.text((nx - 162.0, y + 61.0), "Search profiles", 15.0, look.soft, Text, Start);
-    }
+    let nw = 132.0;
+    let nx = right - 72.0 - nw;
+    all += &rect(nx, y + 32.0, nw, 36.0, 10.0, look.main.0, None);
+    all += &art.icon((nx + 20.0, y + 50.0), ph::PLUS, 16.0, look.main.1);
+    all += &art.text((nx + 34.0, y + 55.0), "New profile", 15.0, look.main.1, Bold, Start);
 
-    // The apps.
-    let (top, low) = (y + 84.0, y + h - 12.0);
-    let mut list = left;
-    if !narrow {
-        let aw = 206.0;
-        all += &rect(left, top, aw, low - top, 16.0, look.sheet, rim);
-        all += &art.text((left + 14.0, top + 28.0), "Apps", 15.5, look.ink, Wide, Start);
-        all += &art.icon((left + aw - 24.0, top + 22.0), ph::STACK, 18.0, look.ink);
-        all += &rect(left + 7.0, top + 42.0, aw - 14.0, 38.0, 10.0, look.chosen, None);
-        all += &art.icon((left + 28.0, top + 61.0), ph::SQUARES_FOUR, 19.0, look.ink);
-        all += &art.text((left + 50.0, top + 66.0), "All apps", 15.5, look.ink, Text, Start);
-        let apps = [("Claude", "2"), ("ChatGPT", "2"), ("Antigravity", "0"), ("Cursor", "0"), ("Kimi", "0")];
-        for (n, (name, count)) in apps.into_iter().enumerate() {
-            let cy = top + 101.0 + n as f64 * 40.0;
-            all += &rect(left + 15.0, cy - 13.0, 26.0, 26.0, 7.0, look.button, rim);
-            all += &art.text((left + 28.0, cy + 5.0), &name[..1], 14.0, look.ink, Bold, Middle);
-            all += &art.text((left + 50.0, cy + 5.0), name, 15.5, look.ink, Text, Start);
-            all += &art.text((left + aw - 20.0, cy + 5.0), count, 15.0, look.soft, Text, Middle);
-        }
-        all += &rect(left + 10.0, low - 44.0, aw - 20.0, 34.0, 17.0, look.button, rim);
-        all += &art.icon((left + aw / 2.0 - 38.0, low - 27.0), ph::PLUS, 15.0, look.ink);
-        all += &art.text((left + aw / 2.0 - 25.0, low - 22.0), "Add app", 15.0, look.ink, Text, Start);
-        list = left + aw + 9.0;
-    }
-
-    // The profiles.
-    let (pw, tall) = (x + w - 12.0 - list, if narrow { 66.0 } else { 58.0 });
-    all += &rect(list, top, pw, low - top, 16.0, look.sheet, rim);
-    all += &art.text((list + 16.0, top + 28.0), "Profiles", 15.5, look.ink, Wide, Start);
-    all += &rect(list + pw - 90.0, top + 7.0, 80.0, 31.0, 15.5, look.button, rim);
-    all += &art.text((list + pw - 72.0, top + 28.0), "All", 15.0, look.ink, Text, Start);
-    all += &art.icon((list + pw - 28.0, top + 23.0), ph::CARET_DOWN, 14.0, look.ink);
-    for (i, (name, app, _, color)) in PROFILES.into_iter().enumerate() {
-        let cy = top + 46.0 + (i as f64 + 0.5) * tall;
-        if i > 0 {
-            let line = cy - tall / 2.0;
-            let (from, to) = (G(list + 16.0), G(list + pw - 16.0));
-            all += &format!(r#"<path d="M{from} {}H{to}" stroke="{}" stroke-width="1.5"/>"#, G(line), look.line);
-        }
-        all += &tile(art, list + 16.0, cy - 18.0, 36.0, &name[..1], color);
-        all += &art.text((list + 63.0, cy - 2.0), name, 16.0, look.ink, Bold, Start);
-        all += &art.text((list + 63.0, cy + 16.0), app, 14.0, look.soft, Text, Start);
-        let (bx, dot) = (list + pw - 118.0, list + pw - if narrow { 210.0 } else { 216.0 });
-        all += &rect(bx, cy - 15.5, 74.0, 31.0, 15.5, look.button, rim);
-        all += &art.icon((list + pw - 24.0, cy), ph::DOTS_THREE, 20.0, look.ink);
-        // Closed first, then running.
-        for (state, color, does, from, until, first) in [
-            ("Closed", look.shut, "Open", 0.0, opens(i) + 0.2, true),
-            ("Running", look.live, "Show", opens(i) + 0.2, art.end(), false),
-        ] {
-            let part = format!(r#"<circle cx="{}" cy="{}" r="5" fill="{color}"/>"#, G(dot), G(cy))
-                + &art.text((dot + 12.0, cy + 5.0), state, 15.0, look.ink, Text, Start)
-                + &art.text((bx + 37.0, cy + 5.0), does, 15.0, look.ink, Text, Middle);
-            all += &art.blink(part, from, until, first);
-        }
-    }
-
-    // The foot.
-    let line = low - 48.0;
-    let (from, to) = (G(list + 16.0), G(list + pw - 16.0));
-    all += &format!(r#"<path d="M{from} {}H{to}" stroke="{}" stroke-width="1.5"/>"#, G(line), look.line);
+    // How many there are, and all of them at once.
     for n in 0..=4 {
         let begin = if n == 0 { 0.0 } else { opens(n - 1) + 0.2 };
         let end = if n == 4 { art.end() } else { opens(n) + 0.2 };
-        let words = if n == 0 { "4 profiles".to_owned() } else { format!("4 profiles · {n} running") };
-        let part = art.text((list + 17.0, low - 19.0), &words, 15.0, look.soft, Text, Start);
+        let part = art.text((left, y + 107.0), &format!("4 profiles, {n} running"), 15.0, look.soft, Text, Start);
         all += &art.blink(part, begin, end, n == 0);
     }
-    let (ow, ox) = (108.0, list + pw - 118.0);
-    let ground = rect(ox, low - 41.0, ow, 34.0, 17.0, look.button, rim);
+    let (ow, oy) = (108.0, y + 84.0);
+    let ox = right - ow;
     let steps = scale(&[(0.0, 1.0), (press - 0.06, 1.0), (press, 0.94), (press + 0.18, 1.0), (art.seconds, 1.0)]);
-    let inside = ground
-        + &art.icon((ox + 20.0, low - 24.0), ph::PLAY, 15.0, look.ink)
-        + &art.text((ox + 34.0, low - 19.0), "Open all", 15.0, look.ink, Text, Start);
-    all += &art.moving(inside, steps, EASE, Some((ox + ow / 2.0, low - 24.0)));
-    (all, closer, (ox + ow * 0.6, low - 22.0))
-}
+    let inside = rect(ox, oy, ow, 34.0, 10.0, look.card, rim)
+        + &art.icon((ox + 20.0, oy + 17.0), ph::PLAY, 15.0, look.ink)
+        + &art.text((ox + 34.0, oy + 22.0), "Open all", 15.0, look.ink, Text, Start);
+    all += &art.moving(inside, steps, EASE, Some((ox + ow / 2.0, oy + 17.0)));
 
-/// The mark of RunApart, the same drawing as in the app's `icon.rs`.
-fn mark((x, y): Point, size: f64) -> String {
-    let window = |n: usize, more: &str| {
-        format!(
-            r#"<rect x="-15" y="-30" width="30" height="60" rx="8.5" transform="translate({} 50) skewY(-24.7)" {more}/>"#,
-            31 + 19 * n
-        )
-    };
-    let mut all = format!(
-        r##"<g transform="translate({} {}) scale({})"><rect width="100" height="100" rx="23" fill="url(#mark)"/>"##,
-        G(x),
-        G(y),
-        size / 100.0
-    );
-    for n in [2, 1] {
-        all += &format!(
-            "<g mask=\"url(#gap{n})\">{}{}</g>",
-            window(n, &format!(r##"fill="url(#win{n})""##)),
-            window(n, r##"fill="url(#winshade)""##)
+    // A card for each profile.
+    let (gap, top) = (16.0, y + 136.0);
+    let (columns, tall) = if narrow { (1, 100.0) } else { (2, 148.0) };
+    let cw = (right - left - gap * (columns as f64 - 1.0)) / columns as f64;
+    for (i, (name, app, _, color)) in PROFILES.into_iter().enumerate() {
+        let (cx, cy) = (
+            left + (i % columns) as f64 * (cw + gap),
+            top + (i / columns) as f64 * (tall + if narrow { 12.0 } else { gap }),
         );
+        all += &rect(cx, cy, cw, tall, 16.0, look.card, rim);
+        all += &tile(art, cx + 18.0, cy + 18.0, 44.0, &name[..1], color);
+        // Which app it is, in the corner of its mark.
+        all += &rect(cx + 44.0, cy + 44.0, 22.0, 22.0, 7.0, look.card, rim);
+        all += &art.text((cx + 55.0, cy + 60.0), &app[..1], 12.5, look.ink, Bold, Middle);
+        all += &art.text((cx + 78.0, cy + 38.0), name, 18.0, look.ink, Bold, Start);
+        all += &art.text((cx + 78.0, cy + 58.0), app, 14.5, look.soft, Text, Start);
+        let (bx, by) = (cx + cw - 90.0, cy + tall - if narrow { 66.0 } else { 50.0 });
+        let dot = if narrow { (cx + 184.0, cy + 50.0) } else { (cx + 24.0, by + 17.0) };
+        // Closed first, then running.
+        for (state, color, does, from, until, first) in [
+            ("Ready", look.shut, "Open", 0.0, opens(i) + 0.2, true),
+            ("Running", look.live, "Show", opens(i) + 0.2, art.end(), false),
+        ] {
+            let part = format!(r#"<circle cx="{}" cy="{}" r="5" fill="{color}"/>"#, G(dot.0), G(dot.1))
+                + &art.text((dot.0 + 13.0, dot.1 + 5.0), state, 15.0, look.ink, Text, Start)
+                + &rect(bx, by, 74.0, 34.0, 10.0, look.button, None)
+                + &art.text((bx + 37.0, by + 22.0), does, 15.0, look.ink, Bold, Middle);
+            all += &art.blink(part, from, until, first);
+        }
     }
-    all += &window(0, r##"fill="url(#win0)""##);
-    for (cx, cy) in [(22.6, 31.5), (27.6, 29.2), (32.6, 26.9)] {
-        all += &format!(r##"<circle cx="{cx}" cy="{cy}" r="1.45" fill="#9AA6C0"/>"##);
-    }
-    all + "</g>"
+    (all, closer, (ox + ow * 0.6, oy + 20.0))
 }
 
-/// The colours of the mark, and what keeps its windows apart.
-fn mark_colours() -> String {
-    let down = |id: &str, from: &str, to: &str| {
-        format!(
-            r#"<linearGradient id="{id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{from}"/><stop offset="1" stop-color="{to}"/></linearGradient>"#
-        )
-    };
-    let gap = |n: usize| {
-        format!(
-            r##"<mask id="gap{n}" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#FFF"/><rect x="-15" y="-30" width="30" height="60" rx="8.5" transform="translate({} 50) skewY(-24.7)" fill="#000" stroke="#000" stroke-width="5"/></mask>"##,
-            31 + 19 * (n - 1)
-        )
-    };
-    [
-        r##"<linearGradient id="mark" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#424752"/><stop offset=".45" stop-color="#1E222C"/><stop offset="1" stop-color="#0A0B10"/></linearGradient>"##.to_owned(),
-        down("win0", "#FFF", "#D3DDF2"),
-        down("win1", "#7FB2FF", "#2F6CF6"),
-        down("win2", "#3F6BE0", "#1F3B9C"),
-        r##"<linearGradient id="winshade"><stop offset=".3" stop-color="#050812" stop-opacity=".5"/><stop offset=".85" stop-color="#050812" stop-opacity="0"/></linearGradient>"##.to_owned(),
-        gap(1),
-        gap(2),
-    ]
-    .concat()
+/// The mark of RunApart, as it is drawn in packaging/icon.svg.
+const ICON: &str = include_str!("../../../packaging/icon.svg");
+
+/// It once more inside another picture, with names of its own for its colours.
+fn mark((x, y): Point, size: f64) -> String {
+    let (_, inside) = ICON.split_once('>').expect("an svg");
+    let inside = inside.trim_end().trim_end_matches("</svg>");
+    let inside = inside.replace("id=\"", "id=\"mk-").replace("url(#", "url(#mk-");
+    format!(r#"<svg x="{}" y="{}" width="{size}" height="{size}" viewBox="0 0 1024 1024">{inside}</svg>"#, G(x), G(y))
 }
 
 /// The mark alone, for the head of the README.
 fn logo(folder: &Path) -> Result<()> {
-    let drawing = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="RunApart"><defs>{}</defs>{}</svg>"#,
-        mark_colours(),
-        mark((0.0, 0.0), 100.0)
-    );
-    Ok(std::fs::write(folder.join("logo.svg"), drawing + "\n")?)
+    Ok(std::fs::write(folder.join("logo.svg"), ICON.trim_end().to_owned() + "\n")?)
 }
 
 // ---- 2. Choose, sign in once, open again ----------------------------------------------------------------
@@ -542,7 +465,7 @@ fn steps(fonts: &Fonts, narrow: bool) -> Art<'_> {
         13.0,
         11.3,
     );
-    sky(&mut art, &DUSK, if narrow { (640.0, 1368.0) } else { (1200.0, 492.0) });
+    sky(&mut art, &NIGHTFALL, if narrow { (640.0, 1368.0) } else { (1200.0, 492.0) });
     let heads = [
         ("Choose how many", "Click + or type the number."),
         ("Sign in, one by one", "RunApart opens the next copy."),
@@ -555,9 +478,9 @@ fn steps(fonts: &Fonts, narrow: bool) -> Art<'_> {
         // A ring around the number shows where the story is.
         let (cx, cy) = (x + 24.0, y + 24.0);
         let circle = |r: &str| format!(r#"<circle cx="{}" cy="{}" {r}/>"#, G(cx), G(cy));
-        art.add(circle(r##"r="22" fill="none" stroke="#5A6190" stroke-width="4""##));
+        art.add(circle(r##"r="22" fill="none" stroke="#4A4F5C" stroke-width="4""##));
         let grows = scale(&[(0.0, 0.0), (begin, 0.0), (begin + 0.35, 1.0), (12.3, 1.0), (12.6, 0.0), (13.0, 0.0)]);
-        let part = art.moving(circle(&format!(r#"r="24" fill="{PALE}""#)), grows, SPRING, Some((cx, cy)));
+        let part = art.moving(circle(&format!(r#"r="24" fill="{WHITE}""#)), grows, SPRING, Some((cx, cy)));
         art.add(part);
         let number = art.text((cx, y + 33.0), &(i + 1).to_string(), 26.0, NIGHT, Wide, Middle);
         let shows = opacity(&[(0.0, 0.0), (begin, 0.0), (begin + 0.2, 1.0), (12.3, 1.0), (12.6, 0.0), (13.0, 0.0)]);
@@ -575,9 +498,9 @@ fn steps(fonts: &Fonts, narrow: bool) -> Art<'_> {
     let top = y + (tall - 176.0) / 2.0;
     art.say(x + 28.0, top + 26.0, "ChatGPT", 24.0, INK, Wide);
     let plus = number_box(&mut art, (x + 28.0, top + 48.0), (w - 56.0, 58.0), &clicks, 12.5);
-    art.add(rect(x + 28.0, top + 122.0, w - 56.0, 54.0, 27.0, TINT, None));
+    art.add(rect(x + 28.0, top + 122.0, w - 56.0, 54.0, 14.0, NIGHT, None));
     changing(&mut art, &clicks, 12.5, |art, n| {
-        art.text((x + w / 2.0, top + 157.0), &open_words(n), 21.0, BLUE, Bold, Middle)
+        art.text((x + w / 2.0, top + 157.0), &open_words(n), 21.0, WHITE, Bold, Middle)
     });
     let button = (x + w / 2.0 + 70.0, top + 154.0);
     let first = (plus.0 - 30.0, plus.1 + 70.0);
@@ -631,7 +554,7 @@ fn steps(fonts: &Fonts, narrow: bool) -> Art<'_> {
     let top = y + (tall - 58.0 - 3.0 * row) / 2.0;
     let press = 8.9;
     let pressed = opacity(&[(0.0, 1.0), (press - 0.05, 1.0), (press, 0.7), (press + 0.2, 1.0), (13.0, 1.0)]);
-    let part = art.moving(rect(x + 28.0, top, w - 56.0, 50.0, 25.0, BLUE, None), pressed, EASE, None);
+    let part = art.moving(rect(x + 28.0, top, w - 56.0, 50.0, 14.0, NIGHT, None), pressed, EASE, None);
     art.add(part);
     let words = art.text((x + w / 2.0, top + 33.0), "Open all", 21.0, WHITE, Bold, Middle);
     art.add(words);
@@ -688,7 +611,7 @@ fn folders(fonts: &Fonts, narrow: bool) -> Art<'_> {
         13.0,
         6.4,
     );
-    sky(&mut art, &MORNING, if narrow { (640.0, 1190.0) } else { (1200.0, 660.0) });
+    sky(&mut art, &DAY, if narrow { (640.0, 1190.0) } else { (1200.0, 660.0) });
     let (places, w): ([Point; 4], f64);
     if narrow {
         art.say(44.0, 92.0, "Every copy has", 46.0, INK, Wide);

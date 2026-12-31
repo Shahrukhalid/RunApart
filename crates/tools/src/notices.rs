@@ -46,11 +46,7 @@ pub fn text() -> Result<String> {
     let mut out = Vec::new();
     let line = "=".repeat(78);
     writeln!(out, "RunApart uses the software below. Each part belongs to its authors.\n")?;
-    for (title, name) in [
-        ("Familjen Grotesk typeface", "Text-OFL.txt"),
-        ("Anybody typeface", "Display-OFL.txt"),
-        ("Phosphor Icons", "Symbols-MIT.txt"),
-    ] {
+    for (title, name) in [("Geist typeface", "Text-OFL.txt"), ("Phosphor Icons", "Symbols-MIT.txt")] {
         let words = std::fs::read_to_string(Path::new("crates/app/assets/fonts").join(name))?;
         writeln!(out, "{line}\n{title}\n{line}\n{words}")?;
     }

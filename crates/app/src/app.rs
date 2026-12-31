@@ -310,7 +310,6 @@ pub struct App {
     pub(crate) recovery: Option<Recovery>,
     pub(crate) recovering: bool,
     icons: HashMap<PathBuf, Option<TextureHandle>>,
-    tones: HashMap<PathBuf, egui::Color32>,
     icons_wanted: Vec<PathBuf>,
     find: bool,
     /// Whose details were shown last. The menu goes for this one.
@@ -318,7 +317,6 @@ pub struct App {
     quit: bool,
     /// Icons from the web, for services and for apps that are not here.
     logos: HashMap<&'static str, Option<TextureHandle>>,
-    logo_tones: HashMap<&'static str, egui::Color32>,
     logos_wanted: Vec<&'static Adapter>,
     pub(crate) actions: VecDeque<Action>,
     settings_op: Option<u64>,
@@ -537,17 +535,6 @@ impl App {
         })
     }
 
-    /// The colour an app's icon is known by.
-    pub(crate) fn tone_of(&self, app: &str) -> egui::Color32 {
-        let own =
-            self.installed(app).and_then(|i| self.tones.get(&i.path)).or_else(|| self.logo_tones.get(app)).copied();
-        let tile = || {
-            let [r, g, b] = adapter::get(app)?.web?.colour;
-            Some(egui::Color32::from_rgb(r, g, b))
-        };
-        own.or_else(tile).unwrap_or(egui::Color32::TRANSPARENT)
-    }
-
     /// For an app by its id, wherever it is installed.
     pub(crate) fn art_of(&mut self, app: &str) -> Art {
         let path = self.installed(app).map(|i| i.path.clone());
@@ -658,7 +645,6 @@ impl App {
             Event::Icon(path, picture) => {
                 let texture = picture.map(|p| {
                     let p = crate::icon::on_tile(p);
-                    self.tones.insert(path.clone(), crate::glass::tone(&p.rgba));
                     let image = egui::ColorImage::from_rgba_unmultiplied([p.width, p.height], &p.rgba);
                     ctx.load_texture(path.to_string_lossy(), image, smooth())
                 });
@@ -666,7 +652,6 @@ impl App {
             }
             Event::Logo(app, picture) => {
                 let texture = picture.map(|p| {
-                    self.logo_tones.insert(app, crate::glass::tone(&p.rgba));
                     let image = egui::ColorImage::from_rgba_unmultiplied([p.width, p.height], &p.rgba);
                     ctx.load_texture(app, image, smooth())
                 });
@@ -1445,7 +1430,7 @@ impl App {
                     .show(ui, |ui| {
                         ui.set_max_width(520.0_f32.min(ctx.content_rect().width() - 64.0));
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(glyph).size(18.0).color(tint));
+                            ui.label(egui::RichText::new(glyph).size(15.0).color(tint));
                             ui.add(egui::Label::new(words).wrap());
                             if let Some(id) = undo
                                 && crate::parts::secondary(ui, true, "Undo").clicked()

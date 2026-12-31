@@ -13,17 +13,15 @@ use skrifa::{FontRef, GlyphId, MetadataProvider};
 use crate::Result;
 
 pub const BLUE: &str = "#0A5CFF";
-pub const PALE: &str = "#A9C3FF";
 pub const WHITE: &str = "#FFFFFF";
-pub const INK: &str = "#162237";
-pub const NIGHT: &str = "#0E1830";
-pub const MIST: &str = "#EEF3FC";
-pub const LINE: &str = "#CFD9EA";
-pub const MUTED: &str = "#4B5C74";
-pub const TINT: &str = "#E4EDFF";
+pub const INK: &str = "#1D1C1A";
+pub const NIGHT: &str = "#23221F";
+pub const MIST: &str = "#F3F3F1";
+pub const LINE: &str = "#E2E1DD";
+pub const MUTED: &str = "#66645F";
 pub const GREEN: &str = "#1C7D4D";
 /// The edge of a control in the app.
-pub const EDGE: &str = "#697B93";
+pub const EDGE: &str = "#85827B";
 
 pub const SPRING: &str = "cubic-bezier(.2,1.25,.35,1)";
 pub const EASE: &str = "cubic-bezier(.2,.8,.3,1)";

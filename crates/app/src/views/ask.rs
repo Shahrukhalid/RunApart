@@ -123,7 +123,7 @@ impl App {
         }
         let mut close = false;
         dialog_buttons(ui, |ui| {
-            close = parts::sized(ui, free, "Don't pass it on", vec2(0.0, 30.0)).clicked();
+            close = parts::sized(ui, free, "Don't pass it on", vec2(0.0, 26.0)).clicked();
             if !free {
                 ui.spinner();
             }
@@ -145,7 +145,7 @@ fn receiver(ui: &mut Ui, on: bool, title: &str, state: &str, icon: impl FnOnce(&
     let edge = if response.hovered() && on { p.accent } else { p.control };
     let fill = if response.hovered() && on { p.hover } else { p.button };
     ui.painter().rect(rect, theme::CONTROL_RADIUS, fill, egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-    icon(ui, Rect::from_center_size(rect.left_center() + vec2(25.0, 0.0), vec2(28.0, 28.0)));
+    icon(ui, Rect::from_center_size(rect.left_center() + vec2(22.0, 0.0), vec2(24.0, 24.0)));
     let words =
         Rect::from_min_max(pos2(rect.left() + 48.0, rect.top() + 6.0), pos2(rect.right() - 40.0, rect.bottom()));
     parts::inside(ui, words, egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -153,7 +153,7 @@ fn receiver(ui: &mut Ui, on: bool, title: &str, state: &str, icon: impl FnOnce(&
         ui.add(egui::Label::new(theme::text(title, theme::strong())).truncate());
         parts::small(ui, state);
     });
-    let font = theme::font(15.0, egui::FontFamily::Proportional);
+    let font = theme::font(13.0, egui::FontFamily::Proportional);
     let at = rect.right_center() - vec2(19.0, 0.0);
     ui.painter().text(at, Align2::CENTER_CENTER, ph::ARROW_SQUARE_OUT, font, p.muted);
     parts::ring(ui, &response, theme::CONTROL_RADIUS);

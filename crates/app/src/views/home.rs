@@ -57,7 +57,7 @@ impl App {
         let button = parts::icon_button(ui, ph::APP_WINDOW, "Your normal apps");
         parts::tag(&button, "normal-apps");
         egui::Popup::menu(&button).accessible_name("Your normal apps").show(|ui| {
-            ui.set_width(210.0);
+            ui.set_width(200.0);
             ui.spacing_mut().item_spacing.y = 1.0;
             parts::small(ui, "Your normal apps, outside RunApart");
             ui.add_space(2.0);
@@ -133,7 +133,7 @@ impl App {
     /// How much there is, and what goes for all of it.
     fn summary(&mut self, ui: &mut Ui, total: usize) {
         ui.horizontal(|ui| {
-            ui.set_height(32.0);
+            ui.set_height(26.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.section != Section::Home || self.app.is_some() {
                     self.order_menu(ui);
@@ -158,7 +158,7 @@ impl App {
                     let running = here.iter().filter(|p| self.is_open(p.id)).count();
                     let shown = if self.app.is_some() { here.len() } else { total };
                     let words = format!("{}, {running} running", parts::count(shown, "profile"));
-                    ui.add(Label::new(RichText::new(words).color(colors().muted)).truncate());
+                    ui.add(Label::new(RichText::new(words).size(12.0).color(colors().muted)).truncate());
                 });
             });
         });
@@ -238,13 +238,13 @@ impl App {
             return;
         }
         let (creating, art) = (self.is_creating(id), self.art_of(id));
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
         glass::card(ui.painter(), rect, 0.0);
-        let inner = rect.shrink2(vec2(14.0, 12.0));
-        let icon = Rect::from_min_size(inner.min, vec2(48.0, 48.0));
+        let inner = rect.shrink2(vec2(12.0, 10.0));
+        let icon = Rect::from_min_size(inner.min, vec2(36.0, 36.0));
         parts::paint_app_icon(ui, icon, art, name);
         let mut go = false;
-        let line = Rect::from_min_max(pos2(icon.right() + 14.0, inner.top()), inner.max);
+        let line = Rect::from_min_max(pos2(icon.right() + 11.0, inner.top()), inner.max);
         parts::inside(ui, line, Layout::right_to_left(Align::Center), |ui| {
             let text = self.counts.entry(id).or_insert_with(|| "1".into());
             let count = parts::number_in(text, MOST_COPIES);
@@ -253,11 +253,11 @@ impl App {
                 1 => "Open new copy".to_owned(),
                 n => format!("Open {n} new copies"),
             };
-            let button = parts::filled(ui, !creating, &label, vec2(0.0, 32.0));
+            let button = parts::filled(ui, !creating, &label, vec2(0.0, 26.0));
             parts::name(&button, Role::Button, &format!("{label} of {name}"));
             parts::tag(&button, format!("new.{id}"));
             go |= button.clicked();
-            go |= parts::number_box(ui, text, MOST_COPIES, &format!("Copies of {name}"), 62.0);
+            go |= parts::number_box(ui, text, MOST_COPIES, &format!("Copies of {name}"), 46.0);
             if ui.available_width() > 150.0 && app.adapter.web.is_none() {
                 let shown = self.normal_shown(id);
                 let word = if shown == Shown::Open { "Show normal app" } else { "Open normal app" };

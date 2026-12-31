@@ -4,7 +4,7 @@
 
 use crate::symbols as ph;
 use eframe::egui::{
-    self, Align, Align2, Color32, Label, Layout, Rect, RichText, Role, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+    self, Align, Align2, Label, Layout, Rect, RichText, Role, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use runapart_core::adapter;
 use runapart_core::model::Profile;
@@ -38,16 +38,16 @@ fn sheets(ui: &Ui, id: egui::Id, card: Rect, there: usize, new: usize, warm: f32
         }
         let ink = ui.ctx().animate_bool_with_time(id.with(("ink", n)), comes, time);
         let step = (n + 1) as f32;
-        let height = step * (5.0 + 1.2 * warm) * up;
-        let side = 10.0 * step;
+        let height = step * (3.2 + 0.8 * warm) * up;
+        let side = 8.0 * step;
         let sheet = Rect::from_min_max(
             pos2(card.left() + side, card.top() - height),
-            pos2(card.right() - side, card.top() + 30.0),
+            pos2(card.right() - side, card.top() + 20.0),
         );
         // Further back is further from the light.
-        let back = p.card.lerp_to_gamma(p.page, 0.22 * step).lerp_to_gamma(p.accent, ink * (1.0 - 0.16 * n as f32));
-        let edge = if p.dark { p.rim } else { Color32::from_black_alpha(20) };
-        ui.painter().rect(sheet, theme::PANEL_RADIUS - 3, back, Stroke::new(1.0, edge), StrokeKind::Inside);
+        let back = p.card.lerp_to_gamma(p.page, 0.22 * step).lerp_to_gamma(p.accent, ink * (0.9 - 0.18 * n as f32));
+        let edge = p.rim;
+        ui.painter().rect(sheet, theme::PANEL_RADIUS - 2, back, Stroke::new(1.0, edge), StrokeKind::Inside);
     }
 }
 
@@ -100,14 +100,7 @@ impl App {
         let known = adapter::get(&entry.id);
         let copies = self.accounts_of(&entry.id);
         let typed = known.map_or(1, |a| self.counts.get(a.id).map_or(1, |t| parts::number_in(t, MOST_COPIES)));
-        let coming = if !entry.works {
-            0
-        } else if typed > 1 {
-            typed
-        } else {
-            usize::from(near)
-        };
-        let rect = glass::lift(rect, warm);
+        let coming = if entry.works && typed > 1 { typed } else { 0 };
         sheets(ui, id, rect, copies.len(), coming, warm);
         glass::card(ui.painter(), rect, warm);
         parts::ring(ui, &parts::smaller(&response, 1.0), theme::PANEL_RADIUS);
@@ -115,6 +108,9 @@ impl App {
         let state = match (entry.works, copies.len(), running) {
             (false, ..) if self.installed(&entry.id).is_some() => "Needs review".to_owned(),
             (false, ..) => "Not installed".to_owned(),
+            // Not apps of their own: they come inside, one in each copy.
+            (_, 0, _) if entry.id == "claude-desktop" => "With Claude Code".to_owned(),
+            (_, 0, _) if entry.id == "chatgpt-desktop" => "With Codex".to_owned(),
             (_, 0, _) => "No copies yet".to_owned(),
             (_, n, 0) => parts::count_copies_short(n),
             (_, n, r) if n == r => format!("{} running", parts::count_copies_short(n)),
@@ -128,46 +124,34 @@ impl App {
             self.actions.push_back(Action::ShowApp(Some(entry.id.clone())));
         }
 
-        let inner = rect.shrink(16.0);
+        let inner = rect.shrink(12.0);
         let art = self.art_of(&entry.id);
-        let icon = Rect::from_min_size(inner.min - vec2(2.0, 2.0), vec2(54.0, 54.0));
-        if entry.works {
-            glass::under_icon(ui.painter(), icon, self.tone_of(&entry.id), warm);
-        }
+        // Icons have a free edge of their own.
+        let icon = Rect::from_min_size(inner.min - vec2(2.0, 2.0), vec2(38.0, 38.0));
         parts::paint_app_icon(ui, icon, art, &entry.name);
-        let people = Rect::from_min_max(pos2(icon.right() + 8.0, inner.top()), pos2(inner.right(), inner.top() + 28.0));
-        self.people(ui, people, entry, &copies);
-
-        let words =
-            Rect::from_min_max(pos2(inner.left(), icon.bottom() + 9.0), pos2(inner.right(), icon.bottom() + 51.0));
+        let left = icon.right() + 8.0;
+        let people = Rect::from_min_max(pos2(left + 40.0, inner.top()), pos2(inner.right(), inner.top() + 18.0));
+        let taken = self.people(ui, people, entry, &copies);
+        let words = Rect::from_min_max(pos2(left, inner.top() + 1.0), pos2(inner.right(), inner.top() + 38.0));
         parts::inside(ui, words, Layout::top_down(Align::Min), |ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 1.0);
-            ui.horizontal(|ui| {
-                ui.add(Label::new(theme::text(&entry.name, theme::section())).truncate());
-                // Not apps of their own: they come inside, one in each copy.
-                let inside = match entry.id.as_str() {
-                    "claude-desktop" => "with Claude Code",
-                    "chatgpt-desktop" => "with Codex",
-                    _ => return,
-                };
-                ui.add(Label::new(RichText::new(inside).small().color(p.muted)).truncate());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.scope(|ui| {
+                ui.set_max_width((words.width() - taken).max(30.0));
+                ui.add(Label::new(theme::text(&entry.name, theme::identity())).truncate());
             });
-            ui.add(Label::new(RichText::new(&state).size(12.5).color(p.muted)).truncate());
+            ui.add(Label::new(RichText::new(&state).small().color(p.muted)).truncate());
         });
 
-        // One control: how many, and the step itself.
-        let line = Rect::from_min_max(pos2(inner.left() - 4.0, inner.bottom() - 32.0), inner.max + vec2(4.0, 4.0));
-        ui.painter().rect_filled(line, theme::CONTROL_RADIUS + 2, p.well);
-        parts::inside(ui, line.shrink(2.0), Layout::left_to_right(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
+        let line = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 24.0), inner.max);
+        parts::inside(ui, line, Layout::left_to_right(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
             let height = ui.available_height();
             let Some(known) = known else { return };
             if !entry.works {
                 let here = self.installed(&entry.id).is_some();
                 let label = if here { "What is wrong?" } else { "Get the official app" };
-                let near = ui.ctx().animate_bool(id.with("over"), ui.rect_contains_pointer(rect));
-                let get = parts::stepping(ui, true, label, vec2(ui.available_width(), height), near);
-                parts::name(&get, Role::Button, &format!("{label} {}", entry.name));
+                let get = parts::stepping(ui, true, label, vec2(0.0, height), 0.0);
+                parts::name(&get, Role::Button, &format!("{label}: {}", entry.name));
                 parts::tag(&get, format!("card.fix.{}", entry.id));
                 if get.clicked() {
                     let show = Action::ShowApp(Some(entry.id.clone()));
@@ -177,14 +161,20 @@ impl App {
             }
             let creating = self.is_creating(known.id);
             let text = self.counts.entry(known.id).or_insert_with(|| "1".into());
-            let mut go = parts::number_box(ui, text, MOST_COPIES, &format!("Copies of {}", known.name), 62.0);
+            let mut go = parts::number_box(ui, text, MOST_COPIES, &format!("Copies of {}", known.name), 42.0);
             let count = parts::number_in(text, MOST_COPIES);
             let label = match count {
                 _ if creating => "Making…".to_owned(),
                 1 => "New copy".to_owned(),
                 n => format!("{n} new copies"),
             };
-            let button = parts::stepping(ui, !creating, &label, vec2(ui.available_width(), height), warm);
+            // At the other end, and full once a number was chosen: then it is the next step.
+            let lit = ui.ctx().animate_bool_with_time(id.with("lit"), count > 1, ui.style().animation_time);
+            let button = ui
+                .with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    parts::stepping(ui, !creating, &label, vec2(0.0, height), lit)
+                })
+                .inner;
             parts::name(&button, Role::Button, &format!("Open {} of {}", label.to_lowercase(), known.name));
             parts::tag(&button, format!("new.{}", known.id));
             go |= button.clicked();
@@ -196,11 +186,11 @@ impl App {
 
     /// The copies of an app as their marks, one over the other. A click opens one, or brings it
     /// forward.
-    fn people(&mut self, ui: &mut Ui, rect: Rect, entry: &Entry, copies: &[Profile]) {
-        const SIZE: f32 = 26.0;
-        const STEP: f32 = 23.0;
+    fn people(&mut self, ui: &mut Ui, rect: Rect, entry: &Entry, copies: &[Profile]) -> f32 {
+        const SIZE: f32 = 18.0;
+        const STEP: f32 = 14.0;
         let p = colors();
-        let room = (((rect.width() - SIZE) / STEP) as usize + 1).clamp(1, 5);
+        let room = (((rect.width() - SIZE) / STEP) as usize + 1).clamp(1, 4);
         let most = if copies.len() > room { room - 1 } else { copies.len() };
         let places = most + usize::from(most < copies.len());
         let place = |n: usize| {
@@ -232,22 +222,23 @@ impl App {
         }
         if most < copies.len() {
             let more = place(most);
-            ui.painter().circle_filled(more.center(), SIZE / 2.0 + 2.0, p.card);
+            ui.painter().circle_filled(more.center(), SIZE / 2.0 + 1.5, p.card);
             ui.painter().circle_filled(more.center(), SIZE / 2.0, p.well);
-            let font = theme::font(11.0, theme::semibold());
+            let font = theme::font(9.5, theme::semibold());
             let words = format!("+{}", copies.len() - most);
-            ui.painter().text(more.center() + vec2(1.5, 0.0), Align2::CENTER_CENTER, words, font, p.muted);
+            ui.painter().text(more.center() + vec2(0.5, 0.0), Align2::CENTER_CENTER, words, font, p.muted);
         }
         // From the last to the first, so each covers the one after it and its dot stays free.
         for (response, look, dot) in drawn.iter().rev() {
-            let mark = response.rect.translate(vec2(0.0, -1.5 * glass::warmth(ui, response)));
-            ui.painter().circle_filled(mark.center(), SIZE / 2.0 + 2.0, p.card);
+            let mark = response.rect.translate(vec2(0.0, -1.0 * glass::warmth(ui, response)));
+            ui.painter().circle_filled(mark.center(), SIZE / 2.0 + 1.5, p.card);
             parts::paint_mark(ui, mark, look);
             if let Some(dot) = dot {
-                ui.painter().circle(mark.right_bottom() - vec2(4.0, 3.0), 5.0, *dot, Stroke::new(2.0, p.card));
+                ui.painter().circle(mark.right_bottom() - vec2(2.0, 2.0), 3.5, *dot, Stroke::new(1.5, p.card));
             }
-            parts::ring(ui, response, 13);
+            parts::ring(ui, response, 9);
         }
+        if places == 0 { 0.0 } else { SIZE + STEP * (places - 1) as f32 + 6.0 }
     }
 
     /// An empty place in the row, for the next app.
@@ -255,17 +246,14 @@ impl App {
         let p = colors();
         let response = ui.interact(rect, ui.scope_id().with("add card"), Sense::click());
         let warm = glass::warmth(ui, &response);
-        let edge = Stroke::new(1.2, p.control.gamma_multiply(0.45 + 0.55 * warm));
+        let edge = Stroke::new(1.0, p.control.gamma_multiply(0.4 + 0.5 * warm));
         ui.painter().rect_filled(rect, theme::PANEL_RADIUS, p.hover.gamma_multiply(warm));
         dashed(ui, rect.shrink(0.6), f32::from(theme::PANEL_RADIUS), edge);
-        let middle = rect.center();
-        let font = theme::font(22.0, egui::FontFamily::Proportional);
-        ui.painter().text(middle - vec2(0.0, 15.0), Align2::CENTER_CENTER, ph::PLUS, font, p.ink);
-        let font = theme::font(13.5, theme::semibold());
-        ui.painter().text(middle + vec2(0.0, 11.0), Align2::CENTER_CENTER, "Add app", font, p.ink);
+        let ink = p.muted.lerp_to_gamma(p.ink, warm);
+        let font = theme::font(15.0, egui::FontFamily::Proportional);
+        ui.painter().text(rect.center() - vec2(0.0, 9.0), Align2::CENTER_CENTER, ph::PLUS, font, ink);
         let font = theme::font(12.0, egui::FontFamily::Proportional);
-        let words = "DeepSeek, Grok, Kimi and more";
-        ui.painter().text(middle + vec2(0.0, 30.0), Align2::CENTER_CENTER, words, font, p.muted);
+        ui.painter().text(rect.center() + vec2(0.0, 11.0), Align2::CENTER_CENTER, "Add app", font, ink);
         parts::ring(ui, &parts::smaller(&response, 1.0), theme::PANEL_RADIUS);
         response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, "Add another app"));
         parts::tag(&response, "card.add");
@@ -288,47 +276,48 @@ impl App {
         let response = ui.interact(rect, id, Sense::click());
         let near = ui.rect_contains_pointer(rect) || response.has_focus();
         let warm = ui.ctx().animate_bool_with_time(id.with("near"), near, ui.style().animation_time);
-        let rect = glass::lift(rect, warm);
         glass::card(ui.painter(), rect, warm);
         if self.is_chosen(profile.id) {
-            let edge = Stroke::new(2.0, p.accent_ink);
+            let edge = Stroke::new(1.5, p.ink);
             ui.painter().rect_stroke(rect, theme::PANEL_RADIUS, edge, StrokeKind::Inside);
         }
         self.choose(ui, rect.shrink(1.0), &response, profile, &title);
 
-        let inner = rect.shrink(16.0);
-        let mark = Rect::from_min_size(inner.min, vec2(42.0, 42.0));
+        let inner = rect.shrink(12.0);
+        let mark = Rect::from_min_size(inner.min, vec2(30.0, 30.0));
         parts::paint_mark(ui, mark, &look(profile));
         // Which app it is, in the corner of its mark.
         let art = self.art_of(&profile.app);
-        let badge = Rect::from_center_size(mark.right_bottom() - vec2(4.0, 4.0), vec2(20.0, 20.0));
-        ui.painter().rect_filled(badge.expand(2.0), 7, p.card);
+        let badge = Rect::from_center_size(mark.right_bottom() - vec2(3.0, 3.0), vec2(16.0, 16.0));
+        ui.painter().rect_filled(badge.expand(1.0), 5, p.card);
         parts::paint_app_icon(ui, badge, art, short_name(profile));
         let known = adapter::get(&profile.app).is_some();
         let words = Rect::from_min_max(
-            pos2(mark.right() + 13.0, mark.top() + 2.0),
-            pos2(inner.right() - if known { 24.0 } else { 0.0 }, inner.top() + 44.0),
+            pos2(mark.right() + 10.0, mark.top()),
+            pos2(inner.right() - if known { 24.0 } else { 0.0 }, inner.top() + 36.0),
         );
         parts::inside(ui, words, Layout::top_down(Align::Min), |ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.spacing_mut().item_spacing.y = 0.0;
             ui.add(Label::new(theme::text(&profile.label, theme::identity())).truncate()).on_hover_text(&profile.label);
             let app = short_name(profile);
             let words = self.remark(profile, &shown).unwrap_or_else(|| app.to_owned());
             ui.add(Label::new(RichText::new(&words).small().color(p.muted)).truncate()).on_hover_text(words);
         });
         if known {
-            let place = Rect::from_min_size(pos2(inner.right() - 22.0, inner.top() - 4.0), vec2(28.0, 28.0));
+            let place = Rect::from_min_size(pos2(inner.right() - 20.0, inner.top() - 4.0), vec2(24.0, 24.0));
             parts::inside(ui, place, Layout::top_down(Align::Min), |ui| self.more_button(ui, &title, profile, &shown));
         }
-        let line = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 30.0), inner.max + vec2(2.0, 2.0));
+        let line = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 24.0), inner.max);
         parts::inside(ui, line, Layout::right_to_left(Align::Center), |ui| {
             if known {
-                self.open_button(ui, profile, &shown, &title, vec2(72.0, 32.0), warm);
+                self.open_button(ui, profile, &shown, &title, vec2(0.0, 24.0), 0.0);
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 state_dot(ui, &shown);
-                ui.add(Label::new(self.state_word(profile, &shown)).truncate());
+                ui.add(
+                    Label::new(RichText::new(self.state_word(profile, &shown)).size(11.5).color(p.muted)).truncate(),
+                );
             });
         });
     }

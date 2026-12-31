@@ -55,7 +55,7 @@ impl App {
         let list = self.snap.is_some() && self.recovery.is_none();
         self.bar(ui, Rect::from_min_max(bar.min + vec2(0.0, free), bar.max), room.words, list);
 
-        let height = if room.narrow { theme::HEAD + 34.0 } else { theme::HEAD };
+        let height = if room.narrow { theme::HEAD + 28.0 } else { theme::HEAD };
         let (mut head, mut rest) = page.split_top_bottom_at_y(page.top() + height);
         let beside = list && room.side && self.page == Page::Accounts && self.details.is_some();
         if beside {
@@ -138,22 +138,22 @@ impl App {
 
     /// Where one can go, and the apps that are here.
     fn bar(&mut self, ui: &mut Ui, rect: Rect, words: bool, list: bool) {
-        let side = if words { 10.0 } else { 9.0 };
+        let side = if words { 8.0 } else { 7.0 };
         let mut rest = rect.shrink2(vec2(side, 10.0));
-        let (top, below) = rest.split_top_bottom_at_y(rest.top() + 34.0);
+        let (top, below) = rest.split_top_bottom_at_y(rest.top() + 28.0);
         parts::inside(ui, top, Layout::left_to_right(Align::Center), |ui| {
-            ui.add_space(if words { 6.0 } else { 5.0 });
-            crate::icon::draw(ui, 26.0);
+            ui.add_space(5.0);
+            crate::icon::draw(ui, 22.0);
             if words {
                 ui.add_space(2.0);
-                ui.label(theme::text("RunApart", theme::section()).size(15.0));
+                ui.label(theme::text("RunApart", theme::strong()).size(13.0));
             }
         });
         rest = Rect::from_min_max(below.min + vec2(0.0, 10.0), below.max);
         let (list_place, foot) = rest.split_top_bottom_at_y(rest.bottom() - theme::LINE);
         parts::inside(ui, list_place, Layout::top_down(Align::Min), |ui| {
             egui::ScrollArea::vertical().id_salt("bar").auto_shrink(false).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.spacing_mut().item_spacing.y = 1.0;
                 if list {
                     self.places(ui, words);
                     self.apps(ui, words);
@@ -187,8 +187,8 @@ impl App {
         ui.add_space(if words { 14.0 } else { 8.0 });
         if words {
             ui.horizontal(|ui| {
-                ui.set_height(26.0);
-                ui.add_space(8.0);
+                ui.set_height(24.0);
+                ui.add_space(7.0);
                 parts::small(ui, "Apps");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(2.0);
@@ -238,7 +238,7 @@ impl App {
             self.theme_button(ui);
             ui.add_space(6.0);
             if list {
-                let new = parts::filled(ui, true, &format!("{}  New profile", ph::PLUS), vec2(0.0, 32.0));
+                let new = parts::filled(ui, true, &format!("{}  New profile", ph::PLUS), vec2(0.0, 26.0));
                 parts::tag(&new, "new-profile");
                 if new.clicked() {
                     self.actions.push_back(Action::AskNew);
@@ -246,8 +246,8 @@ impl App {
                 ui.add_space(4.0);
             }
             if some && !room.narrow {
-                let width = (ui.available_width() - 170.0).clamp(120.0, 210.0);
-                let (field, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
+                let width = (ui.available_width() - 170.0).clamp(110.0, 180.0);
+                let (field, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
                 self.search_in(ui, field);
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -262,7 +262,7 @@ impl App {
             });
         });
         if some && room.narrow {
-            let field = Rect::from_min_size(pos2(rect.left(), line.bottom() - 6.0), vec2(rect.width(), 32.0));
+            let field = Rect::from_min_size(pos2(rect.left(), line.bottom() - 6.0), vec2(rect.width(), 26.0));
             self.search_in(ui, field);
         }
     }
@@ -347,27 +347,27 @@ fn bar_line(ui: &mut Ui, tag: &str, name: &str, mark: Mark, on: bool, count: &st
     if shown > 0.0 {
         ui.painter().rect_filled(rect, theme::CONTROL_RADIUS, p.selected.gamma_multiply(shown));
     }
-    let at = pos2(if words { rect.left() + 18.0 } else { rect.center().x }, rect.center().y);
+    let at = pos2(if words { rect.left() + 15.0 } else { rect.center().x }, rect.center().y);
     let works = match mark {
         Mark::Symbol(glyph) => {
-            let font = theme::font(17.0, egui::FontFamily::Proportional);
+            let font = theme::font(14.5, egui::FontFamily::Proportional);
             ui.painter().text(at, Align2::CENTER_CENTER, glyph, font, if on { p.ink } else { p.muted });
             true
         }
         Mark::App(art, works) => {
-            parts::paint_app_icon(ui, Rect::from_center_size(at, vec2(22.0, 22.0)), art, name);
+            parts::paint_app_icon(ui, Rect::from_center_size(at, vec2(18.0, 18.0)), art, name);
             works
         }
     };
     if words {
-        let small = theme::font(12.0, theme::semibold());
-        let right = rect.right_center() - vec2(10.0, 0.0);
+        let small = theme::font(11.0, egui::FontFamily::Proportional);
+        let right = rect.right_center() - vec2(8.0, 0.0);
         let taken = ui.painter().text(right, Align2::RIGHT_CENTER, count, small, p.muted).width();
-        let place = Rect::from_min_max(pos2(at.x + 17.0, rect.top()), pos2(right.x - taken - 6.0, rect.bottom()));
+        let place = Rect::from_min_max(pos2(at.x + 14.0, rect.top()), pos2(right.x - taken - 6.0, rect.bottom()));
         parts::inside(ui, place, Layout::left_to_right(Align::Center), |ui| {
             let style = if on { theme::strong() } else { egui::TextStyle::Body };
-            let ink = if on && works { p.ink } else { p.muted };
-            let ink = if works { p.ink } else { ink };
+            // Quieter than the page. Only where one is stands out.
+            let ink = if on { p.ink } else { p.muted.lerp_to_gamma(p.ink, if works { 0.45 } else { 0.0 }) };
             ui.add(Label::new(theme::text(name, style).color(ink)).truncate());
         });
     } else if !count.is_empty() && tag == "section.attention" {

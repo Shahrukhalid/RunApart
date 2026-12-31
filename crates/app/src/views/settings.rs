@@ -34,11 +34,11 @@ impl App {
             parts::divider(ui);
             setting(ui, "Text size", "Makes everything larger or smaller", |ui| {
                 let at = SIZES.iter().position(|s| (s - settings.text_scale).abs() < 0.01).unwrap_or(2);
-                let more = parts::sized(ui, at + 1 < SIZES.len(), ph::PLUS, vec2(30.0, 28.0));
+                let more = parts::sized(ui, at + 1 < SIZES.len(), ph::PLUS, vec2(26.0, 24.0));
                 parts::name(&more, egui::Role::Button, "Larger text");
                 let percent = format!("{:.0}%", settings.text_scale * 100.0);
                 ui.add_sized(vec2(42.0, 18.0), egui::Label::new(theme::text(percent, theme::strong())));
-                let less = parts::sized(ui, at > 0, ph::MINUS, vec2(30.0, 28.0));
+                let less = parts::sized(ui, at > 0, ph::MINUS, vec2(26.0, 24.0));
                 parts::name(&less, egui::Role::Button, "Smaller text");
                 if more.clicked() {
                     settings.text_scale = SIZES[at + 1];

@@ -1,21 +1,13 @@
-//! Writes the packaged icons from the drawing in `icon.rs`:
+//! Writes the packaged icons from `packaging/icon.png`, which is `packaging/icon.svg` at 1024 dots:
 //! `cargo run -p runapart --example icons`
 
 use std::path::Path;
 
-fn png(size: u32) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, size, size);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().expect("header");
-    writer.write_image_data(&runapart_app::icon::pixels(size)).expect("pixels");
-    writer.finish().expect("finish");
-    out
-}
-
 fn main() {
     let packaging = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
+    let bytes = std::fs::read(packaging.join("icon.png")).expect("icon.png");
+    let mark = runapart_core::icon_file::read(&bytes).expect("a picture");
+    let png = |size: u32| mark.sized(size as usize).png().expect("png");
 
     // Apple icon file: a list of PNG pictures, each with a four-letter size code.
     let mut body = Vec::new();
@@ -39,18 +31,8 @@ fn main() {
     icns.extend_from_slice(&body);
     std::fs::write(packaging.join("macos/RunApart.icns"), icns).expect("icns");
 
-    // Windows icon file: a directory of entries, then the pictures.
-    let sizes = [16u32, 24, 32, 48, 64, 256];
-    let pictures: Vec<Vec<u8>> = sizes.iter().map(|s| png(*s)).collect();
-    let mut ico = vec![0, 0, 1, 0, sizes.len() as u8, 0];
-    let mut offset = 6 + 16 * sizes.len() as u32;
-    for (size, data) in sizes.iter().zip(&pictures) {
-        let edge = if *size == 256 { 0 } else { *size as u8 };
-        ico.extend_from_slice(&[edge, edge, 0, 0, 1, 0, 32, 0]);
-        ico.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        ico.extend_from_slice(&offset.to_le_bytes());
-        offset += data.len() as u32;
-    }
-    pictures.iter().for_each(|p| ico.extend_from_slice(p));
+    // Windows icon file.
+    let sizes = [16, 24, 32, 48, 64, 256].map(|size| mark.sized(size));
+    let ico = runapart_core::icon_file::ico(&sizes).expect("ico");
     std::fs::write(packaging.join("windows/RunApart.ico"), ico).expect("ico");
 }

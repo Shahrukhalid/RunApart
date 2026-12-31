@@ -14,7 +14,7 @@ use crate::parts::{self, Tone};
 use crate::symbols as ph;
 use crate::theme::{self, colors, space};
 
-pub const SIZE: egui::Vec2 = vec2(620.0, 410.0);
+pub const SIZE: egui::Vec2 = vec2(600.0, 380.0);
 /// How long the bar is seen at least. The work itself often takes less than a second, and a window
 /// that only flashes says nothing.
 const SEEN: Duration = Duration::from_millis(1200);
@@ -141,7 +141,7 @@ impl Setup {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         let whole = ui.max_rect();
-        let (rail, page) = whole.split_left_right_at_x(whole.left() + 176.0);
+        let (rail, page) = whole.split_left_right_at_x(whole.left() + 168.0);
         crate::glass::ground(ui.painter(), whole, page, self.ground);
         parts::inside(ui, rail.shrink2(vec2(20.0, 22.0)), Layout::top_down(Align::Min), |ui| self.rail(ui));
         let page = page.shrink2(vec2(26.0, 22.0));
@@ -181,7 +181,7 @@ impl Setup {
             };
             ui.horizontal(|ui| {
                 ui.set_height(24.0);
-                ui.label(egui::RichText::new(glyph).size(15.0).color(tint));
+                ui.label(egui::RichText::new(glyph).size(14.0).color(tint));
                 let ink = if n == at { p.ink } else { p.muted };
                 let style = if n == at { theme::strong() } else { egui::TextStyle::Body };
                 ui.label(theme::text(words, style).color(ink));
@@ -308,7 +308,7 @@ impl Setup {
             Step::Working => return,
             Step::Ready => "Finish",
         };
-        let button = parts::filled(ui, true, main, vec2(88.0, 30.0));
+        let button = parts::filled(ui, true, main, vec2(80.0, 26.0));
         parts::tag(&button, "setup.next");
         if self.focused != Some(self.step) {
             self.focused = Some(self.step);
@@ -323,7 +323,7 @@ impl Setup {
             }
             return;
         }
-        if self.step == Step::Options && parts::sized(ui, true, "Back", vec2(70.0, 30.0)).clicked() {
+        if self.step == Step::Options && parts::sized(ui, true, "Back", vec2(64.0, 26.0)).clicked() {
             self.step = Step::Welcome;
         }
         if self.step != Step::Ready && parts::quiet(ui, "Cancel").clicked() {
@@ -334,7 +334,7 @@ impl Setup {
 
 fn fact(ui: &mut Ui, glyph: &str, words: &str) {
     ui.horizontal_top(|ui| {
-        ui.label(egui::RichText::new(glyph).size(16.0).color(colors().accent_ink));
+        ui.label(egui::RichText::new(glyph).size(14.0).color(colors().muted));
         ui.add_space(space::XS);
         ui.add(Label::new(words).wrap());
     });
