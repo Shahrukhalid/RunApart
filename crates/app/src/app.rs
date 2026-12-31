@@ -518,7 +518,7 @@ impl App {
     /// With no copy open there is nothing to ask: it is for the normal app.
     fn link_came(&mut self, link: Link, who: Receivers) {
         let direct = who.copies.is_empty();
-        self.asked = Some(LinkDialog::new(link, who));
+        self.asked = Some(LinkDialog { direct, ..LinkDialog::new(link, who) });
         if direct {
             self.pass_on(None);
         }
@@ -1288,7 +1288,7 @@ impl App {
 
     /// A question is open that has to be answered first.
     pub(crate) fn asking(&self) -> bool {
-        self.asked.is_some()
+        self.is_asked()
             || self.new.is_some()
             || self.apps_open
             || self.about

@@ -18,7 +18,9 @@ const ROW: f32 = 46.0;
 pub struct LinkDialog {
     pub link: Link,
     pub who: Receivers,
-    fresh: bool,
+    pub(crate) fresh: bool,
+    /// Nobody is asked, because there is only one it can be for. It shows up if that fails.
+    pub(crate) direct: bool,
     /// The request on its way, and to whom.
     pub(crate) working: Option<(u64, Option<Uuid>)>,
     pub failed: Option<String>,
@@ -26,7 +28,7 @@ pub struct LinkDialog {
 
 impl LinkDialog {
     pub fn new(link: Link, who: Receivers) -> Self {
-        Self { link, who, fresh: true, working: None, failed: None }
+        Self { link, who, fresh: true, direct: false, working: None, failed: None }
     }
 
     /// The window that shows only this question, on systems where the program is started for it.
@@ -38,7 +40,7 @@ impl LinkDialog {
 
 impl App {
     pub(crate) fn link_dialog(&mut self, ctx: &Context) {
-        if self.asked.is_none() {
+        if !self.is_asked() {
             return;
         }
         let modal = dialog(ctx, "link").show(ctx, |ui| {
@@ -48,6 +50,10 @@ impl App {
         if modal.should_close() {
             self.forget_link();
         }
+    }
+
+    pub(crate) fn is_asked(&self) -> bool {
+        self.asked.as_ref().is_some_and(|a| !a.direct || a.failed.is_some())
     }
 
     /// The whole window is this question.

@@ -49,7 +49,9 @@ pub use imp::{
     windows_build, write_link,
 };
 #[cfg(target_os = "macos")]
-pub use imp::{behind_content, is_old_shortcut, on_links, profile_of_shortcut, send_link, shortcut_target};
+pub use imp::{
+    behind_content, is_old_shortcut, is_unopened, on_links, profile_of_shortcut, send_link, shortcut_target,
+};
 
 pub fn os_and_arch() -> (&'static str, &'static str) {
     (std::env::consts::OS, std::env::consts::ARCH)

@@ -186,6 +186,22 @@ pub fn focus(pid: u32) -> super::Focus {
     }
 }
 
+/// Whether macOS still has to ask about an app that was downloaded, which it does the first time
+/// somebody opens it. The answer is a mark in a note that the system keeps at the app.
+pub fn is_unopened(app: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    const APPROVED: u32 = 0x40;
+    let Ok(path) = std::ffi::CString::new(app.as_os_str().as_bytes()) else { return false };
+    let mut note = [0_u8; 128];
+    // SAFETY: both texts end with a zero, and the buffer is given with its size.
+    let size = unsafe {
+        libc::getxattr(path.as_ptr(), c"com.apple.quarantine".as_ptr(), note.as_mut_ptr().cast(), note.len(), 0, 0)
+    };
+    let Ok(size) = usize::try_from(size) else { return false };
+    let text = String::from_utf8_lossy(&note[..size.min(note.len())]).into_owned();
+    text.split(';').next().and_then(|flags| u32::from_str_radix(flags, 16).ok()).is_some_and(|f| f & APPROVED == 0)
+}
+
 /// Shows a folder in the Finder.
 pub fn reveal(folder: &Path) -> Result<()> {
     let shown = Command::new("/usr/bin/open").arg("-R").arg(folder).status().map_err(Error::io(folder))?;
@@ -411,6 +427,18 @@ mod tests {
         std::fs::remove_file(program.with_file_name(LAUNCHER)).unwrap();
         assert!(create_shortcut_in(&tmp.path().join("other"), "X", &program, id).is_err());
         assert!(!tmp.path().join("other/X.app").exists());
+    }
+
+    #[test]
+    fn a_new_download_is_known_until_it_was_opened() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(!is_unopened(tmp.path()) && !is_unopened(&tmp.path().join("missing")));
+        for (note, new) in [("0083;65a0;Browser;x", true), ("01c3;65a0;Browser;x", false)] {
+            let done =
+                Command::new("/usr/bin/xattr").args(["-w", "com.apple.quarantine", note]).arg(tmp.path()).status();
+            assert!(done.unwrap().success());
+            assert_eq!(is_unopened(tmp.path()), new, "{note}");
+        }
     }
 
     /// Those of versions up to 0.3.1, and apps that only look alike.

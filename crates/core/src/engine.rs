@@ -561,6 +561,14 @@ impl Engine {
         let folder = self.data().profile_dir(&profile.dir)?;
         let app = self.find(adapter, Some(&folder))?;
         let build = adapter.build(&app);
+        // macOS asks about a new download the first time, and a copy cannot do anything until then.
+        #[cfg(target_os = "macos")]
+        if platform::is_unopened(&app.path) {
+            return Err(Error::blocked(format!(
+                "{} is new on this Mac. Open it once in the usual way and answer what macOS asks. Then try again.",
+                if adapter.web.is_some() { browser_name(&app.identifier) } else { adapter.short_name() }
+            )));
+        }
         // The list may have changed since the button was pressed, in this window or another one.
         if way == Way::Together
             && state == RunState::Stopped

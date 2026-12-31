@@ -667,6 +667,7 @@ fn asks_which_copy_a_link_is_for() {
     // With no copy open nobody is asked.
     tell(&mut h, came(&[]));
     assert_eq!(sent(&h, "pass on"), 3);
+    assert!(!has(&h, "Which Claude is this for?"));
     let op = last(&h, "pass on");
     answer(&mut h, op, Event::PassedOn(Ok(())));
     tell(&mut h, came(&[1]));
