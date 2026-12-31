@@ -17,7 +17,9 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::UI::Shell::{
     ASSOCF_IS_PROTOCOL, ASSOCSTR_APPID, AssocQueryStringW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify,
+    ShellExecuteW,
 };
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PWSTR};
 
 use super::super::Taken;
@@ -136,8 +138,11 @@ fn own_id() -> Option<String> {
 /// Opens the page of the Windows settings where links are given to RunApart.
 pub fn choose_for_links() -> Result<()> {
     let id = own_id().ok_or_else(|| Error::blocked("Only the edition from the Microsoft Store has this page."))?;
-    let page = format!("ms-settings:defaultapps?registeredAUMID={id}");
-    std::process::Command::new("explorer.exe").arg(page).spawn().map(drop).map_err(Error::io("Windows settings"))
+    let page = HSTRING::from(format!("ms-settings:defaultapps?registeredAUMID={id}"));
+    // SAFETY: the texts live through the call. The Explorer would take the address for a folder.
+    let done = unsafe { ShellExecuteW(None, None, &page, None, None, SW_SHOWNORMAL) };
+    // Above 32 it worked. It is no real handle.
+    if done.0 as usize > 32 { Ok(()) } else { Err(Error::launch("Windows did not open its settings.")) }
 }
 
 pub fn take_links(scheme: &str, program: &Path, packaged: bool) -> Result<()> {
