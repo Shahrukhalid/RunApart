@@ -183,7 +183,7 @@ Close the copy, open its menu with the three dots and choose **Remove**. Its fol
 
 ## Privacy
 
-RunApart has no account and sends nothing. It does not read your logins or change installed apps. Separate folders keep accounts from getting mixed up; they are not a security barrier. More in [Privacy](docs/PRIVACY.md) and [Security](SECURITY.md).
+RunApart has no account and sends nothing about you. The only thing it does on the internet is ask GitHub for a newer version of itself; you can switch that off. It does not read your logins or change installed apps. Separate folders keep accounts from getting mixed up; they are not a security barrier. More in [Privacy](docs/PRIVACY.md) and [Security](SECURITY.md).
 
 ## For developers
 

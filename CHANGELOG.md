@@ -2,8 +2,6 @@
 
 ## 0.4.0
 
-Not released yet.
-
 A new window:
 
 - **Glass.** Your desktop shines through, with the glass of macOS and of Windows 11. A rail, your apps on the left, the profiles beside them
@@ -13,11 +11,11 @@ A new window:
 - **About RunApart**: the version, who makes it, and where to get help
 - It fits small windows, can be used with the keyboard alone, and draws nothing while nothing changes
 
-Two more apps: **Devin Desktop**, which was called Windsurf, and **Poe**. Nineteen others were looked at; [what happened](docs/COMPATIBILITY.md#looked-at-and-not-offered).
+Two more apps: **Devin Desktop**, which was called Windsurf, and **Poe**. Nineteen others were looked at; [what happened](https://github.com/nexonic-technologies/RunApart/blob/main/docs/COMPATIBILITY.md#looked-at-and-not-offered).
 
 One plain word for each profile: Running, Ready, Not signed in, Needs review, App missing. Its menu can also show its folder, and **Start empty** gives it a new folder and moves the old one to the bin.
 
-RunApart can update itself, on a Mac and on Windows. It accepts only what is signed, goes back by itself if a new version does not start, and never closes the apps you opened.
+RunApart can update itself, on a Mac and on Windows. It accepts only what is signed, goes back by itself if a new version does not start, and never closes the apps you opened. Install 0.4.0 over the version you have once more by hand; the ones after it can come by themselves.
 
 You do not need to keep RunApart open:
 
@@ -44,11 +42,11 @@ Under the hood:
 - A smaller download, by about a third: only the letters, symbols and parts that are used. RunApart is in English; the extra typeface for Arabic script is gone, and such names now use the typeface of your system
 - The project moved to [nexonic-technologies](https://github.com/nexonic-technologies/RunApart). Old links lead there
 - RunApart is open source, under the MIT licence. The text is in every download
-- Everything is prepared for signed downloads
+- Everything is prepared for downloads signed with a certificate from Apple and for Windows. They are not signed yet, so both systems ask at the first start
 
 The list is saved in a new format. Version 0.3.1 cannot open it; the old list is kept as `profiles-before-0.4.json`.
 
-Not tested by us: signing in with real accounts.
+**Not confirmed by a test:** signing in with real accounts, and RunApart on an ordinary Windows 11 desktop. The checks used the real apps without signing in, on macOS 15, macOS 26 and Windows Server 2025. So look at the account in each window before you use it.
 
 ## 0.3.1
 

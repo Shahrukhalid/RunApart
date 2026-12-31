@@ -21,7 +21,7 @@ Two-factor sign-in is required for GitHub and SignPath.
 
 ## Privacy
 
-RunApart sends nothing about you to other computers. Once updates are switched on, it asks GitHub for a newer version of itself. The apps it opens are made by others and have their own policies. More in [Privacy](PRIVACY.md).
+RunApart sends nothing about you to other computers. It asks GitHub for a newer version of itself, once a day, unless you switch that off. The apps it opens are made by others and have their own policies. More in [Privacy](PRIVACY.md).
 
 ## Something wrong with a signed file?
 
