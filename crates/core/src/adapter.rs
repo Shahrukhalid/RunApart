@@ -744,7 +744,7 @@ mod tests {
             assert_eq!(value(&plan, "HOME"), expected.as_ref(), "{}", adapter.id);
             assert_eq!(value(&plan, "USERPROFILE"), expected.as_ref(), "{}", adapter.id);
             let places = dir.join("h/AppData/Roaming");
-            assert_eq!(plan.create.iter().any(|p| *p == places), adapter.own_home, "{}", adapter.id);
+            assert_eq!(plan.create.contains(&places), adapter.own_home, "{}", adapter.id);
             let google = adapter.id.starts_with("google-antigravity");
             assert_eq!(value(&plan, "SSH_CONNECTION").is_some(), google, "{}", adapter.id);
             assert_eq!(adapter.shared.contains("not approved"), google, "it is said to the person");

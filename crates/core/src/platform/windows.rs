@@ -527,8 +527,20 @@ pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<Path
     Ok(link)
 }
 
-/// Writes a link to a program. One that is there already is replaced.
+/// Writes a link to a program. One that is there already is replaced. The desktop may be reading that
+/// one just now, for its icon, so it is tried for a moment.
 pub fn write_link(link: &Path, program: &Path, arguments: &str, words: &str) -> Result<()> {
+    let mut left = 12;
+    loop {
+        match save_link(link, program, arguments, words) {
+            Err(_) if left > 0 => left -= 1,
+            result => return result,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+fn save_link(link: &Path, program: &Path, arguments: &str, words: &str) -> Result<()> {
     let failed =
         |e: windows::core::Error| Error::launch(format!("Windows could not create the shortcut: {}", e.message()));
     let _com = Com::start();

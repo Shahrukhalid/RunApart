@@ -140,6 +140,10 @@ pub fn install(wishes: &Wishes, files: &[File]) -> Result<PathBuf> {
 }
 
 fn link(place: &Path, program: &Path) -> Result<()> {
+    // One that leads there already stays as it is.
+    if links_to(place, program) {
+        return Ok(());
+    }
     platform::write_link(place, program, "", "Several copies of one app, each with its own login")
         .map_err(|e| e.to_string())
 }
