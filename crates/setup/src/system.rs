@@ -166,6 +166,8 @@ fn register(place: &Path, files: &[File]) -> Result<()> {
     ] {
         set_text(ENTRY, name, &value)?;
     }
+    // The desktop keeps pictures of icons, and a new version may have another one.
+    platform::tell_windows();
     for (name, value) in [("EstimatedSize", size as u32), ("NoModify", 1), ("NoRepair", 1)] {
         set(ENTRY, name, REG_DWORD.0, &value.to_le_bytes())?;
     }

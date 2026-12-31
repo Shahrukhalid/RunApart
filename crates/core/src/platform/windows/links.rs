@@ -59,7 +59,8 @@ fn clear(key: &str) {
     let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(key)) };
 }
 
-fn tell_windows() {
+/// Windows looks again at who opens what, and at the icons of programs.
+pub fn tell_windows() {
     // SAFETY: this message has no data.
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
 }

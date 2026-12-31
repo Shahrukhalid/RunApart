@@ -46,7 +46,7 @@ pub enum Focus {
 #[cfg(windows)]
 pub use imp::{
     INSTALLED_ENTRY, clear_ground, has_backdrop, is_installed_in, known_folder, note_version, return_all_links,
-    windows_build, write_link,
+    tell_windows, windows_build, write_link,
 };
 #[cfg(target_os = "macos")]
 pub use imp::{

@@ -1,5 +1,5 @@
 mod links;
-pub use links::{return_all_links, return_links, take_links, takes_links};
+pub use links::{return_all_links, return_links, take_links, takes_links, tell_windows};
 
 use std::ffi::{OsStr, OsString, c_void};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
