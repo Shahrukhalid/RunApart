@@ -281,7 +281,10 @@ fn store() -> Result<()> {
     fs::create_dir_all(&assets)?;
     let icon =
         runapart_core::icon_file::read(&fs::read("packaging/icon.png")?).ok_or("packaging/icon.png is no picture")?;
-    for (name, size) in [("StoreLogo", 50), ("Square44x44Logo", 44), ("Square150x150Logo", 150)] {
+    // Without a ground of its own the icon is only shown in the taskbar when it is there under that name.
+    let free = [16, 24, 32, 48, 256].map(|size| (format!("Square44x44Logo.targetsize-{size}_altform-unplated"), size));
+    let usual = [("StoreLogo", 50), ("Square44x44Logo", 44), ("Square150x150Logo", 150)];
+    for (name, size) in usual.map(|(name, size)| (name.to_owned(), size)).into_iter().chain(free) {
         let png = icon.sized(size).png().ok_or("The icon cannot be written.")?;
         fs::write(assets.join(format!("{name}.png")), png)?;
     }
@@ -298,9 +301,15 @@ fn store() -> Result<()> {
         .filter(|p| p.is_file())
         .collect();
     makers.sort();
-    let maker = makers.pop().ok_or("The Windows SDK has no makeappx.exe.")?.to_string_lossy().into_owned();
+    let maker = makers.pop().ok_or("The Windows SDK has no makeappx.exe.")?;
+    // The list of the icons in all their sizes.
+    let (index, notes) = (maker.with_file_name("makepri.exe"), "dist/store/priconfig.xml");
+    let place = folder.to_string_lossy().into_owned();
+    run(&index, ["createconfig", "/cf", notes, "/dq", "en-US", "/o"], &[])?;
+    let list = format!("{place}/resources.pri");
+    run(&index, ["new", "/pr", &place, "/cf", notes, "/of", &list, "/o"], &[])?;
     let package = format!("dist/store/RunApart-{version}-store.msix");
-    run(&maker, ["pack", "/o", "/d", &folder.to_string_lossy(), "/p", &package], &[])?;
+    run(&maker, ["pack", "/o", "/d", &place, "/p", &package], &[])?;
     println!("{package}: {} bytes, for {name}", fs::metadata(&package)?.len());
     Ok(())
 }

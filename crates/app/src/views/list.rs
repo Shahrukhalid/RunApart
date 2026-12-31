@@ -5,6 +5,7 @@ use eframe::egui::{self, Align, Align2, Color32, Label, Layout, Rect, RichText, 
 use runapart_core::adapter;
 use runapart_core::engine::Installed;
 use runapart_core::model::{Profile, Separation, SetAside, SignIn, Why};
+use runapart_core::platform;
 use uuid::Uuid;
 
 use super::{app_name, look, title_of};
@@ -285,6 +286,9 @@ impl App {
         let asks = self.snap.as_ref().is_some_and(|s| s.metadata.settings.ask_links);
         let end = match (adapter.links.is_empty(), asks) {
             (true, _) => "",
+            (_, true) if platform::is_from_store() => {
+                " Your browser opens for it. So that RunApart can ask which window the end of it is for, choose it once for these links in the Windows settings."
+            }
             // An app from a package keeps its links, and only Windows itself can offer another one.
             (_, true) if cfg!(windows) && adapter.is_packaged() => {
                 " At the end Windows may ask which app opens the link. Choose RunApart, and then this window."
@@ -336,6 +340,13 @@ impl App {
                 parts::tag(&button, "wrong-account");
                 if button.clicked() {
                     self.actions.push_back(Action::SignedIn(id, SignIn::WrongWindow));
+                }
+            }
+            if platform::is_from_store() && !adapter.links.is_empty() {
+                let choose = parts::secondary(ui, true, "Open the Windows settings");
+                parts::tag(&choose, "choose-links");
+                if choose.clicked() {
+                    self.actions.push_back(Action::ChooseForLinks);
                 }
             }
             if parts::quiet(ui, "Give it a name").clicked() {

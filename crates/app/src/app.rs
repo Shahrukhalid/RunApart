@@ -206,6 +206,8 @@ pub enum Action {
     /// Passes the link that was asked about on to this copy, or to the normal app.
     PassOn(Option<Uuid>),
     OpenLink(&'static str),
+    /// The page of Windows where the edition from the Store is chosen for links.
+    ChooseForLinks,
     /// The app the way it always was, without an account of RunApart.
     OpenNormal(&'static str),
     Close(Uuid),
@@ -1071,6 +1073,11 @@ impl App {
             }
             Action::PassOn(to) => self.pass_on(to),
             Action::OpenLink(url) => self.link = Some(url),
+            Action::ChooseForLinks => {
+                if let Err(e) = platform::choose_for_links() {
+                    self.say(Tone::Bad, e.to_string());
+                }
+            }
             Action::AskNew => self.new = self.first_choice(),
             Action::AskApps => {
                 (self.apps_open, self.site) = (true, Default::default());

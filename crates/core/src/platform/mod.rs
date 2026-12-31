@@ -45,8 +45,8 @@ pub enum Focus {
 
 #[cfg(windows)]
 pub use imp::{
-    INSTALLED_ENTRY, colour_title, is_from_store, is_installed_in, known_folder, note_version, own_program,
-    return_all_links, tell_windows, windows_build, write_link,
+    INSTALLED_ENTRY, choose_for_links, colour_title, is_from_store, is_installed_in, known_folder, note_version,
+    own_program, return_all_links, tell_windows, windows_build, write_link,
 };
 #[cfg(target_os = "macos")]
 pub use imp::{
@@ -59,6 +59,12 @@ pub use imp::{
 #[cfg(not(windows))]
 pub fn is_from_store() -> bool {
     false
+}
+
+/// The page of the system where links are given to the edition from the Store.
+#[cfg(not(windows))]
+pub fn choose_for_links() -> crate::Result<()> {
+    Err(crate::Error::blocked("Only the edition from the Microsoft Store has this page."))
 }
 
 /// This program, by a way that stays the same after an update.

@@ -11,11 +11,14 @@
 
 use std::path::Path;
 
+use windows::Win32::Storage::Packaging::Appx::GetCurrentApplicationUserModelId;
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegDeleteTreeW, RegSetKeyValueW,
 };
-use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
-use windows::core::HSTRING;
+use windows::Win32::UI::Shell::{
+    ASSOCF_IS_PROTOCOL, ASSOCSTR_APPID, AssocQueryStringW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify,
+};
+use windows::core::{HSTRING, PWSTR};
 
 use super::super::Taken;
 use super::{is_from_store, registry_text};
@@ -83,7 +86,7 @@ fn chosen(scheme: &str) -> bool {
 
 pub fn takes_links(scheme: &str, program: &Path) -> Taken {
     if is_from_store() {
-        return Taken::Asks;
+        return if opens_with_us(scheme) { Taken::Ours } else { Taken::Others };
     }
     let direct = read(&format!(r"{CLASSES}\{scheme}\{COMMAND}"), "");
     if chosen(scheme) || direct.is_some_and(|c| c.eq_ignore_ascii_case(&command(program))) {
@@ -93,6 +96,48 @@ pub fn takes_links(scheme: &str, program: &Path) -> Taken {
     } else {
         Taken::Others
     }
+}
+
+/// Whether Windows gives a kind of link to this package. Only the person can choose that, on a page of
+/// the Windows settings.
+fn opens_with_us(scheme: &str) -> bool {
+    let mut text = [0_u16; 300];
+    let mut size = text.len() as u32;
+    // SAFETY: the texts live through the call, and the buffer is given with its size.
+    let found = unsafe {
+        AssocQueryStringW(
+            ASSOCF_IS_PROTOCOL,
+            ASSOCSTR_APPID,
+            &HSTRING::from(scheme),
+            None,
+            Some(PWSTR(text.as_mut_ptr())),
+            &mut size,
+        )
+    };
+    let id = String::from_utf16_lossy(&text[..(size as usize).saturating_sub(1).min(text.len())]);
+    found.is_ok() && own_id().is_some_and(|own| own == id)
+}
+
+/// What Windows calls this package's app.
+fn own_id() -> Option<String> {
+    let mut size = 0;
+    // SAFETY: the first call only asks for the size, the second gets a buffer of that size.
+    unsafe {
+        let _ = GetCurrentApplicationUserModelId(&mut size, None);
+        if size == 0 || size > 1000 {
+            return None;
+        }
+        let mut text = vec![0_u16; size as usize];
+        GetCurrentApplicationUserModelId(&mut size, Some(PWSTR(text.as_mut_ptr()))).ok().ok()?;
+        String::from_utf16(&text[..(size as usize).saturating_sub(1)]).ok()
+    }
+}
+
+/// Opens the page of the Windows settings where links are given to RunApart.
+pub fn choose_for_links() -> Result<()> {
+    let id = own_id().ok_or_else(|| Error::blocked("Only the edition from the Microsoft Store has this page."))?;
+    let page = format!("ms-settings:defaultapps?registeredAUMID={id}");
+    std::process::Command::new("explorer.exe").arg(page).spawn().map(drop).map_err(Error::io("Windows settings"))
 }
 
 pub fn take_links(scheme: &str, program: &Path, packaged: bool) -> Result<()> {
