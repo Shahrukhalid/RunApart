@@ -72,7 +72,7 @@ Copies get names like Claude 2 and Claude 3. Rename them as you like, for exampl
 | One window at a time | Claude and ChatGPT side by side, several of each |
 | Trying another account means signing out of your main one | Your normal app stays exactly as it was |
 
-This is how it looks on a real Mac, light and dark. The colours come from the wallpaper behind it:
+This is how it looks on a real Mac, light and dark, with two copies of Claude, one of ChatGPT and one of DeepSeek open:
 
 ![RunApart on a Mac in the light and in the dark theme. The apps are on the left with their number of profiles, the profiles beside them with their state and a button to open each.](docs/on-a-mac.jpg)
 
