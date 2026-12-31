@@ -604,6 +604,12 @@ impl Adapter {
                 env.extend(settings_of(&home));
             }
         }
+        if self.own_home && app.packaging == Packaging::WindowsExe {
+            // Windows finds the places for programs through the home folder too. Without them some
+            // apps start and then do nothing at all.
+            let places = own_home.join("AppData");
+            create.extend([places.join("Roaming"), places.join("Local").join("Temp")]);
+        }
         if self.own_home || self.env.iter().any(|(_, v)| matches!(v, Value::Home)) {
             create.push(own_home);
         }
@@ -737,6 +743,8 @@ mod tests {
             let expected = adapter.own_home.then(|| dir.join("h").into_os_string());
             assert_eq!(value(&plan, "HOME"), expected.as_ref(), "{}", adapter.id);
             assert_eq!(value(&plan, "USERPROFILE"), expected.as_ref(), "{}", adapter.id);
+            let places = dir.join("h/AppData/Roaming");
+            assert_eq!(plan.create.iter().any(|p| *p == places), adapter.own_home, "{}", adapter.id);
             let google = adapter.id.starts_with("google-antigravity");
             assert_eq!(value(&plan, "SSH_CONNECTION").is_some(), google, "{}", adapter.id);
             assert_eq!(adapter.shared.contains("not approved"), google, "it is said to the person");
