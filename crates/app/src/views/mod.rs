@@ -2,6 +2,8 @@
 
 mod about;
 mod ask;
+mod bar;
+mod cards;
 mod dialogs;
 mod drop;
 mod first;
@@ -14,7 +16,7 @@ mod update;
 
 pub use ask::LinkDialog;
 pub(crate) use settings::setting;
-pub(crate) use shell::{Apps, Room};
+pub(crate) use shell::Room;
 
 use runapart_core::adapter;
 use runapart_core::engine::Draft;

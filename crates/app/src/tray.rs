@@ -98,6 +98,10 @@ pub fn listen(ctx: &Context, engine: Engine, reply: Reply) {
             reply.for_request(0).tell(Event::Asked(Box::new(action)));
             show(&ctx);
         }
+        id if id.starts_with("bar.") => {
+            reply.for_request(0).tell(Event::Menu(id.to_owned()));
+            show(&ctx);
+        }
         id => {
             let Ok(id) = id.parse::<Uuid>() else { return };
             let op = reply.requests.number();

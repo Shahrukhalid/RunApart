@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::symbols as ph;
-use eframe::egui::{self, Context, Frame, Id, Key, Margin, Modifiers, TextureHandle, TextureId, Ui};
+use eframe::egui::{self, Context, Frame, Id, Key, Margin, Modifiers, Ui};
 use runapart_core::adapter::{self, ADAPTERS, Adapter};
 use runapart_core::engine::{Closed, Draft, Engine, Installed, Opened, Way};
 use runapart_core::error::Recovery;
@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::glass::Ground;
 use crate::jobs::{Event, Jobs, Message, Requests, Snapshot};
 use crate::news::{News, Wish};
-use crate::parts::{Art, Tone, number_in};
+use crate::parts::{self, Art, Tone, number_in};
 use crate::queue::{Pause, Queue};
 use crate::theme::{self, colors};
 use crate::views::LinkDialog;
@@ -37,7 +37,10 @@ pub enum Page {
 /// Which profiles the workspace shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
+    /// A card for each app.
     #[default]
+    Home,
+    /// Every copy by itself.
     All,
     Running,
     Attention,
@@ -47,7 +50,8 @@ pub enum Section {
 impl Section {
     pub fn name(self) -> &'static str {
         match self {
-            Self::All => "All profiles",
+            Self::Home => "Profiles",
+            Self::All => "All copies",
             Self::Running => "Running",
             Self::Attention => "Needs attention",
             Self::Away => "Put away",
@@ -55,6 +59,7 @@ impl Section {
     }
     pub fn tag(self) -> &'static str {
         match self {
+            Self::Home => "section.home",
             Self::All => "section.all",
             Self::Running => "section.running",
             Self::Attention => "section.attention",
@@ -63,7 +68,8 @@ impl Section {
     }
     pub fn glyph(self) -> &'static str {
         match self {
-            Self::All => ph::SQUARES_FOUR,
+            Self::Home => ph::SQUARES_FOUR,
+            Self::All => ph::STACK,
             Self::Running => ph::PLAY_CIRCLE,
             Self::Attention => ph::WARNING,
             Self::Away => ph::ARCHIVE,
@@ -164,8 +170,14 @@ pub enum Action {
     /// New copies, as many as chosen, each with a login of its own. The first opens at once, the
     /// next when that one is signed in.
     New(&'static str),
+    /// Exactly one, whatever number is set.
+    NewOne(&'static str),
     /// The same as a question: which app, and how many.
     AskNew,
+    /// Puts the cursor into the search.
+    Find,
+    Sort(Order),
+    Quit,
     /// Which apps work with RunApart, and where to get them.
     AskApps,
     /// What RunApart is and who makes it.
@@ -273,7 +285,7 @@ pub struct App {
     /// New versions of RunApart itself.
     pub news: News,
     #[cfg(target_os = "macos")]
-    pub menu: Option<tray_icon::menu::Menu>,
+    pub menu: Option<crate::menu::Bar>,
     wishes: Vec<Wish>,
     pub(crate) drawer_shown: bool,
     /// A link from the browser, and the question which copy it is for.
@@ -297,8 +309,17 @@ pub struct App {
     pub(crate) failure: Option<String>,
     pub(crate) recovery: Option<Recovery>,
     pub(crate) recovering: bool,
-    icons: HashMap<PathBuf, Option<TextureHandle>>,
+    icons: HashMap<PathBuf, Option<parts::Icon>>,
     icons_wanted: Vec<PathBuf>,
+    find: bool,
+    /// The title bar of the window, where the system has one of its own.
+    pub title: crate::glass::Title,
+    /// Whose details were shown last. The menu goes for this one.
+    pub(crate) looked_at_last: Option<Uuid>,
+    quit: bool,
+    /// Icons from the web, for services and for apps that are not here.
+    logos: HashMap<&'static str, Option<parts::Icon>>,
+    logos_wanted: Vec<&'static Adapter>,
     pub(crate) actions: VecDeque<Action>,
     settings_op: Option<u64>,
     /// What was sent to the engine. Tests use it to prove that nothing is sent twice.
@@ -364,7 +385,8 @@ impl App {
         let running = |id: &&'static str| (*id, RunState::Running(1));
         let mut all: HashMap<_, _> = snap.installed.iter().map(|i| (i.adapter.id, RunState::Stopped)).collect();
         all.extend(originals.iter().map(running));
-        Self { snap: Some(snap), states, originals: all, was_focused: true, queued: true, ..Self::default() }
+        let section = Section::All;
+        Self { snap: Some(snap), states, originals: all, was_focused: true, queued: true, section, ..Self::default() }
     }
     /// The same before its first list, as right after a start.
     #[doc(hidden)]
@@ -475,9 +497,9 @@ impl App {
     }
 
     /// The app's own icon, once it was read.
-    pub(crate) fn icon(&mut self, path: &Path) -> Option<TextureId> {
+    pub(crate) fn icon(&mut self, path: &Path) -> Option<Art> {
         match self.icons.get(path) {
-            Some(icon) => icon.as_ref().map(TextureHandle::id),
+            Some(icon) => icon.as_ref().map(parts::Icon::art),
             None => {
                 self.icons.insert(path.to_owned(), None);
                 self.icons_wanted.push(path.to_owned());
@@ -486,15 +508,33 @@ impl App {
         }
     }
 
+    fn may_look_online(&self) -> bool {
+        self.snap.as_ref().is_some_and(|s| s.metadata.settings.logos)
+    }
+
     pub(crate) fn art(&mut self, adapter: &'static Adapter, path: Option<&Path>) -> Art {
-        match (adapter.web, path) {
-            (Some(web), _) => {
-                let [r, g, b] = web.colour;
-                Art::Tile(web.letters, egui::Color32::from_rgb(r, g, b))
+        // Its own icon, if it is here. Then the one its maker has on the web, and until that is there
+        // its first letters.
+        let own = path.filter(|_| adapter.web.is_none());
+        if let Some(own) = own {
+            match self.icon(own) {
+                Some(icon) => return icon,
+                None if self.icons_wanted.iter().any(|p| p == own) => return Art::Letter,
+                None => {}
             }
-            (None, Some(path)) => self.icon(path).map_or(Art::Letter, Art::Picture),
-            (None, None) => Art::Letter,
         }
+        match self.logos.get(adapter.id) {
+            Some(Some(logo)) => return logo.art(),
+            Some(None) => {}
+            None => {
+                self.logos.insert(adapter.id, None);
+                self.logos_wanted.push(adapter);
+            }
+        }
+        adapter.web.map_or(Art::Letter, |web| {
+            let [r, g, b] = web.colour;
+            Art::Tile(web.letters, egui::Color32::from_rgb(r, g, b))
+        })
     }
 
     /// For an app by its id, wherever it is installed.
@@ -605,12 +645,12 @@ impl App {
             Event::PassedOn(result) => self.passed_on(op, result),
             Event::Originals(open) => self.originals = open,
             Event::Icon(path, picture) => {
-                let texture = picture.map(|p| {
-                    let p = crate::icon::on_tile(p);
-                    let image = egui::ColorImage::from_rgba_unmultiplied([p.width, p.height], &p.rgba);
-                    ctx.load_texture(path.to_string_lossy(), image, egui::TextureOptions::LINEAR)
-                });
-                self.icons.insert(path, texture);
+                let icon = picture.map(|p| parts::Icon::new(ctx, &path.to_string_lossy(), &crate::icon::on_tile(p)));
+                self.icons.insert(path, icon);
+            }
+            Event::Logo(app, picture) => {
+                let icon = picture.map(|p| parts::Icon::new(ctx, app, &p));
+                self.logos.insert(app, icon);
             }
             Event::Created(app, results) => {
                 if self.creating.get(app) != Some(&op) {
@@ -621,6 +661,7 @@ impl App {
             }
             Event::Renamed(result) => self.renamed(op, result),
             Event::Asked(action) => self.actions.push_back(*action),
+            Event::Menu(tag) => self.actions.extend(self.menu_step(&tag)),
             Event::Opening(id) => drop(self.opening.insert(id, op)),
             Event::Opened(id, result) => {
                 // Only the request that has this copy can say what became of it.
@@ -931,18 +972,30 @@ impl App {
             let paths = std::mem::take(&mut self.icons_wanted);
             self.job("icons", |j, op| j.icons(op, paths));
         }
+        if !self.logos_wanted.is_empty() {
+            let (apps, online) = (std::mem::take(&mut self.logos_wanted), self.may_look_online());
+            self.job("logos", |j, op| j.logos(op, apps, online));
+        }
     }
 
     fn apply(&mut self, action: Action) {
         match action {
             Action::Go(page) => self.page = page,
+            Action::NewOne(id) => {
+                self.counts.insert(id, "1".into());
+                self.actions.push_front(Action::New(id));
+            }
+            Action::Find => (self.page, self.find) = (Page::Accounts, true),
+            Action::Sort(order) => self.order = order,
+            Action::Quit => self.quit = true,
             // One choice at a time: a view of everything, or one app.
             Action::ShowSection(section) => {
                 (self.page, self.section, self.app) = (Page::Accounts, section, None);
                 self.search.clear();
             }
             Action::ShowApp(app) => {
-                (self.page, self.section, self.app) = (Page::Accounts, Section::All, app);
+                let section = if app.is_some() { Section::All } else { Section::Home };
+                (self.page, self.section, self.app) = (Page::Accounts, section, app);
                 self.search.clear();
             }
             Action::PassOn(to) => self.pass_on(to),
@@ -1060,15 +1113,14 @@ impl App {
                     });
                 }
             }
-            Action::Shortcut(id) => match std::env::current_exe() {
-                Ok(program) => drop(self.job("shortcut", |j, op| {
-                    j.change(op, move |e| {
-                        e.create_shortcut(id, &program).map(|path| format!("Shortcut created: {}", path.display()))
-                    });
+            Action::Shortcut(id) => match (std::env::current_exe(), self.may_look_online()) {
+                (Ok(program), online) => drop(self.job("shortcut", |j, op| {
+                    j.shortcut(op, id, program, online);
                 })),
-                Err(e) => self.say(Tone::Bad, e.to_string()),
+                (Err(e), _) => self.say(Tone::Bad, e.to_string()),
             },
             Action::Details(id) => {
+                self.looked_at_last = Some(id);
                 self.details = Some(DetailsDialog { id, bytes: None });
                 self.job("size", |j, op| j.size(op, id));
             }
@@ -1124,6 +1176,9 @@ impl App {
             Action::Settings(settings) => {
                 // Shown at once; the saved list follows.
                 if let Some(snap) = &mut self.snap {
+                    if settings.logos != snap.metadata.settings.logos {
+                        self.logos.clear();
+                    }
                     snap.metadata.settings = settings.clone();
                 }
                 self.settings_op = Some(self.job("settings", |j, op| j.settings(op, settings)));
@@ -1240,8 +1295,14 @@ impl App {
         self.follow_settings(&ctx);
         self.notice_updates(&ctx);
         self.shortcuts(&ctx);
+        #[cfg(target_os = "macos")]
+        if let Some(mut bar) = self.menu.take() {
+            bar.follow(&self.menus());
+            self.menu = Some(bar);
+        }
 
         theme::follow(&ctx);
+        self.title.follow();
         self.shell(ui);
         self.dialogs(&ctx);
         self.keep_focus(&ctx);
@@ -1253,6 +1314,9 @@ impl App {
             ctx.request_repaint();
         }
         self.take_picture(&ctx);
+        if std::mem::take(&mut self.quit) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         if let Some(url) = self.link.take() {
             ctx.open_url(egui::OpenUrl::new_tab(url));
         }
@@ -1263,6 +1327,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.follow_settings(&ctx);
         theme::follow(&ctx);
+        self.title.follow();
         self.link_window(ui);
         self.carry_out();
         if self.asked.is_none() {
@@ -1315,17 +1380,23 @@ impl App {
         self.was_asking = asking;
     }
 
+    /// Whether the system shows the menus, and listens to their keys.
+    pub(crate) fn has_system_menus(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.menu.is_some();
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
     fn shortcuts(&mut self, ctx: &Context) {
         if self.asking() || ctx.any_popup_open() {
             return;
         }
-        let find = |i: &mut egui::InputState| {
-            i.consume_key(Modifiers::COMMAND, Key::K) || i.consume_key(Modifiers::COMMAND, Key::F)
-        };
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Comma)) {
-            self.page = Page::Settings;
-        } else if ctx.input_mut(find) {
-            self.page = Page::Accounts;
+        self.menu_keys(ctx);
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
+            self.actions.push_back(Action::Find);
+        }
+        if std::mem::take(&mut self.find) {
             ctx.memory_mut(|m| m.request_focus(search_id()));
         } else if self.details.is_some() && ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.details = None;
@@ -1356,7 +1427,7 @@ impl App {
                     .show(ui, |ui| {
                         ui.set_max_width(520.0_f32.min(ctx.content_rect().width() - 64.0));
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(glyph).size(18.0).color(tint));
+                            ui.label(egui::RichText::new(glyph).size(15.0).color(tint));
                             ui.add(egui::Label::new(words).wrap());
                             if let Some(id) = undo
                                 && crate::parts::secondary(ui, true, "Undo").clicked()

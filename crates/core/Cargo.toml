@@ -15,6 +15,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 png = "0.18"
+# Some makers have their icon only as a JPEG.
+zune-jpeg = "0.5"
 plist = { version = "1", default-features = false }
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 trash = "5"

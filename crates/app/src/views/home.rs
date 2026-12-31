@@ -1,56 +1,30 @@
-//! The workspace: the panel of apps, and the panel of profiles with what needs an answer.
+//! The page of profiles: what needs an answer, and then the cards.
 
 use crate::symbols as ph;
-use eframe::egui::{self, Align, Align2, Label, Layout, Margin, Rect, RichText, Role, Sense, Stroke, Ui, pos2, vec2};
+use eframe::egui::{self, Align, Label, Layout, Margin, Rect, RichText, Role, Sense, Ui, pos2, vec2};
 use runapart_core::adapter;
 use runapart_core::engine::{Installed, human_size};
 use runapart_core::model::{Profile, SetAside, SignIn, Why, now};
 use runapart_core::text::ago;
 
-use super::shell::chosen_ground;
-use super::{Apps, Room, short_name};
+use super::short_name;
 use crate::app::{Action, App, MOST_COPIES, Order, Section, Shown};
 use crate::glass;
 use crate::parts::{self, Tone};
 use crate::queue::{Line, Pause};
 use crate::theme::{self, colors, space};
 
-/// An app as the panel shows it.
-struct Entry {
-    id: String,
-    name: String,
-    works: bool,
-    count: usize,
+/// An app as the bar and the cards show it.
+pub(crate) struct Entry {
+    pub id: String,
+    pub name: String,
+    pub works: bool,
+    pub count: usize,
 }
 
 impl App {
-    pub(crate) fn home(&mut self, ui: &mut Ui, rect: Rect, room: Room) {
-        let mut rest = rect;
-        let apps = match room.apps {
-            Apps::Words => theme::APPS,
-            Apps::Icons => theme::APPS_SMALL,
-            Apps::Menu => 0.0,
-        };
-        if apps > 0.0 {
-            let panel = Rect::from_min_size(rest.min, vec2(apps, rest.height()));
-            self.apps_panel(ui, panel, room.apps == Apps::Words);
-            rest.min.x = panel.right() + theme::INSET;
-        }
-        if room.side && self.details.is_some() {
-            let panel = Rect::from_min_max(pos2(rest.right() - theme::SIDE, rest.top()), rest.max);
-            glass::sheet(ui.painter(), panel, theme::PANEL_RADIUS, colors().panel);
-            parts::inside(ui, panel.shrink2(vec2(18.0, 12.0)), Layout::top_down(Align::Min), |ui| {
-                egui::ScrollArea::vertical().id_salt("details").auto_shrink(false).show(ui, |ui| self.details(ui));
-            });
-            rest.max.x = panel.left() - theme::INSET;
-        }
-        self.profiles_panel(ui, rest, room);
-    }
-
-    // ---- Apps ----------------------------------------------------------------------------------
-
     /// Every installed app, and those that are gone but still have profiles.
-    fn entries(&self) -> Vec<Entry> {
+    pub(crate) fn entries(&self) -> Vec<Entry> {
         let Some(snap) = &self.snap else { return Vec::new() };
         let count = |id: &str| snap.metadata.profiles.iter().filter(|p| p.app == id).count();
         let mut entries: Vec<Entry> = Vec::new();
@@ -72,97 +46,18 @@ impl App {
         entries
     }
 
-    fn apps_panel(&mut self, ui: &mut Ui, rect: Rect, words: bool) {
-        glass::sheet(ui.painter(), rect, theme::PANEL_RADIUS, colors().panel);
-        let side = if words { 7.0 } else { 6.0 };
-        let head = Rect::from_min_size(rect.min + vec2(14.0, 4.0), vec2(rect.width() - 22.0, 36.0));
-        if words {
-            parts::inside(ui, head, Layout::right_to_left(Align::Center), |ui| {
-                self.normal_apps(ui);
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.label(theme::text("Apps", theme::section()));
-                });
-            });
-        }
-        let top = if words { head.bottom() + 2.0 } else { rect.top() + 7.0 };
-        let foot = Rect::from_min_max(pos2(rect.left() + 10.0, rect.bottom() - 40.0), rect.max - vec2(10.0, 10.0));
-        let above = if words { 6.0 } else { 34.0 };
-        let middle = Rect::from_min_max(pos2(rect.left() + side, top), pos2(rect.right() - side, foot.top() - above));
-        if !words {
-            let place = Rect::from_min_max(pos2(rect.left(), middle.bottom()), pos2(rect.right(), foot.top()));
-            parts::inside(ui, place, Layout::top_down(Align::Center), |ui| self.normal_apps(ui));
-        }
-        parts::inside(ui, middle, Layout::top_down(Align::Min), |ui| {
-            egui::ScrollArea::vertical().id_salt("apps").auto_shrink(false).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                let total = self.snap.as_ref().map_or(0, |s| s.metadata.profiles.len());
-                let all = Entry { id: String::new(), name: "All apps".into(), works: true, count: total };
-                self.app_line(ui, all, words);
-                self.entries().into_iter().for_each(|entry| self.app_line(ui, entry, words));
-            });
-        });
-        parts::inside(ui, foot, Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
-            let label = if words { format!("{}  Add app", ph::PLUS) } else { ph::PLUS.to_owned() };
-            let add = parts::sized(ui, true, &label, foot.size());
-            parts::name(&add, Role::Button, "Add app");
-            parts::tag(&add, "add-app");
-            if add.clicked() {
-                self.actions.push_back(Action::AskApps);
-            }
-        });
-    }
-
-    fn app_line(&mut self, ui: &mut Ui, entry: Entry, words: bool) {
-        let p = colors();
-        let all = entry.id.is_empty();
-        let on = if all { self.app.is_none() } else { self.app.as_deref() == Some(entry.id.as_str()) };
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), theme::APP_ROW), Sense::click());
-        chosen_ground(ui, rect, on, glass::warmth(ui, &response));
-        let middle = if words { rect.left() + 21.0 } else { rect.center().x };
-        let at = pos2(middle, rect.center().y);
-        if all {
-            let font = theme::font(18.0, egui::FontFamily::Proportional);
-            ui.painter().text(at, Align2::CENTER_CENTER, ph::SQUARES_FOUR, font, p.ink);
-        } else {
-            let art = self.art_of(&entry.id);
-            parts::paint_app_icon(ui, Rect::from_center_size(at, vec2(24.0, 24.0)), art, &entry.name);
-        }
-        if words {
-            let ink = if entry.works { p.ink } else { p.muted };
-            let count = if all { String::new() } else { entry.count.to_string() };
-            let font = theme::font(13.5, egui::FontFamily::Proportional);
-            let right = rect.right_center() - vec2(11.0, 0.0);
-            let taken = ui.painter().text(right, Align2::RIGHT_CENTER, count, font.clone(), p.muted).width();
-            let place = Rect::from_min_max(pos2(at.x + 21.0, rect.top()), pos2(right.x - taken - 8.0, rect.bottom()));
-            parts::inside(ui, place, Layout::left_to_right(Align::Center), |ui| {
-                ui.add(Label::new(RichText::new(&entry.name).font(font).color(ink)).truncate());
-            });
-        }
-        parts::ring(ui, &parts::smaller(&response, 3.0), 12);
-        let spoken =
-            if all { entry.name.clone() } else { format!("{}, {}", entry.name, parts::count(entry.count, "profile")) };
-        response.widget_info(|| egui::WidgetInfo::selected(Role::Button, true, on, &spoken));
-        parts::tag(&response, if all { "app.all".to_owned() } else { format!("app.{}", entry.id) });
-        if response.clicked() {
-            self.actions.push_back(Action::ShowApp((!all).then_some(entry.id)));
-        }
-        if !words {
-            response.on_hover_text(spoken);
-        }
-    }
-
     /// The apps as the person always uses them. On a Mac their own icons only bring forward whatever
     /// copy is open, so this is the sure way to them.
-    fn normal_apps(&mut self, ui: &mut Ui) {
+    pub(crate) fn normal_apps(&mut self, ui: &mut Ui) {
         let own = |i: &Installed| i.problem.is_none() && i.adapter.web.is_none();
         let usable: Vec<Installed> = self.snap.iter().flat_map(|s| s.installed.clone()).filter(own).collect();
         if usable.is_empty() {
             return;
         }
-        let button = parts::icon_button(ui, ph::STACK, "Your normal apps");
+        let button = parts::icon_button(ui, ph::APP_WINDOW, "Your normal apps");
         parts::tag(&button, "normal-apps");
         egui::Popup::menu(&button).accessible_name("Your normal apps").show(|ui| {
-            ui.set_width(210.0);
+            ui.set_width(200.0);
             ui.spacing_mut().item_spacing.y = 1.0;
             parts::small(ui, "Your normal apps, outside RunApart");
             ui.add_space(2.0);
@@ -182,45 +77,19 @@ impl App {
         });
     }
 
-    // ---- Profiles ------------------------------------------------------------------------------
+    // ---- The page ------------------------------------------------------------------------------
 
-    fn profiles_panel(&mut self, ui: &mut Ui, rect: Rect, room: Room) {
-        glass::sheet(ui.painter(), rect, theme::PANEL_RADIUS, colors().panel);
-        let Some(snap) = &self.snap else { return };
-        let total = snap.metadata.profiles.len();
-        let head = Rect::from_min_size(rect.min + vec2(16.0, 4.0), vec2(rect.width() - 26.0, 36.0));
-        parts::inside(ui, head, Layout::right_to_left(Align::Center), |ui| {
-            if total > 0 || self.sections()[3].1 > 0 {
-                self.view_menu(ui, room);
-            }
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let app = self.app.as_deref().map(|id| adapter::get(id).map_or(id, |a| a.short_name()).to_owned());
-                let title = match (app, self.section) {
-                    (Some(app), _) => app,
-                    (None, Section::All) => "Profiles".into(),
-                    (None, section) => section.name().into(),
-                };
-                ui.add(Label::new(theme::text(title, theme::section())).truncate());
-            });
-        });
-        let foot = if total > 0 { 42.0 } else { 8.0 };
-        let body = Rect::from_min_max(pos2(rect.left() + 8.0, head.bottom() + 2.0), rect.max - vec2(8.0, foot));
-        parts::inside(ui, body, Layout::top_down(Align::Min), |ui| {
+    pub(crate) fn home(&mut self, ui: &mut Ui, rect: Rect) {
+        let Some(total) = self.snap.as_ref().map(|s| s.metadata.profiles.len()) else { return };
+        parts::inside(ui, rect, Layout::top_down(Align::Min), |ui| {
             egui::ScrollArea::vertical().id_salt("profiles").auto_shrink(false).show(ui, |ui| {
-                egui::Frame::new().inner_margin(Margin::symmetric(8, 0)).show(ui, |ui| {
+                egui::Frame::new().inner_margin(Margin::symmetric(theme::PAGE as i8, 0)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     self.body(ui, total);
-                    ui.add_space(space::S);
+                    ui.add_space(space::XL);
                 });
             });
         });
-        if total > 0 {
-            let line = pos2(rect.left(), rect.bottom() - foot + 1.0);
-            let across = egui::Rangef::new(rect.left() + 16.0, rect.right() - 16.0);
-            ui.painter().hline(across, line.y, Stroke::new(1.0, colors().divider));
-            let foot = Rect::from_min_max(line + vec2(16.0, 1.0), rect.max - vec2(10.0, 1.0));
-            parts::inside(ui, foot, Layout::right_to_left(Align::Center), |ui| self.foot(ui, total));
-        }
     }
 
     fn body(&mut self, ui: &mut Ui, total: usize) {
@@ -232,56 +101,80 @@ impl App {
         self.notices(ui, &away);
         self.lines(ui);
         self.updates(ui);
-        if self.section == Section::Away {
+        if self.section == Section::Away && self.app.is_none() {
             return self.away_list(ui);
         }
-        if total == 0 && self.app.is_none() {
+        let searching = !self.search.trim().is_empty();
+        if total == 0 && self.app.is_none() && self.entries().is_empty() {
             return self.first_steps(ui);
         }
-        if self.app.is_some() && self.search.trim().is_empty() {
+        if self.app.is_some() && !searching {
             self.app_strip(ui);
+        }
+        self.under_all(ui);
+        if self.section == Section::Home && self.app.is_none() && !searching {
+            if total == 0 {
+                ui.add_space(space::S);
+                ui.add(Label::new(theme::text("Several accounts, side by side", theme::section())).wrap());
+                let words = "Choose an app and how many copies you want. Each has its own window and its own login.";
+                parts::muted(ui, words);
+                ui.add_space(space::S);
+            } else {
+                self.summary(ui, total);
+            }
+            return self.app_cards(ui);
+        }
+        if total > 0 {
+            self.summary(ui, total);
         }
         self.profiles(ui);
     }
 
-    /// Which profiles, from which app where there is no panel for that, and in which order.
-    fn view_menu(&mut self, ui: &mut Ui, room: Room) {
-        let now = if self.section == Section::All { "All" } else { self.section.name() };
-        let button = parts::sized(ui, true, &format!("{now}   {}", ph::CARET_DOWN), vec2(76.0, 28.0));
-        parts::name(&button, Role::Button, &format!("Show and sort. Now {now}"));
+    /// How much there is, and what goes for all of it.
+    fn summary(&mut self, ui: &mut Ui, total: usize) {
+        ui.horizontal(|ui| {
+            ui.set_height(26.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.section != Section::Home || self.app.is_some() {
+                    self.order_menu(ui);
+                }
+                let ready =
+                    if matches!(self.section, Section::Home | Section::All) { self.ready_here() } else { Vec::new() };
+                if ready.len() > 1 {
+                    let button = parts::secondary(ui, true, &format!("{}  Open all", ph::PLAY));
+                    parts::name(&button, Role::Button, &format!("Open {} ready profiles", ready.len()));
+                    parts::tag(&button, "open-ready");
+                    if button.clicked() {
+                        self.actions.push_back(Action::OpenTogether(ready.clone()));
+                    }
+                    button.on_hover_text(format!(
+                        "Opens the {} profiles whose folder was checked and whose account you confirmed",
+                        ready.len()
+                    ));
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let here: Vec<_> =
+                        self.snap.iter().flat_map(|s| &s.metadata.profiles).filter(|p| self.in_app(&p.app)).collect();
+                    let running = here.iter().filter(|p| self.is_open(p.id)).count();
+                    let shown = if self.app.is_some() { here.len() } else { total };
+                    let words = format!("{}, {running} running", parts::count(shown, "profile"));
+                    ui.add(Label::new(RichText::new(words).size(12.0).color(colors().muted)).truncate());
+                });
+            });
+        });
+        ui.add_space(space::XS);
+    }
+
+    fn order_menu(&mut self, ui: &mut Ui) {
+        let now = if self.order == Order::App { "By app" } else { "Last used" };
+        let button = parts::quiet(ui, format!("{now}  {}", ph::CARET_DOWN));
+        parts::name(&button, Role::Button, &format!("Sort. Now {now}"));
         parts::tag(&button, "view");
-        let entries = if room.apps == Apps::Menu { self.entries() } else { Vec::new() };
-        egui::Popup::menu(&button).accessible_name("Show and sort").show(|ui| {
-            ui.set_width(196.0);
+        egui::Popup::menu(&button).align(egui::RectAlign::BOTTOM_END).accessible_name("Sort").show(|ui| {
+            ui.set_width(170.0);
             ui.spacing_mut().item_spacing.y = 1.0;
-            for (section, count) in self.sections() {
-                let words = if count > 0 { format!("{}, {count}", section.name()) } else { section.name().to_owned() };
-                let item = parts::menu_choice(ui, self.section == section, section.glyph(), &words);
-                parts::tag(&item, format!("view.{}", section.tag()));
-                if item.clicked() {
-                    self.actions.push_back(Action::ShowSection(section));
-                    ui.close();
-                }
-            }
-            if !entries.is_empty() {
-                parts::menu_line(ui);
-                if parts::menu_choice(ui, self.app.is_none(), ph::SQUARES_FOUR, "All apps").clicked() {
-                    self.actions.push_back(Action::ShowApp(None));
-                    ui.close();
-                }
-            }
-            for entry in entries {
-                let on = self.app.as_deref() == Some(entry.id.as_str());
-                let item = parts::menu_choice(ui, on, ph::APP_WINDOW, &entry.name);
-                parts::tag(&item, format!("app.{}", entry.id));
-                if item.clicked() {
-                    self.actions.push_back(Action::ShowApp(Some(entry.id)));
-                    ui.close();
-                }
-            }
-            parts::menu_line(ui);
             for (order, glyph, words, tag) in [
-                (Order::App, ph::SORT_ASCENDING, "Sort by app", "sort.app"),
+                (Order::App, ph::SORT_ASCENDING, "By app", "sort.app"),
                 (Order::Recent, ph::CLOCK, "Last used first", "sort.recent"),
             ] {
                 let item = parts::menu_choice(ui, self.order == order, glyph, words);
@@ -304,33 +197,9 @@ impl App {
         ready
     }
 
-    fn foot(&mut self, ui: &mut Ui, total: usize) {
-        let ready = if self.section == Section::All { self.ready_here() } else { Vec::new() };
-        if ready.len() > 1 {
-            let button = parts::sized(ui, true, &format!("{}  Open all", ph::PLAY), vec2(98.0, 28.0));
-            parts::name(&button, Role::Button, &format!("Open {} ready profiles", ready.len()));
-            parts::tag(&button, "open-ready");
-            if button.clicked() {
-                self.actions.push_back(Action::OpenTogether(ready.clone()));
-            }
-            button.on_hover_text(format!(
-                "Opens the {} profiles whose folder was checked and whose account you confirmed",
-                ready.len()
-            ));
-        }
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            let here: Vec<_> =
-                self.snap.iter().flat_map(|s| &s.metadata.profiles).filter(|p| self.in_app(&p.app)).collect();
-            let running = here.iter().filter(|p| self.is_open(p.id)).count();
-            let shown = if self.app.is_some() { here.len() } else { total };
-            let words = format!("{} · {running} running", parts::count(shown, "profile"));
-            ui.add(Label::new(RichText::new(words).color(colors().muted)).truncate());
-        });
-    }
-
     /// With nothing set up yet, the first step is right here.
     fn first_steps(&mut self, ui: &mut Ui) {
-        ui.add_space(space::L);
+        ui.add_space(space::S);
         ui.vertical_centered(|ui| {
             ui.set_max_width(560.0);
             ui.add(Label::new(theme::text("Several accounts, side by side", theme::section())).wrap());
@@ -368,42 +237,53 @@ impl App {
             ui.add_space(space::S);
             return;
         }
-        let creating = self.is_creating(id);
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
-        ui.painter().rect_filled(rect, 10, colors().note);
-        glass::edge(ui.painter(), rect, 10);
-        let inner = rect.shrink2(vec2(7.0, 6.0));
+        let (creating, art) = (self.is_creating(id), self.art_of(id));
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
+        glass::card(ui.painter(), rect, 0.0);
+        let inner = rect.shrink2(vec2(12.0, 10.0));
+        let icon = Rect::from_min_size(inner.min, vec2(36.0, 36.0));
+        parts::paint_app_icon(ui, icon, art, name);
         let mut go = false;
-        parts::inside(ui, inner, Layout::left_to_right(Align::Center), |ui| {
+        let line = Rect::from_min_max(pos2(icon.right() + 11.0, inner.top()), inner.max);
+        parts::inside(ui, line, Layout::right_to_left(Align::Center), |ui| {
             let text = self.counts.entry(id).or_insert_with(|| "1".into());
-            go = parts::number_box(ui, text, MOST_COPIES, &format!("Copies of {name}"), 96.0);
             let count = parts::number_in(text, MOST_COPIES);
             let label = match count {
                 _ if creating => "Making…".to_owned(),
                 1 => "Open new copy".to_owned(),
                 n => format!("Open {n} new copies"),
             };
-            let button = parts::tonal(ui, !creating, &label, vec2(0.0, 30.0));
+            let button = parts::filled(ui, !creating, &label, vec2(0.0, 26.0));
             parts::name(&button, Role::Button, &format!("{label} of {name}"));
             parts::tag(&button, format!("new.{id}"));
             go |= button.clicked();
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            go |= parts::number_box(ui, text, MOST_COPIES, &format!("Copies of {name}"), 46.0);
+            if ui.available_width() > 150.0 && app.adapter.web.is_none() {
                 let shown = self.normal_shown(id);
                 let word = if shown == Shown::Open { "Show normal app" } else { "Open normal app" };
-                if ui.available_width() > 130.0 && app.adapter.web.is_none() {
-                    let button = parts::quiet(ui, word);
-                    parts::name(&button, Role::Button, &format!("{} your normal {name}", &word[..4]));
-                    parts::tag(&button, "strip.normal");
-                    if button.clicked() {
-                        self.actions.push_back(Action::OpenNormal(id));
-                    }
+                let button = parts::quiet(ui, word);
+                parts::name(&button, Role::Button, &format!("{} your normal {name}", &word[..4]));
+                parts::tag(&button, "strip.normal");
+                if button.clicked() {
+                    self.actions.push_back(Action::OpenNormal(id));
                 }
-            });
+            }
+            if ui.available_width() > 90.0 {
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let words = egui::text::LayoutJob::single_section(
+                        app.adapter.shared.to_owned(),
+                        egui::TextFormat::simple(egui::TextStyle::Small.resolve(ui.style()), colors().muted),
+                    );
+                    let wrap = egui::text::TextWrapping { max_rows: 2, ..Default::default() };
+                    let words = egui::text::LayoutJob { wrap, ..words };
+                    ui.add(Label::new(words).wrap()).on_hover_text(app.adapter.shared);
+                });
+            }
         });
         if go {
             self.actions.push_back(Action::New(id));
         }
-        ui.add_space(space::S);
+        ui.add_space(space::M);
     }
 
     // ---- What needs an answer ------------------------------------------------------------------
@@ -411,7 +291,7 @@ impl App {
     /// After a change nobody knows whether the app still keeps to its folders and to its accounts, so
     /// each profile is opened by itself once.
     fn updates(&mut self, ui: &mut Ui) {
-        if !matches!(self.section, Section::All | Section::Attention) {
+        if !matches!(self.section, Section::Home | Section::All | Section::Attention) {
             return;
         }
         let apps: Vec<_> = self.snap.iter().flat_map(|s| s.installed.iter().map(|i| i.adapter)).collect();

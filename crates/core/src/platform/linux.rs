@@ -108,12 +108,16 @@ pub fn reduce_motion() -> bool {
     false
 }
 
-pub fn reduce_transparency() -> bool {
-    true
+pub fn create_shortcut(_name: &str, _program: &Path, _profile: Uuid, _icon: Option<&Path>) -> Result<PathBuf> {
+    Err(Error::blocked("Shortcuts are available on macOS and Windows."))
 }
 
-pub fn create_shortcut(_name: &str, _program: &Path, _profile: Uuid) -> Result<PathBuf> {
-    Err(Error::blocked("Shortcuts are available on macOS and Windows."))
+pub fn is_old_shortcut(_link: &Path) -> bool {
+    false
+}
+
+pub fn save_app_icon(_app: &Path, _to: &Path) -> Option<()> {
+    None
 }
 
 pub fn app_icon(_path: &Path) -> Option<crate::icon_file::Picture> {

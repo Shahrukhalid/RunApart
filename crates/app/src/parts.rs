@@ -97,11 +97,11 @@ fn button(ui: &mut Ui, enabled: bool, label: RichText, least: Vec2, kind: Kind) 
         f32::INFINITY,
         TextStyle::Button,
     );
-    let height = if least.y > 0.0 { least.y } else { 30.0 };
+    let height = if least.y > 0.0 { least.y } else { 26.0 };
     let size = vec2((galley.size().x + 2.0 * padding).max(least.x), height);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(size, sense);
-    let radius = (height / 2.0) as u8;
+    let radius = theme::CONTROL_RADIUS;
     let (fill, ink) = match kind {
         Kind::Main => (p.accent, p.on_accent),
         Kind::Danger => (p.danger, p.on_danger),
@@ -113,7 +113,7 @@ fn button(ui: &mut Ui, enabled: bool, label: RichText, least: Vec2, kind: Kind) 
         ui.painter().rect_filled(rect, radius, p.hover.gamma_multiply(warm));
     } else {
         let fill = if enabled { fill } else { fill.gamma_multiply(0.45) };
-        crate::glass::pill(ui, rect, &response, fill, radius);
+        crate::glass::raised(ui, rect, &response, fill, radius);
         if warm > 0.0 && kind != Kind::Glass {
             // The main action has no glass to brighten, so it gives way a little.
             let shade = if p.dark { Color32::from_black_alpha(22) } else { Color32::from_white_alpha(28) };
@@ -132,9 +132,34 @@ fn button(ui: &mut Ui, enabled: bool, label: RichText, least: Vec2, kind: Kind) 
     response
 }
 
+/// The main step of a card. Quiet until the pointer is on the card (`lit` is 1), so a page with many
+/// cards still has one clear action.
+pub fn stepping(ui: &mut Ui, enabled: bool, label: &str, size: Vec2, lit: f32) -> Response {
+    let p = colors();
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let font = theme::font(12.0, theme::semibold());
+    let words = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), p.ink).size().x;
+    let size = vec2(size.x.max(words + 20.0).min(ui.available_width().max(24.0)), size.y);
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    let lit = if enabled { lit } else { 0.0 };
+    let warm = crate::glass::warmth(ui, &response);
+    let fill = p.well.lerp_to_gamma(p.rim, 0.8 * warm).lerp_to_gamma(p.accent, lit);
+    let edge = Stroke::NONE;
+    let place = if response.is_pointer_button_down_on() { rect.shrink(0.75) } else { rect };
+    ui.painter().rect(place, theme::CONTROL_RADIUS, fill, edge, StrokeKind::Inside);
+    let ink = if lit > 0.5 { p.on_accent } else { p.ink };
+    let ink = if enabled { ink } else { ink.gamma_multiply(0.55) };
+    ui.painter().text(place.center(), Align2::CENTER_CENTER, label, font, ink);
+    ring(ui, &response, theme::CONTROL_RADIUS);
+    if !enabled {
+        response.ctx.accesskit_node_builder(response.id, |node| node.set_disabled());
+    }
+    response
+}
+
 /// The one main action of a screen.
 pub fn primary(ui: &mut Ui, enabled: bool, label: &str) -> Response {
-    filled(ui, enabled, label, vec2(0.0, 30.0))
+    filled(ui, enabled, label, vec2(0.0, 26.0))
 }
 
 pub fn filled(ui: &mut Ui, enabled: bool, label: &str, size: Vec2) -> Response {
@@ -143,11 +168,11 @@ pub fn filled(ui: &mut Ui, enabled: bool, label: &str, size: Vec2) -> Response {
 
 /// For what cannot be undone.
 pub fn danger(ui: &mut Ui, enabled: bool, label: &str) -> Response {
-    button(ui, enabled, theme::text(label, theme::strong()), vec2(0.0, 30.0), Kind::Danger)
+    button(ui, enabled, theme::text(label, theme::strong()), vec2(0.0, 26.0), Kind::Danger)
 }
 
 pub fn secondary(ui: &mut Ui, enabled: bool, label: &str) -> Response {
-    button(ui, enabled, label.into(), vec2(0.0, 28.0), Kind::Glass)
+    button(ui, enabled, label.into(), vec2(0.0, 24.0), Kind::Glass)
 }
 
 pub fn sized(ui: &mut Ui, enabled: bool, label: &str, size: Vec2) -> Response {
@@ -161,7 +186,7 @@ pub fn tonal(ui: &mut Ui, enabled: bool, label: &str, size: Vec2) -> Response {
 
 /// Text only, for actions that should not compete.
 pub fn quiet(ui: &mut Ui, label: impl Into<RichText>) -> Response {
-    button(ui, true, label.into(), vec2(0.0, 28.0), Kind::Quiet)
+    button(ui, true, label.into(), vec2(0.0, 24.0), Kind::Quiet)
 }
 
 /// The same place, a little smaller. For an outline that has to stay inside a line.
@@ -171,25 +196,28 @@ pub fn smaller(response: &Response, by: f32) -> Response {
 
 /// Icon-only buttons always carry a spoken name and the same words as a tooltip.
 pub fn icon_button(ui: &mut Ui, glyph: &str, label: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
     let warm = crate::glass::warmth(ui, &response);
-    ui.painter().circle_filled(rect.center(), 14.0, colors().hover.gamma_multiply(warm));
-    let font = theme::font(17.0, egui::FontFamily::Proportional);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, font, colors().ink);
-    ring(ui, &response, 14);
+    ui.painter().rect_filled(rect, theme::CONTROL_RADIUS, colors().hover.gamma_multiply(warm));
+    let font = theme::font(15.0, egui::FontFamily::Proportional);
+    let ink = colors().muted.lerp_to_gamma(colors().ink, warm);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, font, ink);
+    ring(ui, &response, theme::CONTROL_RADIUS);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     response.on_hover_text(label)
 }
 
-/// A symbol on a piece of round glass, for the few controls that are always in reach.
+/// A symbol for the few controls that are always in reach.
 pub fn round_button(ui: &mut Ui, glyph: &str, label: &str, on: bool) -> Response {
     let p = colors();
-    let (rect, response) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
-    let place = crate::glass::pill(ui, rect, &response, if on { p.selected } else { p.button }, 15);
-    let ink = if on && !p.dark { p.accent_ink } else { p.ink };
-    let font = theme::font(16.0, egui::FontFamily::Proportional);
-    ui.painter().text(place.center(), Align2::CENTER_CENTER, glyph, font, ink);
-    ring(ui, &response, 15);
+    let (rect, response) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+    let warm = crate::glass::warmth(ui, &response);
+    let ground = if on { p.selected } else { p.hover.gamma_multiply(warm) };
+    ui.painter().rect_filled(rect, theme::CONTROL_RADIUS, ground);
+    let ink = if on { p.ink } else { p.muted.lerp_to_gamma(p.ink, warm) };
+    let font = theme::font(15.0, egui::FontFamily::Proportional);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, font, ink);
+    ring(ui, &response, theme::CONTROL_RADIUS);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label));
     response.on_hover_text(label)
 }
@@ -218,21 +246,21 @@ pub fn menu_choice(ui: &mut Ui, on: bool, glyph: &str, label: &str) -> Response 
 fn menu_line_of(ui: &mut Ui, enabled: bool, glyph: &str, label: &str, danger: bool, on: Option<bool>) -> Response {
     let p = colors();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().max(150.0), 29.0), sense);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().max(150.0), 25.0), sense);
     let warm = crate::glass::warmth(ui, &response);
     let veil = if p.dark { Color32::from_white_alpha(26) } else { Color32::from_black_alpha(16) };
-    ui.painter().rect_filled(rect, 10, veil.gamma_multiply(warm));
+    ui.painter().rect_filled(rect, 5, veil.gamma_multiply(warm));
     let ink = if danger { p.danger } else { p.ink };
     let ink = if enabled { ink } else { ink.gamma_multiply(0.5) };
     let font = |size| theme::font(size, egui::FontFamily::Proportional);
-    ui.painter().text(rect.left_center() + vec2(16.0, 0.0), Align2::CENTER_CENTER, glyph, font(15.0), ink);
-    ui.painter().text(rect.left_center() + vec2(32.0, 0.0), Align2::LEFT_CENTER, label, font(13.0), ink);
+    ui.painter().text(rect.left_center() + vec2(14.0, 0.0), Align2::CENTER_CENTER, glyph, font(14.0), ink);
+    ui.painter().text(rect.left_center() + vec2(28.0, 0.0), Align2::LEFT_CENTER, label, font(12.0), ink);
     if on == Some(true) {
         ui.painter().text(
             rect.right_center() - vec2(16.0, 0.0),
             Align2::CENTER_CENTER,
             ph::CHECK,
-            font(16.0),
+            font(13.0),
             p.accent_ink,
         );
     }
@@ -266,28 +294,26 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, group: &str, value: &mut T, c
             ui.painter().layout_no_wrap((*label).to_owned(), font.clone(), p.ink).size().x.ceil() + padding
         })
         .sum();
-    let size = vec2(text + 2.0 * (choices.len() - 1) as f32 + 6.0, 30.0);
+    let size = vec2(text + 2.0 * (choices.len() - 1) as f32 + 6.0, 26.0);
     let width = size.x.min(ui.available_width());
     let rows = if size.x > width { 2.0 } else { 1.0 };
-    let (rect, _) = ui.allocate_exact_size(vec2(width, size.y + (rows - 1.0) * 26.0), Sense::hover());
-    ui.painter().rect_filled(rect, theme::PILL, p.hover);
-    crate::glass::edge(ui.painter(), rect, theme::PILL);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, size.y + (rows - 1.0) * 22.0), Sense::hover());
+    ui.painter().rect_filled(rect, theme::PILL, p.selected);
     let mut at = rect.min + vec2(3.0, 3.0);
     for (i, (choice, label)) in choices.iter().enumerate() {
         let on = value == choice;
         let text = ui.painter().layout_no_wrap((*label).to_owned(), font.clone(), if on { p.ink } else { p.muted });
-        let size = vec2(text.size().x.ceil() + padding, 24.0);
+        let size = vec2(text.size().x.ceil() + padding, 20.0);
         if at.x + size.x > rect.right() - 2.0 && at.x > rect.left() + 3.0 {
-            at = pos2(rect.left() + 3.0, at.y + 26.0);
+            at = pos2(rect.left() + 3.0, at.y + 22.0);
         }
         let pill = Rect::from_min_size(at, size);
         at.x += size.x + 2.0;
         let response = ui.interact(pill, ui.scope_id().with((group, i)), Sense::click());
         if on {
-            let edge = Stroke::new(1.0, p.control);
-            ui.painter().rect(pill, 14, p.selected, edge, StrokeKind::Inside);
+            ui.painter().rect(pill, 4, p.button, Stroke::new(1.0, p.rim), StrokeKind::Inside);
         } else if response.hovered() {
-            ui.painter().rect_filled(pill, 14, p.hover);
+            ui.painter().rect_filled(pill, 4, p.hover);
         }
         ui.painter().galley(pill.center() - text.size() / 2.0, text, p.ink);
         ring(ui, &response, theme::CONTROL_RADIUS);
@@ -302,7 +328,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, group: &str, value: &mut T, c
 
 /// An on/off switch. The words next to it say what it does.
 pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
-    let (rect, mut response) = ui.allocate_exact_size(vec2(34.0, 20.0), Sense::click());
+    let (rect, mut response) = ui.allocate_exact_size(vec2(28.0, 16.0), Sense::click());
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
@@ -312,56 +338,68 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let t = ui.ctx().animate_bool_with_time(response.id, *on, ui.style().animation_time);
     let radius = rect.height() / 2.0;
     let (fill, edge) = if *on { (p.accent, p.accent) } else { (p.button, p.control) };
-    ui.painter().rect(rect, radius, fill, Stroke::new(1.5, edge), StrokeKind::Inside);
+    ui.painter().rect(rect, radius, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
     let x = egui::lerp(rect.left() + radius..=rect.right() - radius, t);
-    ui.painter().circle_filled(pos2(x, rect.center().y), radius - 4.0, if *on { p.on_accent } else { p.control });
+    ui.painter().circle_filled(pos2(x, rect.center().y), radius - 3.0, if *on { p.on_accent } else { p.control });
     ring(ui, &response, 10);
     response
 }
 
-/// A number that can be typed, with buttons for one less and one more. Returns whether Enter was
-/// pressed in it. An empty or unusable text counts as one.
+/// A number that can be typed, with an arrow for one more above one for one less. The arrow keys do
+/// the same. Returns whether Enter was pressed in it. An empty or unusable text counts as one.
 pub fn number_box(ui: &mut Ui, text: &mut String, most: usize, label: &str, width: f32) -> bool {
     let p = colors();
-    let (button, height) = (26.0, 30.0);
+    let (arrow, height) = (17.0, 24.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let radius = CornerRadius::same(theme::PILL);
-    ui.painter().rect_filled(rect, radius, p.button);
-    crate::glass::edge(ui.painter(), rect, theme::PILL);
-    let place = |from_right: f32| {
-        Rect::from_min_size(pos2(rect.right() - button * from_right, rect.top()), vec2(button, height))
-    };
+    ui.painter().rect_filled(rect, theme::PILL, p.well);
+    let side = Rect::from_min_max(pos2(rect.right() - arrow, rect.top()), rect.max);
     let mut value = number_in(text, most);
-    for (area, glyph, words, next, possible) in [
-        (place(2.0), ph::MINUS, "One less", value.saturating_sub(1), value > 1),
-        (place(1.0), ph::PLUS, "One more", value + 1, value < most),
+    let id = ui.scope_id().with(label);
+    if ui.memory(|m| m.has_focus(id)) {
+        let (up, down) = ui.input_mut(|i| {
+            let mut key = |key| i.consume_key(egui::Modifiers::NONE, key);
+            (key(egui::Key::ArrowUp), key(egui::Key::ArrowDown))
+        });
+        let next = if up { value + 1 } else { value.saturating_sub(usize::from(down)) }.clamp(1, most);
+        if next != value {
+            value = next;
+            *text = value.to_string();
+        }
+    }
+    for (area, up, words, next, possible) in [
+        (side.split_top_bottom_at_fraction(0.5).0, true, "One more", value + 1, value < most),
+        (side.split_top_bottom_at_fraction(0.5).1, false, "One less", value.saturating_sub(1), value > 1),
     ] {
         let sense = if possible { Sense::click() } else { Sense::hover() };
         let response = ui.interact(area, ui.scope_id().with((label, words)), sense);
+        let pressed = response.is_pointer_button_down_on();
         if possible && response.hovered() {
-            ui.painter().circle_filled(area.center(), 14.0, p.hover);
+            ui.painter().rect_filled(area.shrink(1.0), 4, if pressed { p.selected } else { p.hover });
         }
-        ui.painter().vline(area.left(), area.shrink(8.0).y_range(), Stroke::new(1.0, p.divider));
-        let ink = if possible { p.ink } else { p.muted.gamma_multiply(0.5) };
-        let font = theme::font(16.0, egui::FontFamily::Proportional);
-        ui.painter().text(area.center(), Align2::CENTER_CENTER, glyph, font, ink);
+        // The two arrows of the drawing, filled, a little apart.
+        let (w, h) = (2.7, 3.2);
+        let tip = if up { -1.0 } else { 1.0 };
+        let at = area.center() + vec2(0.0, if up { 1.4 } else { -1.4 });
+        let points = vec![at + vec2(0.0, tip * h * 0.6), at + vec2(w, -tip * h * 0.5), at + vec2(-w, -tip * h * 0.5)];
+        let ink = if possible { p.ink } else { p.muted.gamma_multiply(0.4) };
+        ui.painter().add(egui::Shape::convex_polygon(points, ink, Stroke::NONE));
         name(&response, Role::Button, &format!("{words}: {label}"));
         if !possible {
             response.ctx.accesskit_node_builder(response.id, |node| node.set_disabled());
         }
-        ring(ui, &response, theme::CONTROL_RADIUS);
+        ring(ui, &smaller(&response, 2.0), 4);
         if response.clicked() {
             value = next;
             *text = value.to_string();
         }
     }
-    let area = Rect::from_min_max(rect.min, pos2(place(2.0).left(), rect.bottom()));
+    let area = Rect::from_min_max(rect.min, pos2(side.left(), rect.bottom()));
     let edit = egui::TextEdit::singleline(text)
-        .id(ui.scope_id().with(label))
+        .id(id)
         .char_limit(2)
-        .frame(Frame::NONE.inner_margin(Margin::symmetric(12, 0)))
-        .align(egui::Align2::LEFT_CENTER)
-        .font(theme::font(16.0, theme::semibold()));
+        .frame(Frame::NONE.inner_margin(Margin::symmetric(2, 0)))
+        .align(egui::Align2::CENTER_CENTER)
+        .font(theme::font(12.5, theme::semibold()));
     let field = put(ui, area, edit);
     name(&field, Role::TextInput, label);
     text.retain(|c| c.is_ascii_digit());
@@ -384,15 +422,13 @@ fn put(ui: &mut Ui, place: Rect, edit: egui::TextEdit<'_>) -> Response {
 /// A field to search in, with a button to empty it.
 pub fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str, keys: &str) {
     let p = colors();
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-    let radius = CornerRadius::same(theme::PILL);
-    ui.painter().rect_filled(rect, radius, p.button);
-    crate::glass::edge(ui.painter(), rect, theme::PILL);
-    let font = theme::font(16.0, egui::FontFamily::Proportional);
-    let at = pos2(rect.left() + 18.0, rect.center().y);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+    ui.painter().rect(rect, theme::PILL, p.button, Stroke::new(1.0, p.rim), StrokeKind::Inside);
+    let font = theme::font(14.0, egui::FontFamily::Proportional);
+    let at = pos2(rect.left() + 15.0, rect.center().y);
     ui.painter().text(at, Align2::CENTER_CENTER, ph::MAGNIFYING_GLASS, font, p.muted);
     let clear = Rect::from_min_max(pos2(rect.right() - 28.0, rect.top()), rect.max);
-    let font = theme::font(14.5, egui::FontFamily::Proportional);
+    let font = theme::font(12.5, egui::FontFamily::Proportional);
     let edit = egui::TextEdit::singleline(text)
         .id(id)
         .hint_text(label)
@@ -400,23 +436,23 @@ pub fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str, keys: &st
         .align(Align2::LEFT_CENTER)
         .font(font);
     let field =
-        put(ui, Rect::from_min_max(pos2(rect.left() + 30.0, rect.top()), pos2(clear.left(), rect.bottom())), edit);
+        put(ui, Rect::from_min_max(pos2(rect.left() + 26.0, rect.top()), pos2(clear.left(), rect.bottom())), edit);
     name(&field, Role::TextInput, label);
     if field.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         text.clear();
     }
     if !text.is_empty() {
         let response = ui.interact(clear, id.with("clear"), Sense::click());
-        let font = theme::font(14.5, egui::FontFamily::Proportional);
+        let font = theme::font(12.5, egui::FontFamily::Proportional);
         ui.painter().text(clear.center(), Align2::CENTER_CENTER, ph::X, font, p.muted);
         name(&response, Role::Button, "Empty the search");
         ring(ui, &response, theme::CONTROL_RADIUS);
         if response.clicked() {
             text.clear();
         }
-    } else if !field.has_focus() && rect.width() > 200.0 {
-        let at = pos2(rect.right() - 12.0, rect.center().y);
-        ui.painter().text(at, Align2::RIGHT_CENTER, keys, theme::font(12.0, egui::FontFamily::Proportional), p.muted);
+    } else if !field.has_focus() && rect.width() > 160.0 {
+        let at = pos2(rect.right() - 9.0, rect.center().y);
+        ui.painter().text(at, Align2::RIGHT_CENTER, keys, theme::font(11.0, egui::FontFamily::Proportional), p.muted);
     }
     ring(ui, &Response { rect, ..field }, theme::CONTROL_RADIUS);
 }
@@ -446,12 +482,12 @@ pub fn mark(ui: &mut Ui, draft: &Draft, size: f32) -> Response {
 
 pub fn paint_mark(ui: &Ui, rect: Rect, draft: &Draft) {
     let size = rect.width();
-    let radius = (size * 0.27).round() as u8;
-    crate::glass::sheet(ui.painter(), rect, radius, theme::color(draft.color));
+    // Round, as people are shown. Apps are square.
+    ui.painter().circle_filled(rect.center(), size / 2.0, theme::color(draft.color));
     let (words, font) = if draft.icon == ProfileIcon::Letter {
-        (initial(&draft.label), theme::font(size * 0.52, theme::semibold()))
+        (initial(&draft.label), theme::font(size * 0.48, theme::semibold()))
     } else {
-        (theme::icon(draft.icon).to_owned(), theme::font(size * 0.58, egui::FontFamily::Proportional))
+        (theme::icon(draft.icon).to_owned(), theme::font(size * 0.54, egui::FontFamily::Proportional))
     };
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, words, font, Color32::WHITE);
 }
@@ -521,12 +557,32 @@ fn tile(ui: &mut Ui, sample: &Draft, on: bool, label: &str) -> Response {
     response.on_hover_text(label)
 }
 
+/// An icon is kept in two sizes, in dots. Making a large one much smaller while drawing leaves out
+/// parts of it.
+const ICON_SIZES: [usize; 2] = [36, 84];
+
+/// The two sizes of an icon, for as long as it is shown.
+pub struct Icon([egui::TextureHandle; 2]);
+
+impl Icon {
+    pub fn new(ctx: &Context, name: &str, picture: &runapart_core::icon_file::Picture) -> Self {
+        Self(ICON_SIZES.map(|edge| {
+            let rgba = picture.sized(edge).rgba;
+            let image = egui::ColorImage::from_rgba_unmultiplied([edge, edge], &rgba);
+            ctx.load_texture(format!("{name} {edge}"), image, egui::TextureOptions::LINEAR)
+        }))
+    }
+    pub fn art(&self) -> Art {
+        Art::Picture([self.0[0].id(), self.0[1].id()])
+    }
+}
+
 /// The app's own icon from this computer, or a neutral first letter. Never someone else's logo.
 /// How an app is shown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Art {
-    /// Its own icon.
-    Picture(egui::TextureId),
+    /// Its own icon, for a line and for a card.
+    Picture([egui::TextureId; 2]),
     /// A service that a browser shows has none on this computer.
     Tile(&'static str, Color32),
     /// Not here, or not read yet: its first letter.
@@ -541,7 +597,9 @@ pub fn app_icon(ui: &mut Ui, art: Art, app: &str, size: f32) {
 pub fn paint_app_icon(ui: &Ui, rect: Rect, art: Art, app: &str) {
     let size = rect.width();
     match art {
-        Art::Picture(id) => {
+        Art::Picture([small, large]) => {
+            let dots = size * ui.ctx().pixels_per_point();
+            let id = if dots <= 1.1 * ICON_SIZES[0] as f32 { small } else { large };
             ui.painter().image(id, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             return;
         }
@@ -570,22 +628,22 @@ pub fn paint_app_icon(ui: &Ui, rect: Rect, art: Art, app: &str) {
 /// One app among several to choose from. The chosen one has an edge and a tick, not only a colour.
 /// One that is not `here` can be chosen too, to learn how to get it.
 pub fn choice(ui: &mut Ui, on: bool, art: Art, label: &str, width: f32, here: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 38.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
     let (fill, edge) = match (on, response.hovered()) {
-        (true, _) => (colors().hover, Stroke::new(2.0, colors().accent)),
-        (_, true) => (colors().hover, Stroke::new(1.0, colors().control)),
-        _ => (colors().button, Stroke::new(1.0, colors().control)),
+        (true, _) => (colors().card, Stroke::new(2.0, colors().accent)),
+        (_, true) => (colors().selected, Stroke::NONE),
+        _ => (colors().well, Stroke::NONE),
     };
     ui.painter().rect(rect, theme::CONTROL_RADIUS, fill, edge, StrokeKind::Inside);
-    paint_app_icon(ui, Rect::from_center_size(rect.left_center() + vec2(21.0, 0.0), Vec2::splat(22.0)), art, label);
-    let at = rect.left_center() + vec2(39.0, 0.0);
+    paint_app_icon(ui, Rect::from_center_size(rect.left_center() + vec2(17.0, 0.0), Vec2::splat(18.0)), art, label);
+    let at = rect.left_center() + vec2(32.0, 0.0);
     let ink = if here { colors().ink } else { colors().muted };
     let place = Rect::from_min_max(pos2(at.x, rect.top()), pos2(rect.right() - 28.0, rect.bottom()));
     inside(ui, place, egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.add(egui::Label::new(RichText::new(label).color(ink)).truncate().selectable(false));
     });
     if !here && !on {
-        let font = theme::font(17.0, egui::FontFamily::Proportional);
+        let font = theme::font(14.0, egui::FontFamily::Proportional);
         let at = rect.right_center() - vec2(16.0, 0.0);
         ui.painter().text(at, Align2::CENTER_CENTER, ph::DOWNLOAD_SIMPLE, font, colors().muted);
     }
@@ -641,12 +699,12 @@ fn notice(ui: &mut Ui, tone: Tone, message: &str, actions: Option<impl FnOnce(&m
     Frame::new()
         .fill(p.note)
         .stroke(Stroke::new(1.0, p.rim))
-        .corner_radius(10)
-        .inner_margin(Margin::symmetric(10, 8))
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(10, 7))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_top(|ui| {
-                ui.label(RichText::new(glyph).size(15.0).color(tint));
+                ui.label(RichText::new(glyph).size(14.0).color(tint));
                 ui.vertical(|ui| {
                     ui.add(egui::Label::new(RichText::new(message).color(p.ink)).wrap());
                     if let Some(actions) = actions {
@@ -661,12 +719,8 @@ fn notice(ui: &mut Ui, tone: Tone, message: &str, actions: Option<impl FnOnce(&m
 pub fn dialog(ctx: &Context, id: &'static str) -> Modal {
     let p = colors();
     let shadow = ctx.global_style().visuals.window_shadow;
-    let frame = Frame::new()
-        .fill(p.popup)
-        .stroke(Stroke::new(1.0, p.rim))
-        .corner_radius(16)
-        .inner_margin(space::XL as i8)
-        .shadow(shadow);
+    let frame =
+        Frame::new().fill(p.popup).stroke(Stroke::new(1.0, p.rim)).corner_radius(12).inner_margin(18).shadow(shadow);
     Modal::new(Id::unique(id)).frame(frame).backdrop_color(p.veil)
 }
 
@@ -699,6 +753,11 @@ pub fn group<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 pub fn count(n: usize, what: &str) -> String {
     if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
+}
+
+/// "1 copy", "3 copies".
+pub fn count_copies_short(n: usize) -> String {
+    if n == 1 { "1 copy".to_owned() } else { format!("{n} copies") }
 }
 
 pub fn count_copies(n: usize) -> String {

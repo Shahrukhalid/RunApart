@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/core", "crates/app", "crates/setup", "crates/testkit", "crates/tools", "crates/update"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.95"
 authors = ["Shahrukh Khalid"]

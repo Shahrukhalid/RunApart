@@ -155,7 +155,7 @@ fn on_the_screen(program: &Path, data: &Path) -> Result<()> {
     run("sudo", ["defaults"].iter().chain(&setting), &[])?;
     run("defaults", setting, &[])?;
     fs::create_dir_all(data)?;
-    // Without profiles there is a blue button in any case, whether apps are installed or not.
+    // Without profiles there is a dark main button in any case, whether apps are installed or not.
     let list = r#"{"schema":3,"profiles":[],"set_aside":[],"settings":{"theme":"light"},"retired":[]}"#;
     fs::write(data.join("profiles.json"), list)?;
     let mut child = start(program, data).spawn()?;
@@ -173,7 +173,8 @@ fn on_the_screen(program: &Path, data: &Path) -> Result<()> {
     Ok(())
 }
 
-/// How many dots have the most frequent strong blue. A plain button has thousands of the same.
+/// How many dots have the most frequent warm near-black, which is the main button in the light theme. A
+/// plain button has thousands of the same. Black itself, as of an empty screen, does not count.
 #[cfg(any(target_os = "macos", test))]
 fn accent_dots(picture: &Path) -> Result<usize> {
     let mut decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(picture)?));
@@ -184,9 +185,11 @@ fn accent_dots(picture: &Path) -> Result<usize> {
     let mut counts = std::collections::HashMap::<[u8; 3], usize>::new();
     for dot in pixels[..info.buffer_size()].chunks(info.color_type.samples()) {
         if let [r, g, b, ..] = *dot
-            && b > 200
-            && r < 90
-            && g < 140
+            && (22..=52).contains(&r)
+            && (22..=52).contains(&g)
+            && (18..=48).contains(&b)
+            && r.abs_diff(g) <= 6
+            && r.abs_diff(b) <= 10
         {
             *counts.entry([r, g, b]).or_default() += 1;
         }
@@ -342,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn a_button_is_told_from_a_blue_picture() {
+    fn a_button_is_told_from_a_dark_picture() {
         let tmp = tempfile::tempdir().unwrap();
         let save = |name: &str, dot: fn(u32, u32) -> [u8; 3]| {
             let path = tmp.path().join(name);
@@ -352,8 +355,9 @@ mod tests {
             encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
             accent_dots(&path).unwrap()
         };
-        assert!(save("sky.png", |x, y| [(x % 90) as u8, (y % 140) as u8, 201 + (x % 50) as u8]) < 100);
-        assert_eq!(save("button.png", |x, y| if x < 100 && y < 30 { [10, 92, 255] } else { [240; 3] }), 3000);
+        assert!(save("night.png", |x, y| [(x % 60) as u8, (y % 60) as u8, (x % 50) as u8]) < 100);
+        assert_eq!(save("black.png", |_, _| [0; 3]), 0);
+        assert_eq!(save("button.png", |x, y| if x < 100 && y < 30 { [35, 34, 31] } else { [240; 3] }), 3000);
     }
 
     /// What the packaged program is tried with is what the engine understands.

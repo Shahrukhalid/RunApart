@@ -25,13 +25,8 @@
 
 - Tested on macOS 15 and 26 with Apple silicon. Intel Macs are not built.
 - The Dock shows several equal icons. Which is which shows only in RunApart.
+- The first desktop shortcut makes macOS ask whether RunApart may use the desktop folder. Without it the shortcut is in Applications, RunApart.
 - A copy whose last window was closed keeps running. **Show** brings it forward, but some apps open a new window only when you click their Dock icon.
-
-## Glass
-
-- Only the ground of the window is real glass. Menus, dialogs and the panel of details are nearly solid, because the system blurs what is behind a window, not what is inside it.
-- Acrylic on Windows becomes a plain colour while another window is in front, with energy saving on, and in most remote sessions. That is how Windows does it.
-- On Windows the title bar is the ordinary one of the system.
 
 ## New versions
 

@@ -3,10 +3,9 @@ use eframe::egui::{self, Align, Layout, Ui, vec2};
 use runapart_core::model::ThemeChoice;
 
 use crate::app::{Action, App};
+use crate::menu::SIZES;
 use crate::parts;
 use crate::theme::{self, space};
-
-const SIZES: [f32; 7] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0];
 
 impl App {
     pub(crate) fn settings_page(&mut self, ui: &mut Ui) {
@@ -24,17 +23,25 @@ impl App {
                 parts::segmented(ui, "Appearance", &mut settings.theme, &choices);
             });
             parts::divider(ui);
-            setting(ui, "Less transparency", "Solid colours instead of glass", |ui| {
-                parts::switch(ui, &mut settings.solid, "Less transparency");
+            // Only a Mac has glass.
+            if cfg!(target_os = "macos") {
+                setting(ui, "Less transparency", "A plain colour instead of glass at the side", |ui| {
+                    parts::switch(ui, &mut settings.solid, "Less transparency");
+                });
+                parts::divider(ui);
+            }
+            setting(ui, "Official icons", "Gets the icons of services from their makers", |ui| {
+                let logos = parts::switch(ui, &mut settings.logos, "Official icons");
+                parts::tag(&logos, "logos");
             });
             parts::divider(ui);
             setting(ui, "Text size", "Makes everything larger or smaller", |ui| {
                 let at = SIZES.iter().position(|s| (s - settings.text_scale).abs() < 0.01).unwrap_or(2);
-                let more = parts::sized(ui, at + 1 < SIZES.len(), ph::PLUS, vec2(30.0, 28.0));
+                let more = parts::sized(ui, at + 1 < SIZES.len(), ph::PLUS, vec2(26.0, 24.0));
                 parts::name(&more, egui::Role::Button, "Larger text");
                 let percent = format!("{:.0}%", settings.text_scale * 100.0);
                 ui.add_sized(vec2(42.0, 18.0), egui::Label::new(theme::text(percent, theme::strong())));
-                let less = parts::sized(ui, at > 0, ph::MINUS, vec2(30.0, 28.0));
+                let less = parts::sized(ui, at > 0, ph::MINUS, vec2(26.0, 24.0));
                 parts::name(&less, egui::Role::Button, "Smaller text");
                 if more.clicked() {
                     settings.text_scale = SIZES[at + 1];

@@ -13,13 +13,13 @@ RunApart does not:
 - ask for administrator rights or install services
 - close programs, except its own copies: when you choose Close, or a new copy that ignored its folder right after the start. When you remove or empty a closed copy, helpers of it that still run from its folder are ended first
 - end a copy by force, unless you confirm that in a separate question
-- send anything over the network
+- send anything about you over the network. It asks GitHub for new versions, and makers of apps for their icon. Such a picture is read with strict limits on its size, and only from the places that are built in
 
 ## Checks before something opens
 
 - The app must be signed by the expected maker, or be the expected Windows app package. A look-alike is refused. Apps whose maker cannot be verified are not opened. The one exception is Antigravity IDE on Windows, which its maker does not sign: it is known only by the place where its installer puts it.
 - Only the apps built into RunApart can be started.
-- Every value is passed as one separate argument. No shell is involved, except in the small shortcut apps on macOS, which contain one fixed command and the number of a copy.
+- Every value is passed as one separate argument. No shell is involved, also not in the small shortcut apps on macOS, which only contain the number of a copy.
 - The folders of copies get random names and are checked to be real folders inside RunApart's own area. Links are refused.
 - API keys and folder settings of other copies are removed from the environment of what is started.
 - If it is unclear whether a copy is open, or which program uses its folder, nothing is started, shown, closed or removed.

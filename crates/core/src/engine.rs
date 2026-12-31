@@ -987,7 +987,9 @@ impl Engine {
 
     pub fn create_shortcut(&self, id: Uuid, program: &Path) -> Result<PathBuf> {
         let metadata = self.metadata()?;
-        let path = platform::create_shortcut(&shortcut_name(metadata.profile(id).ok_or_else(missing)?)?, program, id)?;
+        let profile = metadata.profile(id).ok_or_else(missing)?;
+        let icon = self.shortcut_icon(&profile.app);
+        let path = platform::create_shortcut(&shortcut_name(profile)?, program, id, icon.as_deref())?;
         self.store.update(|m| with(m, id, |p| p.shortcut = Some(path.clone())))?;
         Ok(path)
     }
@@ -1002,28 +1004,58 @@ impl Engine {
         if old.file_stem().is_some_and(|s| s.to_str() == Some(&platform::safe_file_name(&name))) {
             return Ok(());
         }
-        let new = platform::create_shortcut(&name, program, id)
+        let new = platform::create_shortcut(&name, program, id, self.shortcut_icon(&profile.app).as_deref())
             .map_err(|e| Error::blocked(format!("The shortcut still has the old name. {e}")))?;
         remove_shortcut(old, id);
         self.store.update(|m| with(m, id, |p| p.shortcut = Some(new)))
     }
 
-    /// Gives shortcuts from versions up to 0.3.1 their present form. They kept working, so one that
-    /// cannot be changed stays as it is.
-    #[cfg(target_os = "macos")]
+    /// The icon file for shortcuts of an app: the official one, from the app itself or, for a service,
+    /// the picture that was kept of it. Written anew each time, as makers change theirs.
+    fn shortcut_icon(&self, app: &str) -> Option<PathBuf> {
+        let adapter = adapter::get(app)?;
+        let file = self.data().icon_file(app, if cfg!(windows) { "ico" } else { "icns" });
+        let own = || {
+            let app = self.locate(adapter).into_iter().next().filter(|_| adapter.web.is_none())?;
+            platform::save_app_icon(&app.path, &file)
+        };
+        let kept = || {
+            let picture = crate::icon_file::read(&std::fs::read(self.logo_file(app)).ok()?)?;
+            crate::icon_file::save(&picture, &file).ok()
+        };
+        own().or_else(kept);
+        Some(file).filter(|f| f.is_file())
+    }
+
+    /// Where the picture of an app is kept that came from the web.
+    pub fn logo_file(&self, app: &str) -> PathBuf {
+        self.data().icon_file(app, "png")
+    }
+
+    /// Gives shortcuts from earlier versions their present form and the icon of their app. They kept
+    /// working, so one that cannot be changed stays as it is.
     pub fn renew_shortcuts(&self, program: &Path) {
         for profile in self.metadata().map(|m| m.profiles).unwrap_or_default() {
             let Some(old) = profile.shortcut.filter(|s| is_our_shortcut(s, profile.id) && platform::is_old_shortcut(s))
             else {
                 continue;
             };
+            // A service has its icon later, when RunApart was looking for it.
+            if self.shortcut_icon(&profile.app).is_none() {
+                continue;
+            }
             let aside = old.with_extension("old");
             if std::fs::rename(&old, &aside).is_err() {
                 continue;
             }
             let name = old.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            let made = platform::create_shortcut(&name, program, profile.id).is_ok_and(|new| new == old);
-            let _ = if made { paths::remove_tree(&aside) } else { std::fs::rename(&aside, &old) };
+            let icon = self.shortcut_icon(&profile.app);
+            let made = platform::create_shortcut(&name, program, profile.id, icon.as_deref());
+            let _ = match made.is_ok_and(|new| new == old) {
+                true if aside.is_dir() => paths::remove_tree(&aside),
+                true => std::fs::remove_file(&aside),
+                false => std::fs::rename(&aside, &old),
+            };
         }
     }
 
@@ -1116,6 +1148,8 @@ fn is_our_shortcut(path: &Path, id: Uuid) -> bool {
 
 fn remove_shortcut(path: &Path, id: Uuid) {
     if is_our_shortcut(path, id) {
+        #[cfg(target_os = "macos")]
+        platform::clear_desktop(path);
         let _ = if path.is_dir() { paths::remove_tree(path) } else { std::fs::remove_file(path) };
     }
 }

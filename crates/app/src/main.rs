@@ -72,15 +72,15 @@ fn main() -> eframe::Result {
         viewport: ViewportBuilder::default()
             .with_title("RunApart")
             .with_app_id("com.nexonictechnologies.runapart")
-            .with_inner_size(vec2(900.0, 580.0))
+            .with_inner_size(vec2(1000.0, 680.0))
             .with_min_inner_size(vec2(420.0, 360.0))
             .with_icon(icon::window_icon())
             // On a Mac the search bar takes the place of the title bar. Elsewhere this changes nothing.
             .with_fullsize_content_view(true)
             .with_titlebar_shown(false)
             .with_title_shown(false)
-            // The system draws the ground of the window, and its glass shines through.
-            .with_transparent(true),
+            // macOS draws the ground of the window, and its glass shines through.
+            .with_transparent(cfg!(target_os = "macos")),
         wgpu_options: graphics(),
         ..Default::default()
     };
@@ -91,13 +91,14 @@ fn main() -> eframe::Result {
             theme::install(&cc.egui_ctx);
             let mut app = App::new(&cc.egui_ctx, engine, problem);
             app.ground = glass::lay(cc);
+            app.title = glass::Title::of(cc);
             app.picture = picture;
             app.news = News::new(updater);
             #[cfg(target_os = "macos")]
             {
                 app.links = Some(links);
                 let _ = context.set(cc.egui_ctx.clone());
-                app.menu = runapart_app::menu::lay();
+                app.menu = runapart_app::menu::Bar::lay();
             }
             app.hide = cc.winit_window().cloned().map(|window| Box::new(move || window.set_visible(false)) as Box<_>);
             Ok(Box::new(app))
@@ -154,8 +155,7 @@ fn install_window() -> i32 {
             .with_resizable(false)
             .with_maximize_button(false)
             .with_active(true)
-            .with_icon(icon::window_icon())
-            .with_transparent(true),
+            .with_icon(icon::window_icon()),
         centered: true,
         wgpu_options: graphics(),
         ..Default::default()
@@ -167,6 +167,7 @@ fn install_window() -> i32 {
             theme::install(&cc.egui_ctx);
             cc.egui_ctx.set_theme(eframe::egui::ThemePreference::System);
             setup.ground = glass::lay(cc);
+            setup.title = glass::Title::of(cc);
             Ok(Box::new(setup))
         }),
     );
@@ -226,15 +227,12 @@ fn ask(engine: Engine, link: &str) -> eframe::Result {
     )
 }
 
-/// Windows only lets a window shine through when it is drawn as a visual of its own.
 fn graphics() -> eframe::egui_wgpu::WgpuConfiguration {
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut options = eframe::egui_wgpu::WgpuConfiguration::default();
     #[cfg(windows)]
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_setup {
-        use eframe::wgpu;
-        setup.instance_descriptor.backends = wgpu::Backends::DX12;
-        setup.instance_descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+        setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
     }
     options
 }

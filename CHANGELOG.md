@@ -1,5 +1,17 @@
 # Changes
 
+## 0.6.0
+
+**A new window, small and calm.** A card for each app, with its icon, the number of new copies you want, and the copies you have. They stand behind the card like a stack of sheets, and their marks on the card open them with one click. **All copies** has a card for each copy. Smaller type and buttons, thin lines instead of shadows, and one bar at the side, so about half as much again fits into the same window.
+
+**Official icons everywhere.** Installed apps show their own. DeepSeek, Grok and the other services, and apps you have not installed, show the icon from their maker's website instead of letters. A switch in the settings turns that off.
+
+**Desktop shortcuts wear the icon of the app they open**, no longer that of RunApart. On a Mac they are on the desktop now, too. Shortcuts you already have are changed at the next start.
+
+**Menus at the top**: File, Profile, View, Apps and Help, with keys for what is used most. On a Mac they are in the menu bar of the system, on Windows at the top of the window. There, Alt and the first letter open one. The title bar of Windows 11 has the tone of the window now, so both systems look alike.
+
+**A new icon**: three app windows, one behind the other.
+
 ## 0.5.0
 
 **Many more apps.** New as desktop apps: **Google Antigravity**, **Antigravity IDE**, **Kimi** and **DeepSeek Harness**. New in a window of their own through Chrome, Edge or Brave, because they have no desktop app that can be opened several times: **DeepSeek, Grok, Perplexity, Gemini, Microsoft Copilot, Mistral, Qwen, Meta AI, Manus, Z.ai, Gemini Notebook** and **Genspark**. Every copy has its own login.

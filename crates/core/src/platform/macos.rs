@@ -257,14 +257,47 @@ const PROFILE_KEY: &str = "RunApartProfile";
 const PROGRAM_KEY: &str = "RunApartProgram";
 const BUNDLE: &str = "com.nexonictechnologies.runapart";
 
-/// A tiny app in ~/Applications/RunApart that asks RunApart to open one account. Which one, and
-/// where RunApart is, are entries in its information file, never part of a command.
-pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<PathBuf> {
+/// The present form of a shortcut. The first was a script, the second had no icon.
+const FORM: &str = "3";
+const ICON: &str = "icon.icns";
+
+/// A tiny app in ~/Applications/RunApart that asks RunApart to open one account, and a link to it on
+/// the desktop. Which account, and where RunApart is, are entries in its information file, never part
+/// of a command. It wears the icon of the app that it opens.
+pub fn create_shortcut(name: &str, program: &Path, profile: Uuid, icon: Option<&Path>) -> Result<PathBuf> {
     let home = home_dir().ok_or_else(|| Error::invalid("Your home folder was not found."))?;
-    create_shortcut_in(&home.join("Applications/RunApart"), name, program, profile)
+    let app = create_shortcut_in(&home.join("Applications/RunApart"), name, program, profile, icon)?;
+    // The system may ask first whether RunApart may use the desktop. After a no the app is still there.
+    if let Some(link) = on_desktop(&app) {
+        let ours = std::fs::read_link(&link).is_ok_and(|to| to == app);
+        if ours || !super::exists(&link) {
+            let _ = std::fs::remove_file(&link);
+            let _ = std::os::unix::fs::symlink(&app, &link);
+        }
+    }
+    Ok(app)
 }
 
-fn create_shortcut_in(folder: &Path, name: &str, program: &Path, profile: Uuid) -> Result<PathBuf> {
+/// Where the desktop shows a shortcut.
+fn on_desktop(app: &Path) -> Option<PathBuf> {
+    // The name without ".app", as the Finder shows it.
+    Some(home_dir()?.join("Desktop").join(app.file_stem()?))
+}
+
+/// Takes the link to a shortcut from the desktop, if it is the one made for it.
+pub fn clear_desktop(app: &Path) {
+    if let Some(link) = on_desktop(app).filter(|l| std::fs::read_link(l).is_ok_and(|to| to == app)) {
+        let _ = std::fs::remove_file(link);
+    }
+}
+
+fn create_shortcut_in(
+    folder: &Path,
+    name: &str,
+    program: &Path,
+    profile: Uuid,
+    icon: Option<&Path>,
+) -> Result<PathBuf> {
     let program_text = steady_path(program)?;
     // Beside the program, or one folder up for a test program.
     let launcher = [program.parent(), program.parent().and_then(Path::parent)]
@@ -286,13 +319,21 @@ fn create_shortcut_in(folder: &Path, name: &str, program: &Path, profile: Uuid) 
             ("CFBundleName", name.to_owned()),
             ("CFBundleExecutable", LAUNCHER.to_owned()),
             ("CFBundlePackageType", "APPL".to_owned()),
-            ("CFBundleShortVersionString", "2".to_owned()),
+            ("CFBundleShortVersionString", FORM.to_owned()),
             (PROFILE_KEY, profile.to_string()),
             (PROGRAM_KEY, program_text.to_owned()),
         ] {
             info.insert(key.to_owned(), value.into());
         }
         info.insert("LSUIElement".to_owned(), true.into());
+        // RunApart's own is better than none.
+        let own = program.parent().map(|dir| dir.join("../Resources/RunApart.icns"));
+        if let Some(icon) = icon.map(Path::to_owned).or(own).filter(|i| i.is_file()) {
+            let resources = app.join("Contents/Resources");
+            std::fs::create_dir_all(&resources).map_err(Error::io(&resources))?;
+            std::fs::copy(&icon, resources.join(ICON)).map_err(Error::io(&icon))?;
+            info.insert("CFBundleIconFile".to_owned(), ICON.into());
+        }
         let file = app.join("Contents/Info.plist");
         plist::Value::Dictionary(info).to_file_xml(&file).map_err(|e| Error::launch(e.to_string()))?;
         let to = bin.join(LAUNCHER);
@@ -325,9 +366,11 @@ pub fn profile_of_shortcut(app: &Path) -> Option<Uuid> {
     (owner == named).then_some(owner)
 }
 
-/// Whether a shortcut still has the form that versions up to 0.3.1 gave it.
+/// Whether a shortcut still has the form that an earlier version gave it.
 pub fn is_old_shortcut(app: &Path) -> bool {
-    std::fs::read(app.join("Contents/MacOS").join(LAUNCHER)).is_ok_and(|bytes| bytes.starts_with(b"#!"))
+    let info = plist::Value::from_file(app.join("Contents/Info.plist")).ok();
+    let form = info.as_ref().and_then(|i| i.as_dictionary()?.get("CFBundleShortVersionString")?.as_string());
+    form != Some(FORM)
 }
 
 /// For the program inside a shortcut: RunApart and the profile that its own bundle names. When
@@ -348,13 +391,22 @@ pub fn shortcut_target() -> Option<(PathBuf, Uuid)> {
 
 /// The app's own icon file, read as data. Nothing is started.
 pub fn app_icon(app: &Path) -> Option<crate::icon_file::Picture> {
+    crate::icon_file::from_icns(&icon_of(app)?)
+}
+
+/// Keeps the app's own icon, with all its sizes, for shortcuts.
+pub fn save_app_icon(app: &Path, to: &Path) -> Option<()> {
+    std::fs::copy(icon_of(app)?, to).ok().map(drop)
+}
+
+fn icon_of(app: &Path) -> Option<PathBuf> {
     let value = plist::Value::from_file(app.join("Contents/Info.plist")).ok()?;
     let name = value.as_dictionary()?.get("CFBundleIconFile")?.as_string()?;
     if name.contains('/') {
         return None;
     }
     let name = if name.ends_with(".icns") { name.to_owned() } else { format!("{name}.icns") };
-    crate::icon_file::from_icns(&app.join("Contents/Resources").join(name))
+    Some(app.join("Contents/Resources").join(name)).filter(|file| file.is_file())
 }
 
 const LOGIN_ITEM: &str = "com.nexonictechnologies.runapart";
@@ -417,15 +469,19 @@ mod tests {
     fn a_shortcut_names_its_profile_as_data() {
         let tmp = tempfile::tempdir().unwrap();
         let (program, id) = (program(tmp.path()), Uuid::new_v4());
+        let icon = tmp.path().join("app.icns");
+        std::fs::write(&icon, "an icon").unwrap();
         for name in ["Claude, Work", "کام $(id) \"quoted\" 'x'"] {
-            let app = create_shortcut_in(&tmp.path().join("made"), name, &program, id).unwrap();
+            let app = create_shortcut_in(&tmp.path().join("made"), name, &program, id, Some(&icon)).unwrap();
             assert_eq!(profile_of_shortcut(&app), Some(id));
             assert!(!is_old_shortcut(&app));
-            assert!(create_shortcut_in(&tmp.path().join("made"), name, &program, id).is_err(), "nothing is replaced");
+            assert_eq!(icon_of(&app).and_then(|i| std::fs::read(i).ok()).as_deref(), Some(&b"an icon"[..]));
+            let again = create_shortcut_in(&tmp.path().join("made"), name, &program, id, None);
+            assert!(again.is_err(), "nothing is replaced");
         }
         // Without its launcher nothing half made stays behind.
         std::fs::remove_file(program.with_file_name(LAUNCHER)).unwrap();
-        assert!(create_shortcut_in(&tmp.path().join("other"), "X", &program, id).is_err());
+        assert!(create_shortcut_in(&tmp.path().join("other"), "X", &program, id, None).is_err());
         assert!(!tmp.path().join("other/X.app").exists());
     }
 

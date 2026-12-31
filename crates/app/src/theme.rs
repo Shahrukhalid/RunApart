@@ -20,31 +20,34 @@ pub mod space {
     pub const XXL: f32 = 28.0;
 }
 
-/// Free space between the edge of the window and what floats on it, and between the panels.
+/// The free edge of a page.
 pub const INSET: f32 = 8.0;
-pub const RAIL: f32 = 50.0;
-pub const HEAD: f32 = 46.0;
-/// The panel of apps, with words or with icons only.
-pub const APPS: f32 = 206.0;
-pub const APPS_SMALL: f32 = 50.0;
-pub const SIDE: f32 = 264.0;
-/// Height of a profile, and of an app.
-pub const ROW: f32 = 48.0;
-pub const APP_ROW: f32 = 36.0;
+pub const PAGE: f32 = 20.0;
+/// The bar at the side, with words or with symbols only.
+pub const BAR: f32 = 184.0;
+pub const BAR_SMALL: f32 = 46.0;
+/// The menus at the top of the window.
+pub const MENU: f32 = 26.0;
+pub const HEAD: f32 = 48.0;
+pub const SIDE: f32 = 252.0;
+/// A line in the bar, and one in a list.
+pub const LINE: f32 = 26.0;
+pub const ROW: f32 = 42.0;
+/// Cards: the least width, how high they are, and the room above for the sheets behind them.
+pub const CARD: f32 = 178.0;
+pub const APP_CARD: f32 = 100.0;
+pub const PROFILE_CARD: f32 = 88.0;
+pub const SHEETS: f32 = 13.0;
+pub const GAP: f32 = 12.0;
 
-/// Buttons and fields are pills. Lines and tiles in a panel are less round than the panel.
-pub const PILL: u8 = 15;
-pub const CONTROL_RADIUS: u8 = 9;
-pub const PANEL_RADIUS: u8 = 14;
+/// Buttons and fields, and what holds them.
+pub const PILL: u8 = 6;
+pub const CONTROL_RADIUS: u8 = 6;
+pub const PANEL_RADIUS: u8 = 10;
 pub const MOTION: f32 = 0.14;
 
 pub fn semibold() -> FontFamily {
     FontFamily::Name("semibold".into())
-}
-
-/// For the few words that name a place: the app, a view, a dialog.
-pub fn display() -> FontFamily {
-    FontFamily::Name("display".into())
 }
 
 pub fn title() -> TextStyle {
@@ -62,118 +65,118 @@ pub fn strong() -> TextStyle {
     TextStyle::Name("strong".into())
 }
 
-/// Colours of one theme. Those of the glass are thin veils: what lies behind the window shines
-/// through them. Text and symbols are solid.
+/// Colours of one theme. The app itself has none: ink on paper, so the icons of the apps are what one
+/// sees. Only the bar at the side is glass, as in the system's own apps. Everything with words on it
+/// is solid, so it looks the same on every wallpaper.
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub dark: bool,
-    /// Under everything when the system has no glass to offer, or the person wants none.
+    /// Under the bar when the system has no glass to offer, or the person wants none.
     pub base: Color32,
-    /// Over the whole window, so words stay readable whatever the wallpaper is.
+    /// Over the glass of the bar, so words stay readable on any wallpaper.
     pub window: Color32,
-    /// The rail and the two panels on it.
-    pub rail: Color32,
-    pub panel: Color32,
-    /// Buttons, fields and the chosen line, a little brighter than what they lie on.
+    /// The page, and the cards that lie on it.
+    pub page: Color32,
+    pub card: Color32,
     pub button: Color32,
+    /// Sunk into a card: the number and the step beside it.
+    pub well: Color32,
+    /// Thin veils over whatever is under the pointer or chosen.
     pub hover: Color32,
     pub selected: Color32,
-    /// Light on an upper edge, and the thin line around the rest.
-    pub shine: Color32,
+    /// The edge of cards, buttons and fields.
     pub rim: Color32,
-    /// Menus and dialogs lie over words, so they let hardly anything through.
+    /// Menus and dialogs.
     pub popup: Color32,
     pub note: Color32,
     pub ink: Color32,
     pub muted: Color32,
-    /// Fill of the main action.
+    /// The one main action, and what is written on it.
     pub accent: Color32,
     pub on_accent: Color32,
-    /// The accent as text or as a symbol.
+    /// The accent as text or symbol.
     pub accent_ink: Color32,
     pub focus: Color32,
-    /// Edges that are needed to see a control.
+    /// Edges that have to be seen, such as those of a switch.
     pub control: Color32,
-    /// Decorative lines only.
+    /// Only decoration.
     pub divider: Color32,
     pub success: Color32,
     pub warning: Color32,
     pub danger: Color32,
     pub on_danger: Color32,
-    /// Over the window while a dialog is open.
+    /// Under a dialog.
     pub veil: Color32,
 }
 
-const fn rgb(x: u32) -> Color32 {
-    Color32::from_rgb((x >> 16) as u8, (x >> 8) as u8, x as u8)
+const fn rgb(hex: u32) -> Color32 {
+    Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
-/// A colour that covers so much of what is behind it, in hundredths.
-const fn veil(x: u32, hundredths: u32) -> Color32 {
-    let (r, g, b) = (x >> 16 & 255, x >> 8 & 255, x & 255);
-    let of = hundredths;
+/// A colour with this many parts of a hundred.
+const fn veil(hex: u32, percent: u32) -> Color32 {
     Color32::from_rgba_premultiplied(
-        (r * of / 100) as u8,
-        (g * of / 100) as u8,
-        (b * of / 100) as u8,
-        (255 * of / 100) as u8,
+        (((hex >> 16) & 0xff) * percent / 100) as u8,
+        (((hex >> 8) & 0xff) * percent / 100) as u8,
+        ((hex & 0xff) * percent / 100) as u8,
+        (255 * percent / 100) as u8,
     )
 }
 
 pub const LIGHT: Palette = Palette {
     dark: false,
-    base: rgb(0xd9dfe9),
-    window: veil(0xf4f7fc, 30),
-    rail: veil(0xffffff, 26),
-    panel: veil(0xffffff, 30),
-    button: veil(0xffffff, 62),
-    hover: veil(0xffffff, 40),
-    selected: veil(0xffffff, 70),
-    shine: veil(0xffffff, 92),
-    rim: veil(0x5a6580, 20),
-    popup: veil(0xf7f9fd, 97),
-    note: veil(0xffffff, 52),
-    ink: rgb(0x10131f),
-    muted: rgb(0x3c4357),
-    accent: rgb(0x0a5cff),
+    base: rgb(0xf6f6f5),
+    window: veil(0xf6f6f5, 74),
+    page: rgb(0xfcfcfb),
+    card: rgb(0xffffff),
+    button: rgb(0xffffff),
+    well: rgb(0xf3f3f1),
+    hover: veil(0x1a1712, 4),
+    selected: veil(0x1a1712, 7),
+    rim: rgb(0xe6e5e2),
+    popup: rgb(0xffffff),
+    note: rgb(0xffffff),
+    ink: rgb(0x1d1c1a),
+    muted: rgb(0x5e5c57),
+    accent: rgb(0x23221f),
     on_accent: rgb(0xffffff),
-    accent_ink: rgb(0x003db0),
-    focus: rgb(0x004ad6),
-    control: rgb(0x616a80),
-    divider: veil(0x3a4460, 20),
-    success: rgb(0x046b3a),
-    warning: rgb(0x6d3b00),
-    danger: rgb(0x921028),
+    accent_ink: rgb(0x0747c4),
+    focus: rgb(0x0a5cff),
+    control: rgb(0x85827b),
+    divider: rgb(0xecebe8),
+    success: rgb(0x0a7040),
+    warning: rgb(0x8a4b00),
+    danger: rgb(0xb3192f),
     on_danger: rgb(0xffffff),
-    veil: veil(0x1a2033, 26),
+    veil: veil(0x1a1712, 26),
 };
 
 pub const DARK: Palette = Palette {
     dark: true,
-    base: rgb(0x20222e),
-    window: veil(0x12131f, 45),
-    rail: veil(0x06070f, 30),
-    panel: veil(0xffffff, 5),
-    button: veil(0xffffff, 11),
-    hover: veil(0xffffff, 7),
-    selected: veil(0xffffff, 17),
-    shine: veil(0xffffff, 40),
-    rim: veil(0xffffff, 16),
-    popup: veil(0x2b2d3c, 97),
-    note: veil(0xffffff, 9),
-    ink: rgb(0xffffff),
-    muted: rgb(0xe8eaf4),
-    accent: rgb(0xffffff),
-    on_accent: rgb(0x0d0f18),
-    accent_ink: rgb(0xe2ebff),
-    focus: rgb(0xffffff),
-    control: rgb(0xc3c7d6),
-    divider: veil(0xffffff, 16),
-    success: rgb(0x58e6ae),
-    warning: rgb(0xffe9bc),
-    danger: rgb(0xffe2e5),
-    on_danger: rgb(0x3b0510),
-    veil: veil(0x000000, 42),
+    base: rgb(0x141413),
+    window: veil(0x141413, 72),
+    page: rgb(0x181817),
+    card: rgb(0x1f1f1e),
+    button: rgb(0x272726),
+    well: rgb(0x292927),
+    hover: veil(0xffffff, 6),
+    selected: veil(0xffffff, 9),
+    rim: rgb(0x31302e),
+    popup: rgb(0x232322),
+    note: rgb(0x1f1f1e),
+    ink: rgb(0xeeedea),
+    muted: rgb(0xaaa8a2),
+    accent: rgb(0xeeedea),
+    on_accent: rgb(0x1a1918),
+    accent_ink: rgb(0x9cc0ff),
+    focus: rgb(0x7fb0ff),
+    control: rgb(0x8e8c86),
+    divider: rgb(0x2b2b29),
+    success: rgb(0x43d695),
+    warning: rgb(0xf5bf62),
+    danger: rgb(0xff8f98),
+    on_danger: rgb(0x33060c),
+    veil: veil(0x000000, 55),
 };
 
 thread_local! {
@@ -203,14 +206,12 @@ pub fn install(ctx: &Context) {
     };
     add("text", include_bytes!("../assets/fonts/Text.ttf"));
     add("strong", include_bytes!("../assets/fonts/Strong.ttf"));
-    add("display", include_bytes!("../assets/fonts/Display.ttf"));
     add("symbols", include_bytes!("../assets/fonts/Symbols.ttf"));
     for (family, letters) in [
         (FontFamily::Proportional, "text"),
         // Nothing here is written in letters of equal width, but egui wants to have the family.
         (FontFamily::Monospace, "text"),
         (semibold(), "strong"),
-        (display(), "display"),
     ] {
         fonts.families.insert(family, vec![letters.to_owned(), "symbols".to_owned()]);
     }
@@ -219,22 +220,22 @@ pub fn install(ctx: &Context) {
     for p in [LIGHT, DARK] {
         ctx.style_mut_of(if p.dark { Theme::Dark } else { Theme::Light }, |style| {
             style.text_styles = [
-                (TextStyle::Small, FontId::new(12.0, FontFamily::Proportional)),
-                (TextStyle::Body, FontId::new(13.5, FontFamily::Proportional)),
-                (TextStyle::Button, FontId::new(13.0, FontFamily::Proportional)),
-                (TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace)),
-                (TextStyle::Heading, FontId::new(13.0, display())),
-                (strong(), FontId::new(13.0, semibold())),
-                (identity(), FontId::new(13.5, semibold())),
-                (title(), FontId::new(17.0, display())),
-                (section(), FontId::new(13.5, display())),
+                (TextStyle::Small, FontId::new(11.0, FontFamily::Proportional)),
+                (TextStyle::Body, FontId::new(12.5, FontFamily::Proportional)),
+                (TextStyle::Button, FontId::new(12.0, FontFamily::Proportional)),
+                (TextStyle::Monospace, FontId::new(11.5, FontFamily::Monospace)),
+                (TextStyle::Heading, FontId::new(12.5, semibold())),
+                (strong(), FontId::new(12.5, semibold())),
+                (identity(), FontId::new(12.5, semibold())),
+                (title(), FontId::new(15.0, semibold())),
+                (section(), FontId::new(13.5, semibold())),
             ]
             .into();
             style.spacing.item_spacing = vec2(space::S, space::S);
-            style.spacing.button_padding = vec2(11.0, 5.0);
-            style.spacing.interact_size.y = 28.0;
-            style.spacing.menu_margin = Margin::same(5);
-            style.spacing.icon_width = 18.0;
+            style.spacing.button_padding = vec2(9.0, 4.0);
+            style.spacing.interact_size.y = 24.0;
+            style.spacing.menu_margin = Margin::same(4);
+            style.spacing.icon_width = 16.0;
             style.spacing.icon_width_inner = 10.0;
             style.interaction.tooltip_delay = 0.4;
             style.animation_time = MOTION;
@@ -243,8 +244,8 @@ pub fn install(ctx: &Context) {
             v.window_fill = p.popup;
             v.window_stroke = Stroke::new(1.0, p.rim);
             v.window_corner_radius = CornerRadius::same(PANEL_RADIUS);
-            v.menu_corner_radius = CornerRadius::same(11);
-            let depth = if p.dark { 90 } else { 40 };
+            v.menu_corner_radius = CornerRadius::same(8);
+            let depth = if p.dark { 90 } else { 26 };
             v.popup_shadow = Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(depth) };
             v.window_shadow =
                 Shadow { offset: [0, 16], blur: 48, spread: 0, color: Color32::from_black_alpha(depth + 20) };
@@ -258,7 +259,7 @@ pub fn install(ctx: &Context) {
             v.selection.bg_fill = p.focus.gamma_multiply(0.28);
             v.selection.stroke = Stroke::new(2.0, p.focus);
             for (w, fill, line) in [
-                (&mut v.widgets.noninteractive, p.panel, p.divider),
+                (&mut v.widgets.noninteractive, p.card, p.divider),
                 (&mut v.widgets.inactive, p.button, p.rim),
                 (&mut v.widgets.hovered, p.selected, p.rim),
                 (&mut v.widgets.active, p.selected, p.focus),
@@ -348,25 +349,28 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn words_are_readable_on_the_glass_whatever_the_wallpaper() {
+    fn words_are_readable_everywhere_and_on_the_glass_of_any_wallpaper() {
         for (p, behind) in [(LIGHT, BEHIND_LIGHT), (DARK, BEHIND_DARK)] {
-            for back in behind.map(rgb).into_iter().chain([p.base]) {
-                let window = over(p.window, back);
-                let (rail, panel) = (over(p.rail, window), over(p.panel, window));
-                let mut places = vec![window, rail, panel, over(p.popup, window)];
-                for veil in [p.button, p.hover, p.selected, p.note] {
-                    places.extend([over(veil, window), over(veil, rail), over(veil, panel)]);
+            let glass = behind.map(|b| over(p.window, rgb(b)));
+            for (place, solid) in [p.page, p.card, p.note, p.popup, p.button, p.well]
+                .map(|c| (c, true))
+                .into_iter()
+                .chain(glass.into_iter().chain([p.base]).map(|c| (c, false)))
+            {
+                for veil in [Color32::TRANSPARENT, p.hover, p.selected] {
+                    let place = over(veil, place);
+                    let fronts: &[Color32] = if solid {
+                        &[p.ink, p.muted, p.accent_ink, p.warning, p.danger, p.success]
+                    } else {
+                        &[p.ink, p.muted]
+                    };
+                    fronts.iter().for_each(|front| check(*front, place, 4.5));
                 }
-                for place in places {
-                    for front in [p.ink, p.muted, p.accent_ink, p.warning, p.danger] {
-                        check(front, place, 4.5);
-                    }
-                    for front in [p.focus, p.control, p.success] {
-                        check(front, place, 3.0);
-                    }
+                if solid {
+                    check(p.focus, place, 3.0);
+                    check(p.control, place, 3.0);
+                    check(p.accent, place, 3.0);
                 }
-                // The main action stands out as a shape too.
-                check(p.accent, window, 3.0);
             }
             check(p.on_accent, p.accent, 4.5);
             check(p.on_danger, p.danger, 4.5);
@@ -388,7 +392,7 @@ pub(crate) mod tests {
         let ctx = eframe::egui::Context::default();
         super::install(&ctx);
         let mut output = ctx.run_ui(eframe::egui::RawInput::default(), |ui| {
-            for family in [FontFamily::Proportional, super::semibold(), super::display()] {
+            for family in [FontFamily::Proportional, super::semibold()] {
                 let font = FontId::new(16.0, family);
                 for symbol in ph::ALL {
                     assert!(ui.ctx().fonts_mut(|f| f.has_glyphs(&font, symbol)), "{symbol:?} in {font:?}");

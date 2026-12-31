@@ -108,10 +108,10 @@ impl App {
         let count = parts::number_in(&new.count, MOST_COPIES);
         let mut go = false;
         ui.horizontal(|ui| {
-            go = parts::number_box(ui, &mut new.count, MOST_COPIES, "How many", 96.0);
+            go = parts::number_box(ui, &mut new.count, MOST_COPIES, "How many", 64.0);
             let label = if count == 1 { "Open new copy".to_owned() } else { format!("Open {count} new copies") };
             let ready = here.is_some() && !self.is_creating(&new.app);
-            let button = parts::filled(ui, ready, &label, vec2(ui.available_width(), 30.0));
+            let button = parts::filled(ui, ready, &label, vec2(ui.available_width(), 26.0));
             parts::tag(&button, "new.go");
             go |= button.clicked();
         });
@@ -168,8 +168,8 @@ impl App {
                         let art = self.art_of(app.id);
                         let (state, why) = self.state_of_app(app);
                         ui.horizontal(|ui| {
-                            ui.set_height(40.0);
-                            parts::app_icon(ui, art, app.name, 26.0);
+                            ui.set_height(34.0);
+                            parts::app_icon(ui, art, app.name, 22.0);
                             ui.add_space(space::XS);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 ui.add_space(12.0);
@@ -196,7 +196,7 @@ impl App {
             });
             dialog_buttons(ui, |ui| {
                 close = parts::primary(ui, true, "Done").clicked();
-                if parts::sized(ui, true, "Look again", vec2(0.0, 30.0)).clicked() {
+                if parts::sized(ui, true, "Look again", vec2(0.0, 26.0)).clicked() {
                     self.actions.push_back(Action::LookAgain);
                 }
                 if parts::quiet(ui, "Request an app").clicked() {
@@ -230,12 +230,12 @@ impl App {
         let (mut save, mut close) = (false, false);
         let modal = dialog(ctx, "rename").show(ctx, |ui| {
             ui.set_width(width(ctx));
-            ui.label(theme::text("Name and mark", egui::TextStyle::Heading).size(13.5));
+            ui.label(theme::text("Name and mark", egui::TextStyle::Heading).size(12.5));
             ui.add_space(space::S);
             ui.horizontal(|ui| {
                 parts::mark_picker(ui, &mut rename.draft, 32.0);
                 ui.add_space(space::S);
-                let font = theme::font(13.5, egui::FontFamily::Proportional);
+                let font = theme::font(12.5, egui::FontFamily::Proportional);
                 let mut edit = TextEdit::singleline(&mut rename.draft.label)
                     .font(font)
                     .char_limit(MAX_LABEL_CHARS)
@@ -260,7 +260,7 @@ impl App {
                 let good = !rename.draft.label.trim().is_empty() && rename.saving.is_none();
                 save |= parts::primary(ui, good, "Save").clicked();
                 save &= good;
-                close = parts::sized(ui, true, "Cancel", vec2(0.0, 30.0)).clicked();
+                close = parts::sized(ui, true, "Cancel", vec2(0.0, 26.0)).clicked();
             });
         });
         if save {
@@ -312,7 +312,7 @@ impl App {
                 let button = parts::primary(ui, !working, &label);
                 parts::tag(&button, "remove.go");
                 go = button.clicked();
-                close = parts::sized(ui, !working, "Keep it", vec2(0.0, 30.0)).clicked();
+                close = parts::sized(ui, !working, "Keep it", vec2(0.0, 26.0)).clicked();
                 if working {
                     ui.spinner();
                 }
@@ -358,7 +358,7 @@ impl App {
             }
             dialog_buttons(ui, |ui| {
                 go = parts::danger(ui, erase.sure && !working, "Delete for good").clicked();
-                close = parts::sized(ui, !working, "Keep it", vec2(0.0, 30.0)).clicked();
+                close = parts::sized(ui, !working, "Keep it", vec2(0.0, 26.0)).clicked();
                 if working {
                     ui.spinner();
                 }
@@ -387,7 +387,7 @@ impl App {
             parts::muted(ui, "Your account itself and all other profiles are not affected.");
             dialog_buttons(ui, |ui| {
                 go = parts::danger(ui, true, "Empty it").clicked();
-                close = parts::sized(ui, true, "Keep as it is", vec2(0.0, 30.0)).clicked();
+                close = parts::sized(ui, true, "Keep as it is", vec2(0.0, 26.0)).clicked();
             });
         });
         if go {
@@ -410,7 +410,7 @@ impl App {
             ui.label("Anything it is still working on stops, and what it has not saved is lost. Its login and saved chats stay.");
             dialog_buttons(ui, |ui| {
                 go = parts::danger(ui, true, "End it").clicked();
-                close = parts::sized(ui, true, "Let it run", vec2(0.0, 30.0)).clicked();
+                close = parts::sized(ui, true, "Let it run", vec2(0.0, 26.0)).clicked();
             });
         });
         if go {
@@ -425,7 +425,7 @@ fn title(ui: &mut egui::Ui, account: &Profile, words: &str) {
     ui.horizontal(|ui| {
         parts::mark(ui, &look(account), 28.0);
         ui.add_space(space::XS);
-        ui.add(egui::Label::new(theme::text(words, egui::TextStyle::Heading).size(13.5)).wrap());
+        ui.add(egui::Label::new(theme::text(words, egui::TextStyle::Heading).size(12.5)).wrap());
     });
     ui.add_space(space::XS);
 }

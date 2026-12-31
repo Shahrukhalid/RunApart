@@ -26,10 +26,10 @@
 The first start needs [one extra click](#install), because the downloads are not signed yet. All versions: [Releases](https://github.com/nexonic-technologies/RunApart/releases).
 
 [![Checks](https://github.com/nexonic-technologies/RunApart/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nexonic-technologies/RunApart/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/nexonic-technologies/RunApart?color=0A5CFF&labelColor=141A3C)](https://github.com/nexonic-technologies/RunApart/releases/latest)
-[![For macOS and Windows](https://img.shields.io/static/v1?label=for&message=macOS%20and%20Windows&color=0A5CFF&labelColor=141A3C)](#install)
-[![MIT licence](https://img.shields.io/static/v1?label=licence&message=MIT&color=0A5CFF&labelColor=141A3C)](LICENSE)
-[![Made with Rust](https://img.shields.io/static/v1?label=made%20with&message=Rust&color=0A5CFF&labelColor=141A3C)](docs/ARCHITECTURE.md)
+[![Release](https://img.shields.io/github/v/release/nexonic-technologies/RunApart?color=4B53C9&labelColor=23221F)](https://github.com/nexonic-technologies/RunApart/releases/latest)
+[![For macOS and Windows](https://img.shields.io/static/v1?label=for&message=macOS%20and%20Windows&color=4B53C9&labelColor=23221F)](#install)
+[![MIT licence](https://img.shields.io/static/v1?label=licence&message=MIT&color=4B53C9&labelColor=23221F)](LICENSE)
+[![Made with Rust](https://img.shields.io/static/v1?label=made%20with&message=Rust&color=4B53C9&labelColor=23221F)](docs/ARCHITECTURE.md)
 
 These apps normally give you one window with one account. RunApart starts the app you already have again, as a separate copy. RunApart itself needs no account and does not track you. It cannot see which account a window shows, so look at the account in each window before you use it.
 
@@ -46,13 +46,13 @@ These apps normally give you one window with one account. RunApart starts the ap
 </picture>
 </p>
 
-1. **Choose how many.** Click **New profile**, pick an app, use − and + or type the number, then click **Open new copy**.
+1. **Choose how many.** Click **New profile**, pick an app, set or type the number, then click **Open new copy**. Or do both right on the card of the app.
 2. **Sign in** to the new window. Your browser opens for it as usual. At the end RunApart asks **which window it is for**, so the login never lands in the wrong one. Then click **I am signed in**. The next copy opens then, so accounts do not get mixed up on the way. If a window shows the wrong account, click **Wrong account** and the others wait.
 3. **Open all** next time. Profiles that you confirmed and that were seen using their own folder start together, one after another.
 
 **Then close RunApart if you like.** The copies you opened are ordinary windows of their own app. They stay open, and nothing of RunApart keeps running in the background.
 
-Copies get names like Claude 2 and Claude 3. Rename them as you like, for example to Work. There is no fixed limit; every copy needs about as much memory as the app itself.
+A copy can have a **desktop shortcut**, with the icon of its app. Copies get names like Claude 2 and Claude 3. Rename them as you like, for example to Work. There is no fixed limit; every copy needs about as much memory as the app itself.
 
 ## Every copy on its own
 
@@ -74,7 +74,11 @@ Copies get names like Claude 2 and Claude 3. Rename them as you like, for exampl
 
 This is how it looks on a real Mac, light and dark, with two copies of Claude, one of ChatGPT and one of DeepSeek open:
 
-![RunApart on a Mac in the light and in the dark theme. The apps are on the left with their number of profiles, the profiles beside them with their state and a button to open each.](docs/on-a-mac.jpg)
+![RunApart on a Mac in the light and in the dark theme. The apps are on the left. Beside them is a card for each app, with the number of new copies and the copies there are.](docs/on-a-mac.jpg)
+
+And on Windows, the same:
+
+![RunApart on Windows in the light and in the dark theme, with the same cards and the menus at the top of the window.](docs/on-windows.jpg)
 
 ## Apps
 
@@ -192,7 +196,7 @@ Close the copy, open its menu with the three dots and choose **Remove**. Its fol
 
 ## Privacy
 
-RunApart has no account and sends nothing about you. The only thing it does on the internet is ask GitHub for a newer version of itself; you can switch that off. It does not read your logins or change installed apps. Separate folders keep accounts from getting mixed up; they are not a security barrier. More in [Privacy](docs/PRIVACY.md) and [Security](SECURITY.md).
+RunApart has no account and sends nothing about you. On the internet it only asks GitHub for a newer version of itself, and makers of apps for their official icon; you can switch off both. It does not read your logins or change installed apps. Separate folders keep accounts from getting mixed up; they are not a security barrier. More in [Privacy](docs/PRIVACY.md) and [Security](SECURITY.md).
 
 ## For developers
 
