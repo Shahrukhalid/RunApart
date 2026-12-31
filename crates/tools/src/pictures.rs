@@ -31,6 +31,7 @@ pub fn draw() -> Result<()> {
         steps(&fonts, narrow).save(out, &format!("how-it-works{end}"))?;
         folders(&fonts, narrow).save(out, &format!("own-folders{end}"))?;
     }
+    logo(out)?;
     println!("Drawn into {}.", out.display());
     Ok(())
 }
@@ -296,7 +297,7 @@ fn hero<'a>(fonts: &'a Fonts, narrow: bool, look: &Look) -> Art<'a> {
     let part = art.seen(pill, close + 0.6, back - 0.1, 0.3, 10.0);
     art.add(part);
 
-    let (x, y, w, h) = if narrow { (62.0, 96.0, 516.0, 808.0) } else { (150.0, 66.0, 900.0, 568.0) };
+    let (x, y, w, h) = if narrow { (68.0, 196.0, 504.0, 608.0) } else { (180.0, 96.0, 840.0, 508.0) };
     let (window, closer, button) = own_window(&mut art, look, (x, y, w, h), narrow, &opens, press);
     let here = "opacity:1;transform:scale(1)";
     let gone = "opacity:0;transform:scale(.94)";
@@ -341,6 +342,7 @@ fn own_window(
 ) -> (String, Point, Point) {
     use egui_phosphor::regular as ph;
     let rim = Some((look.rim, 1.5));
+    art.defs.push(MARK_GROUND.to_owned());
     art.defs.push(format!(r#"<clipPath id="win">{}</clipPath>"#, rect(x, y, w, h, 26.0, WHITE, None)));
     let mut all = format!(
         r##"<g filter="url(#drop)">{}</g><g clip-path="url(#win)"><use href="#scene" filter="url(#soft)"/></g>"##,
@@ -355,114 +357,143 @@ fn own_window(
     let closer = (x + 25.0, y + 23.0);
 
     // The rail.
-    let (rx, ry, rw) = (x + 14.0, y + 44.0, 64.0);
-    all += &rect(rx, ry, rw, h - 58.0, 22.0, look.sheet, rim);
+    let (rx, ry, rw) = (x + 12.0, y + 42.0, 54.0);
+    all += &rect(rx, ry, rw, h - 54.0, 16.0, look.sheet, rim);
     let mid = rx + rw / 2.0;
+    all += &mark((mid - 18.0, ry + 9.0), 36.0);
     for (n, symbol) in [ph::SQUARES_FOUR, ph::PLAY_CIRCLE, ph::ARCHIVE].into_iter().enumerate() {
-        let cy = ry + 40.0 + n as f64 * 54.0;
+        let cy = ry + 78.0 + n as f64 * 44.0;
         if n == 0 {
-            all += &rect(rx + 9.0, cy - 23.0, 46.0, 46.0, 14.0, look.chosen, None);
+            all += &rect(rx + 8.0, cy - 19.0, 38.0, 38.0, 10.0, look.chosen, None);
         }
-        all += &art.icon((mid, cy), symbol, 25.0, look.ink);
+        all += &art.icon((mid, cy), symbol, 20.0, look.ink);
     }
-    all += &art.icon((mid, y + h - 46.0), ph::INFO, 25.0, look.ink);
+    all += &art.icon((mid, y + h - 36.0), ph::INFO, 20.0, look.ink);
 
     // The head.
-    let left = rx + rw + 14.0;
-    all += &art.text((left + 6.0, y + 64.0), "RunApart", if narrow { 21.5 } else { 27.0 }, look.ink, Wide, Start);
+    let left = rx + rw + 10.0;
+    all += &art.text((left + 6.0, y + 63.0), "RunApart", 19.0, look.ink, Wide, Start);
     let theme = if look.ink == WHITE { ph::MOON } else { ph::SUN };
-    for (from_end, symbol) in [(84.0, theme), (35.0, ph::GEAR_SIX)] {
+    for (from_end, symbol) in [(70.0, theme), (30.0, ph::GEAR_SIX)] {
         let cx = x + w - from_end;
-        all += &rect(cx - 21.0, y + 34.0, 42.0, 42.0, 21.0, look.button, rim);
-        all += &art.icon((cx, y + 55.0), symbol, 22.0, look.ink);
+        all += &rect(cx - 17.0, y + 39.0, 34.0, 34.0, 17.0, look.button, rim);
+        all += &art.icon((cx, y + 56.0), symbol, 18.0, look.ink);
     }
-    let nw = if narrow { 142.0 } else { 158.0 };
-    let nx = x + w - 112.0 - nw;
-    all += &rect(nx, y + 34.0, nw, 42.0, 21.0, look.main.0, None);
-    all += &art.icon((nx + 24.0, y + 55.0), ph::PLUS, 19.0, look.main.1);
-    all += &art.text((nx + 40.0, y + 61.0), "New profile", 17.5, look.main.1, Bold, Start);
+    let nw = 130.0;
+    let nx = x + w - 94.0 - nw;
+    all += &rect(nx, y + 39.0, nw, 34.0, 17.0, look.main.0, None);
+    all += &art.icon((nx + 20.0, y + 56.0), ph::PLUS, 16.0, look.main.1);
+    all += &art.text((nx + 33.0, y + 61.0), "New profile", 15.0, look.main.1, Bold, Start);
     if !narrow {
-        all += &rect(nx - 212.0, y + 34.0, 204.0, 42.0, 21.0, look.button, rim);
-        all += &art.icon((nx - 190.0, y + 55.0), ph::MAGNIFYING_GLASS, 20.0, look.ink);
-        all += &art.text((nx - 172.0, y + 61.0), "Search profiles", 17.0, look.soft, Text, Start);
+        all += &rect(nx - 196.0, y + 39.0, 188.0, 34.0, 17.0, look.button, rim);
+        all += &art.icon((nx - 178.0, y + 56.0), ph::MAGNIFYING_GLASS, 17.0, look.ink);
+        all += &art.text((nx - 162.0, y + 61.0), "Search profiles", 15.0, look.soft, Text, Start);
     }
 
     // The apps.
-    let (top, low) = (y + 92.0, y + h - 14.0);
+    let (top, low) = (y + 84.0, y + h - 12.0);
     let mut list = left;
     if !narrow {
-        let aw = 222.0;
-        all += &rect(left, top, aw, low - top, 22.0, look.sheet, rim);
-        all += &art.text((left + 18.0, top + 36.0), "Apps", 19.0, look.ink, Wide, Start);
-        all += &art.icon((left + aw - 30.0, top + 29.0), ph::STACK, 22.0, look.ink);
-        all += &rect(left + 10.0, top + 54.0, aw - 20.0, 50.0, 14.0, look.chosen, None);
-        all += &art.icon((left + 38.0, top + 79.0), ph::SQUARES_FOUR, 24.0, look.ink);
-        all += &art.text((left + 66.0, top + 85.0), "All apps", 18.0, look.ink, Text, Start);
-        let apps = [("Claude", "2"), ("ChatGPT", "2"), ("Cursor", "0"), ("VS Code", "0")];
+        let aw = 206.0;
+        all += &rect(left, top, aw, low - top, 16.0, look.sheet, rim);
+        all += &art.text((left + 14.0, top + 28.0), "Apps", 15.5, look.ink, Wide, Start);
+        all += &art.icon((left + aw - 24.0, top + 22.0), ph::STACK, 18.0, look.ink);
+        all += &rect(left + 7.0, top + 42.0, aw - 14.0, 38.0, 10.0, look.chosen, None);
+        all += &art.icon((left + 28.0, top + 61.0), ph::SQUARES_FOUR, 19.0, look.ink);
+        all += &art.text((left + 50.0, top + 66.0), "All apps", 15.5, look.ink, Text, Start);
+        let apps = [("Claude", "2"), ("ChatGPT", "2"), ("Antigravity", "0"), ("Cursor", "0"), ("Kimi", "0")];
         for (n, (name, count)) in apps.into_iter().enumerate() {
-            let cy = top + 134.0 + n as f64 * 52.0;
-            all += &rect(left + 22.0, cy - 16.0, 32.0, 32.0, 9.0, look.button, rim);
-            all += &art.text((left + 38.0, cy + 6.0), &name[..1], 17.0, look.ink, Bold, Middle);
-            all += &art.text((left + 66.0, cy + 6.0), name, 18.0, look.ink, Text, Start);
-            all += &art.text((left + aw - 26.0, cy + 6.0), count, 17.0, look.soft, Text, Middle);
+            let cy = top + 101.0 + n as f64 * 40.0;
+            all += &rect(left + 15.0, cy - 13.0, 26.0, 26.0, 7.0, look.button, rim);
+            all += &art.text((left + 28.0, cy + 5.0), &name[..1], 14.0, look.ink, Bold, Middle);
+            all += &art.text((left + 50.0, cy + 5.0), name, 15.5, look.ink, Text, Start);
+            all += &art.text((left + aw - 20.0, cy + 5.0), count, 15.0, look.soft, Text, Middle);
         }
-        all += &rect(left + 14.0, low - 58.0, aw - 28.0, 44.0, 22.0, look.button, rim);
-        all += &art.icon((left + aw / 2.0 - 46.0, low - 36.0), ph::PLUS, 18.0, look.ink);
-        all += &art.text((left + aw / 2.0 - 30.0, low - 30.0), "Add app", 17.5, look.ink, Text, Start);
-        list = left + aw + 12.0;
+        all += &rect(left + 10.0, low - 44.0, aw - 20.0, 34.0, 17.0, look.button, rim);
+        all += &art.icon((left + aw / 2.0 - 38.0, low - 27.0), ph::PLUS, 15.0, look.ink);
+        all += &art.text((left + aw / 2.0 - 25.0, low - 22.0), "Add app", 15.0, look.ink, Text, Start);
+        list = left + aw + 9.0;
     }
 
     // The profiles.
-    let (pw, tall) = (x + w - 14.0 - list, if narrow { 92.0 } else { 78.0 });
-    all += &rect(list, top, pw, low - top, 22.0, look.sheet, rim);
-    all += &art.text((list + 18.0, top + 36.0), "Profiles", 19.0, look.ink, Wide, Start);
-    all += &rect(list + pw - 110.0, top + 11.0, 96.0, 38.0, 19.0, look.button, rim);
-    all += &art.text((list + pw - 88.0, top + 36.0), "All", 17.0, look.ink, Text, Start);
-    all += &art.icon((list + pw - 34.0, top + 30.0), ph::CARET_DOWN, 16.0, look.ink);
+    let (pw, tall) = (x + w - 12.0 - list, if narrow { 66.0 } else { 58.0 });
+    all += &rect(list, top, pw, low - top, 16.0, look.sheet, rim);
+    all += &art.text((list + 16.0, top + 28.0), "Profiles", 15.5, look.ink, Wide, Start);
+    all += &rect(list + pw - 90.0, top + 7.0, 80.0, 31.0, 15.5, look.button, rim);
+    all += &art.text((list + pw - 72.0, top + 28.0), "All", 15.0, look.ink, Text, Start);
+    all += &art.icon((list + pw - 28.0, top + 23.0), ph::CARET_DOWN, 14.0, look.ink);
     for (i, (name, app, _, color)) in PROFILES.into_iter().enumerate() {
-        let cy = top + 66.0 + (i as f64 + 0.5) * tall;
+        let cy = top + 46.0 + (i as f64 + 0.5) * tall;
         if i > 0 {
             let line = cy - tall / 2.0;
-            let (from, to) = (G(list + 18.0), G(list + pw - 18.0));
+            let (from, to) = (G(list + 16.0), G(list + pw - 16.0));
             all += &format!(r#"<path d="M{from} {}H{to}" stroke="{}" stroke-width="1.5"/>"#, G(line), look.line);
         }
-        all += &tile(art, list + 18.0, cy - 23.0, 46.0, &name[..1], color);
-        all += &art.text((list + 78.0, cy - 3.0), name, 19.5, look.ink, Bold, Start);
-        all += &art.text((list + 78.0, cy + 19.0), app, 16.5, look.soft, Text, Start);
-        let (bx, dot) = (list + pw - 138.0, list + pw - if narrow { 230.0 } else { 246.0 });
-        all += &rect(bx, cy - 19.0, 84.0, 38.0, 19.0, look.button, rim);
-        all += &art.icon((list + pw - 30.0, cy), ph::DOTS_THREE, 24.0, look.ink);
+        all += &tile(art, list + 16.0, cy - 18.0, 36.0, &name[..1], color);
+        all += &art.text((list + 63.0, cy - 2.0), name, 16.0, look.ink, Bold, Start);
+        all += &art.text((list + 63.0, cy + 16.0), app, 14.0, look.soft, Text, Start);
+        let (bx, dot) = (list + pw - 118.0, list + pw - if narrow { 210.0 } else { 216.0 });
+        all += &rect(bx, cy - 15.5, 74.0, 31.0, 15.5, look.button, rim);
+        all += &art.icon((list + pw - 24.0, cy), ph::DOTS_THREE, 20.0, look.ink);
         // Closed first, then running.
         for (state, color, does, from, until, first) in [
             ("Closed", look.shut, "Open", 0.0, opens(i) + 0.2, true),
             ("Running", look.live, "Show", opens(i) + 0.2, art.end(), false),
         ] {
-            let part = format!(r#"<circle cx="{}" cy="{}" r="5.5" fill="{color}"/>"#, G(dot), G(cy))
-                + &art.text((dot + 14.0, cy + 6.0), state, 17.0, look.ink, Text, Start)
-                + &art.text((bx + 42.0, cy + 6.0), does, 17.0, look.ink, Text, Middle);
+            let part = format!(r#"<circle cx="{}" cy="{}" r="5" fill="{color}"/>"#, G(dot), G(cy))
+                + &art.text((dot + 12.0, cy + 5.0), state, 15.0, look.ink, Text, Start)
+                + &art.text((bx + 37.0, cy + 5.0), does, 15.0, look.ink, Text, Middle);
             all += &art.blink(part, from, until, first);
         }
     }
 
     // The foot.
-    let line = low - 66.0;
-    let (from, to) = (G(list + 18.0), G(list + pw - 18.0));
+    let line = low - 48.0;
+    let (from, to) = (G(list + 16.0), G(list + pw - 16.0));
     all += &format!(r#"<path d="M{from} {}H{to}" stroke="{}" stroke-width="1.5"/>"#, G(line), look.line);
     for n in 0..=4 {
         let begin = if n == 0 { 0.0 } else { opens(n - 1) + 0.2 };
         let end = if n == 4 { art.end() } else { opens(n) + 0.2 };
         let words = if n == 0 { "4 profiles".to_owned() } else { format!("4 profiles · {n} running") };
-        let part = art.text((list + 20.0, low - 27.0), &words, 16.5, look.soft, Text, Start);
+        let part = art.text((list + 17.0, low - 19.0), &words, 15.0, look.soft, Text, Start);
         all += &art.blink(part, begin, end, n == 0);
     }
-    let (ow, ox) = (128.0, list + pw - 142.0);
-    let ground = rect(ox, low - 55.0, ow, 42.0, 21.0, look.button, rim);
+    let (ow, ox) = (108.0, list + pw - 118.0);
+    let ground = rect(ox, low - 41.0, ow, 34.0, 17.0, look.button, rim);
     let steps = scale(&[(0.0, 1.0), (press - 0.06, 1.0), (press, 0.94), (press + 0.18, 1.0), (art.seconds, 1.0)]);
     let inside = ground
-        + &art.icon((ox + 24.0, low - 34.0), ph::PLAY, 18.0, look.ink)
-        + &art.text((ox + 40.0, low - 28.0), "Open all", 17.5, look.ink, Text, Start);
-    all += &art.moving(inside, steps, EASE, Some((ox + ow / 2.0, low - 34.0)));
-    (all, closer, (ox + ow * 0.6, low - 30.0))
+        + &art.icon((ox + 20.0, low - 24.0), ph::PLAY, 15.0, look.ink)
+        + &art.text((ox + 34.0, low - 19.0), "Open all", 15.0, look.ink, Text, Start);
+    all += &art.moving(inside, steps, EASE, Some((ox + ow / 2.0, low - 24.0)));
+    (all, closer, (ox + ow * 0.6, low - 22.0))
+}
+
+/// The mark of RunApart, the same drawing as in the app's `icon.rs`.
+fn mark((x, y): Point, size: f64) -> String {
+    format!(
+        concat!(
+            r#"<g transform="translate({} {}) scale({})"><rect width="100" height="100" rx="23" fill="url(#mark)"/>"#,
+            r##"<rect x="21" y="18.5" width="14" height="63" rx="5" fill="#C6D4FF"/><path d="{}" fill="#FFF" "##,
+            r##"stroke="#FFF" stroke-width="3" stroke-linejoin="round"/><path d="M52 33V48L64 40.5Z" fill="#4F52F0" "##,
+            r##"stroke="#4F52F0" stroke-width="3.6" stroke-linejoin="round"/></g>"##
+        ),
+        G(x),
+        G(y),
+        size / 100.0,
+        BOWL
+    )
+}
+
+const BOWL: &str = "M44 20H57A20.5 20.5 0 0 1 66.6 58.6L75.5 73.4A4.2 4.2 0 0 1 72 80H63A6 6 0 0 1 58 77.3L47.5 61H44Z";
+const MARK_GROUND: &str = r##"<linearGradient id="mark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3B7BFF"/><stop offset="1" stop-color="#5B2BE0"/></linearGradient>"##;
+
+/// The mark alone, for the head of the README.
+fn logo(folder: &Path) -> Result<()> {
+    let drawing = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="RunApart"><defs>{MARK_GROUND}</defs>{}</svg>"#,
+        mark((0.0, 0.0), 100.0)
+    );
+    Ok(std::fs::write(folder.join("logo.svg"), drawing + "\n")?)
 }
 
 // ---- 2. Choose, sign in once, open again ----------------------------------------------------------------

@@ -134,7 +134,7 @@ impl App {
         parts::inside(ui, rect, Layout::top_down(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.y = if small { 2.0 } else { 5.0 };
             ui.add_space(8.0);
-            crate::icon::draw_on_glass(ui, 34.0);
+            crate::icon::draw(ui, 32.0);
             ui.add_space(if small { 4.0 } else { 12.0 });
             let here = self.page == Page::Accounts && list;
             let mut entries: Vec<(&str, &str, &str, bool, Action, usize)> = Vec::new();
