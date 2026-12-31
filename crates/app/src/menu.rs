@@ -226,7 +226,7 @@ impl App {
         }
         let missing: Vec<Item> = adapter::ADAPTERS
             .iter()
-            .filter(|a| self.installed(a.id).is_none())
+            .filter(|a| a.is_for_this_system() && self.installed(a.id).is_none())
             .map(|a| Step::new(format!("bar.get.{}", a.id), a.short_name(), Action::OpenLink(a.get_it())).item())
             .collect();
         items.push(Item::Line);

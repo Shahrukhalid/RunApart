@@ -241,6 +241,9 @@ pub fn start(plan: &LaunchPlan, settle: Duration) -> Result<Started> {
     for dir in &plan.create {
         crate::paths::create_private(dir)?;
     }
+    for (target, link) in &plan.links {
+        crate::paths::make_link(target, link)?;
+    }
     let before: Vec<Traces> = plan.proof.iter().map(|dir| traces(dir)).collect();
     let was_used = before.iter().any(|t| !t.is_empty());
     let spawned = platform::spawn(plan)?;

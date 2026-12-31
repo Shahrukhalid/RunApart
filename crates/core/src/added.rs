@@ -86,6 +86,7 @@ impl Added {
             accounts_tried: None,
             web: None,
             own_home: false,
+            fixed_folder: None,
             links: &[],
             before_link: &[],
             hands_over: false,

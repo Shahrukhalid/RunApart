@@ -303,7 +303,9 @@ impl Metadata {
     /// What RunApart supports and what the person added, and websites from before that still have
     /// copies.
     pub fn apps(&self) -> Vec<&'static Adapter> {
-        let used = |a: &&Adapter| a.web.is_none() || self.profiles.iter().any(|p| p.app == a.id);
+        let used = |a: &&Adapter| {
+            a.web.is_none() && (a.is_added() || a.is_for_this_system()) || self.profiles.iter().any(|p| p.app == a.id)
+        };
         ADAPTERS.iter().chain(OLD_SITES).chain(self.added.iter().map(Added::adapter)).filter(used).collect()
     }
 

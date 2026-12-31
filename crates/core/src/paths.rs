@@ -178,6 +178,20 @@ pub fn create_private(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A link to a folder of the system, unless something is there already. Never goes through another
+/// link on the way, so it always ends up where it is meant to.
+pub fn make_link(target: &Path, link: &Path) -> Result<()> {
+    if fs::symlink_metadata(link).is_ok() || !target.is_dir() {
+        return Ok(());
+    }
+    if let Some(folder) = link.parent() {
+        create_private(folder)?;
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).map_err(Error::io(link))?;
+    Ok(())
+}
+
 /// `canonicalize` without the `\\?\` prefix that many Windows apps cannot handle.
 pub fn canonical(path: &Path) -> Result<PathBuf> {
     let full = fs::canonicalize(path).map_err(Error::io(path))?;
@@ -279,6 +293,10 @@ mod tests {
         let dir = root.create_profile_dir(&new_token()).unwrap();
         std::os::unix::fs::symlink(&precious, dir.join("link")).unwrap();
         fs::write(dir.join("data"), vec![0; 1000]).unwrap();
+        let store = dir.join("h/Library/Keychains");
+        make_link(&precious, &store).unwrap();
+        make_link(tmp.path(), &store).unwrap();
+        assert_eq!(fs::read_link(&store).unwrap(), precious, "what is there stays");
         assert_eq!(tree_size(&dir), 1000);
         remove_tree(&dir).unwrap();
         assert!(!dir.exists());
