@@ -21,7 +21,11 @@ pub fn short_data_dir() -> Option<PathBuf> {
     None
 }
 
-pub fn locate(adapter: &Adapter) -> Option<AppIdentity> {
+pub fn locate(adapter: &Adapter) -> Vec<AppIdentity> {
+    find(adapter).into_iter().collect()
+}
+
+fn find(adapter: &Adapter) -> Option<AppIdentity> {
     let path = adapter.linux.iter().map(PathBuf::from).find(|p| p.is_file())?;
     let executable = std::fs::canonicalize(&path).ok()?;
     Some(AppIdentity {
@@ -82,6 +86,22 @@ pub fn ask_to_close(pid: u32) -> bool {
 /// Being asked to quit is enough here, so an app that stays open has a reason.
 pub fn has_window(_pid: u32) -> bool {
     true
+}
+
+pub fn shows_window(_pid: u32) -> bool {
+    true
+}
+
+pub fn takes_links(_scheme: &str, _program: &Path) -> super::Taken {
+    super::Taken::Others
+}
+
+pub fn take_links(_scheme: &str, _program: &Path, _packaged: bool) -> Result<()> {
+    Err(Error::blocked("Links are passed on on macOS and Windows."))
+}
+
+pub fn return_links(_scheme: &str, _normal: Option<&Path>) -> Result<()> {
+    Ok(())
 }
 
 pub fn reduce_motion() -> bool {

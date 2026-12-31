@@ -6,8 +6,10 @@ use std::time::{Duration, Instant};
 
 use crate::symbols as ph;
 use eframe::egui::{self, Context, Frame, Id, Key, Margin, Modifiers, TextureHandle, TextureId, Ui};
+use runapart_core::adapter::{self, ADAPTERS, Adapter};
 use runapart_core::engine::{Closed, Draft, Engine, Installed, Opened, Way};
 use runapart_core::error::Recovery;
+use runapart_core::handover::{Link, Receivers};
 use runapart_core::model::{Profile, Separation, Settings, SignIn, ThemeChoice};
 use runapart_core::platform;
 use runapart_core::process::RunState;
@@ -17,9 +19,10 @@ use uuid::Uuid;
 use crate::glass::Ground;
 use crate::jobs::{Event, Jobs, Message, Requests, Snapshot};
 use crate::news::{News, Wish};
-use crate::parts::{Tone, number_in};
+use crate::parts::{Art, Tone, number_in};
 use crate::queue::{Pause, Queue};
 use crate::theme::{self, colors};
+use crate::views::LinkDialog;
 
 /// New copies from one click. More than this is a slip of the finger; the next click adds more.
 pub(crate) const MOST_COPIES: usize = 20;
@@ -88,6 +91,8 @@ pub struct RenameDialog {
 pub struct NewDialog {
     pub app: String,
     pub count: String,
+    /// The chosen app was brought into sight once.
+    pub(crate) seen: bool,
 }
 
 pub struct RemoveDialog {
@@ -185,6 +190,8 @@ pub enum Action {
     /// The ones that were not opened for lack of memory.
     OpenHeld,
     ForgetHeld,
+    /// Passes the link that was asked about on to this copy, or to the normal app.
+    PassOn(Option<Uuid>),
     OpenLink(&'static str),
     /// The app the way it always was, without an account of RunApart.
     OpenNormal(&'static str),
@@ -269,6 +276,12 @@ pub struct App {
     pub menu: Option<tray_icon::menu::Menu>,
     wishes: Vec<Wish>,
     pub(crate) drawer_shown: bool,
+    /// A link from the browser, and the question which copy it is for.
+    pub asked: Option<LinkDialog>,
+    /// Links that the system brings while the window is there.
+    pub links: Option<std::sync::mpsc::Receiver<String>>,
+    /// The window was opened for one link, and has nothing else in it.
+    only_link: bool,
     /// What had the keyboard before a dialog opened. It gets it back.
     focus: Option<Id>,
     was_asking: bool,
@@ -332,6 +345,17 @@ impl App {
             }
         }
         app
+    }
+
+    /// A small window with nothing but the question about one link.
+    pub fn for_link(ctx: &Context, engine: Engine, asked: LinkDialog) -> Self {
+        let metadata = engine.metadata().unwrap_or_default();
+        ctx.set_theme(theme_of(&metadata.settings));
+        let snap = Snapshot { metadata, ..Snapshot::default() };
+        let jobs = Jobs::new(engine, ctx.clone());
+        let requests = jobs.reply().requests;
+        let (jobs, asked, snap) = (Some(jobs), Some(asked), Some(snap));
+        Self { jobs, snap, asked, requests, only_link: true, was_focused: true, queued: true, ..Self::default() }
     }
 
     /// A window with made-up content and no engine, for tests.
@@ -462,6 +486,62 @@ impl App {
         }
     }
 
+    pub(crate) fn art(&mut self, adapter: &'static Adapter, path: Option<&Path>) -> Art {
+        match (adapter.web, path) {
+            (Some(web), _) => {
+                let [r, g, b] = web.colour;
+                Art::Tile(web.letters, egui::Color32::from_rgb(r, g, b))
+            }
+            (None, Some(path)) => self.icon(path).map_or(Art::Letter, Art::Picture),
+            (None, None) => Art::Letter,
+        }
+    }
+
+    /// For an app by its id, wherever it is installed.
+    pub(crate) fn art_of(&mut self, app: &str) -> Art {
+        let path = self.installed(app).map(|i| i.path.clone());
+        adapter::get(app).map_or(Art::Letter, |adapter| self.art(adapter, path.as_deref()))
+    }
+
+    // ---- Links from the browser ---------------------------------------------------------------
+
+    /// What the system brought since the last look.
+    fn take_links(&mut self, ctx: &Context) {
+        let came: Vec<String> = self.links.iter().flat_map(|l| l.try_iter()).collect();
+        for link in came.iter().filter_map(|text| Link::read(text)) {
+            self.job("who", |j, op| j.receivers(op, link));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+    }
+
+    /// With no copy open there is nothing to ask: it is for the normal app.
+    fn link_came(&mut self, link: Link, who: Receivers) {
+        let direct = who.copies.is_empty();
+        self.asked = Some(LinkDialog { direct, ..LinkDialog::new(link, who) });
+        if direct {
+            self.pass_on(None);
+        }
+    }
+
+    fn pass_on(&mut self, to: Option<Uuid>) {
+        let Some(link) = self.asked.as_ref().filter(|a| a.working.is_none()).map(|a| a.link.clone()) else { return };
+        let op = self.job("pass on", |j, op| j.pass_on(op, link, to));
+        self.asked.iter_mut().for_each(|a| (a.working, a.failed) = (Some((op, to)), None));
+    }
+
+    fn passed_on(&mut self, op: u64, result: Result<()>) {
+        let Some(asked) = self.asked.as_mut().filter(|a| a.working.is_some_and(|(by, _)| by == op)) else { return };
+        let to = asked.working.take().and_then(|(_, to)| to);
+        if let Err(e) = result {
+            asked.failed = Some(e.to_string());
+            return;
+        }
+        self.asked = None;
+        let name = to.and_then(|id| self.profile(id)).map(|p| p.label.clone());
+        self.say(Tone::Good, format!("Passed on to {}.", name.as_deref().unwrap_or("your normal app")));
+    }
+
     // ---- Events -------------------------------------------------------------------------------
 
     fn receive(&mut self, ctx: &Context) {
@@ -520,6 +600,9 @@ impl App {
                 self.blind = Some(e.to_string());
                 self.refresh_tray();
             }
+            Event::LinkCame(link, Ok(who)) => self.link_came(link, who),
+            Event::LinkCame(_, Err(e)) => self.say(Tone::Bad, e.to_string()),
+            Event::PassedOn(result) => self.passed_on(op, result),
             Event::Originals(open) => self.originals = open,
             Event::Icon(path, picture) => {
                 let texture = picture.map(|p| {
@@ -692,14 +775,13 @@ impl App {
 
     /// The app that is chosen, or the first one that works, and one copy.
     pub(crate) fn first_choice(&self) -> Option<NewDialog> {
-        let usable = |id: &String| self.installed(id).is_some_and(|i| i.problem.is_none());
-        let first = self.snap.iter().flat_map(|s| &s.installed).find(|i| i.problem.is_none());
-        let app = self.app.clone().filter(usable).or(first.map(|i| i.adapter.id.to_owned()))?;
-        self.choice_of(&app)
+        let first = self.snap.as_ref()?.installed.iter().find(|i| i.problem.is_none());
+        let app = self.app.clone().or(first.map(|i| i.adapter.id.to_owned()));
+        self.choice_of(app.as_deref().unwrap_or(ADAPTERS[0].id))
     }
 
     pub(crate) fn choice_of(&self, app: &str) -> Option<NewDialog> {
-        Some(NewDialog { app: app.to_owned(), count: "1".into() })
+        Some(NewDialog { app: app.to_owned(), count: "1".into(), seen: false })
     }
 
     /// Something changed that may have kept a line waiting.
@@ -714,7 +796,10 @@ impl App {
         let Some(snap) = &self.snap else { return };
         if !std::mem::replace(&mut self.queued, true) {
             let fresh = |p: &&Profile| p.last_opened.is_none() && p.sign_in == SignIn::Pending;
-            for p in snap.metadata.profiles.iter().filter(fresh) {
+            // One alone needs no turn, and its own row says what is to do.
+            let several =
+                |p: &&Profile| snap.metadata.profiles.iter().filter(fresh).filter(|o| o.app == p.app).count() > 1;
+            for p in snap.metadata.profiles.iter().filter(fresh).filter(several) {
                 self.queue.join(&p.app, [p.id]);
                 self.queue.pause_line(&p.app, Pause::Restart);
             }
@@ -860,6 +945,7 @@ impl App {
                 (self.page, self.section, self.app) = (Page::Accounts, Section::All, app);
                 self.search.clear();
             }
+            Action::PassOn(to) => self.pass_on(to),
             Action::OpenLink(url) => self.link = Some(url),
             Action::AskNew => self.new = self.first_choice(),
             Action::AskApps => self.apps_open = true,
@@ -1143,6 +1229,10 @@ impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.receive(&ctx);
+        if self.only_link {
+            return self.show_link(ui);
+        }
+        self.take_links(&ctx);
         self.news.tick(&ctx);
         self.news_outcome();
         self.leave(&ctx);
@@ -1168,6 +1258,18 @@ impl App {
         }
     }
 
+    /// The small window. It goes when the link is on its way or nobody wants it.
+    fn show_link(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        self.follow_settings(&ctx);
+        theme::follow(&ctx);
+        self.link_window(ui);
+        self.carry_out();
+        if self.asked.is_none() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
     /// Once everything is on the screen: a picture of it, as the graphics card drew it, and the end.
     fn take_picture(&mut self, ctx: &Context) {
         let Some(path) = &self.picture else { return };
@@ -1189,7 +1291,8 @@ impl App {
 
     /// A question is open that has to be answered first.
     pub(crate) fn asking(&self) -> bool {
-        self.new.is_some()
+        self.is_asked()
+            || self.new.is_some()
             || self.apps_open
             || self.about
             || self.news.open

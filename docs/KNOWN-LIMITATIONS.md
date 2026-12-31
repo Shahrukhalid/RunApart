@@ -2,10 +2,12 @@
 
 ## Accounts
 
-- **Not tested with real accounts.** [This list](TRIAL.md) says what is still to be tried. Each copy is seen using its own folder. That the logins stay apart follows from it for most apps, but nobody has tried it for a day with two accounts.
+- **Only Claude and ChatGPT were used with real accounts so far.** [This list](TRIAL.md) says what is still to be tried. Each copy is seen using its own folder. That the logins stay apart follows from it for the other apps, but nobody has seen it.
 - **RunApart cannot see the account.** The check mark means: seen in its own folder, and you said the account is right.
-- **Sign-in links** open in whichever window the system or browser picks. Codes are safer. RunApart does not intercept them.
-- **Antigravity** copies are paused. [Why](COMPATIBILITY.md#antigravity-and-antigravity-ide-paused).
+- **Sign-in links** come to RunApart while an app has copies, and it asks which copy they are for. Many apps take their links back whenever they start. RunApart notices that while it is open, and right after it opened a copy. If it was closed for a while and your normal app was started since, the next link goes there. Open RunApart before you sign in.
+- **Claude on Windows from the current installer** keeps its links in a place that no other program can change. Windows asks which app opens the link, the first time or every time. Choose RunApart.
+- **Antigravity**: Google has not approved several accounts side by side, and an update may end it. [More](COMPATIBILITY.md#antigravity-and-antigravity-ide).
+- **Services in a browser window** stay with the browser that made them. A copy made with Chrome does not open with Edge.
 - **It is not a security barrier.** Any program you run can read the folders. Copies also share your user's password store, files, permissions and network.
 
 ## Checking a start

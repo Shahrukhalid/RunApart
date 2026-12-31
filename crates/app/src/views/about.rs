@@ -20,12 +20,12 @@ impl App {
         }
         let mut close = false;
         let modal = dialog(ctx, "about").show(ctx, |ui| {
-            ui.set_width(400.0_f32.min(ctx.content_rect().width() - 80.0));
+            ui.set_width(350.0_f32.min(ctx.content_rect().width() - 80.0));
             let corner = ui.max_rect().right_top();
             let most = ctx.content_rect().height() - 110.0;
             let page = egui::ScrollArea::vertical().id_salt("about").max_height(most).min_scrolled_height(most);
             page.show(ui, |ui| self.about_page(ui));
-            let place = Rect::from_min_size(corner - vec2(34.0, 0.0), vec2(34.0, 34.0));
+            let place = Rect::from_min_size(corner - vec2(28.0, 0.0), vec2(28.0, 28.0));
             parts::inside(ui, place, Layout::left_to_right(Align::Center), |ui| {
                 close = parts::icon_button(ui, ph::X, "Close").clicked();
             });
@@ -37,7 +37,7 @@ impl App {
 
     fn about_page(&mut self, ui: &mut Ui) {
         ui.vertical_centered(|ui| {
-            crate::icon::draw(ui, 72.0);
+            crate::icon::draw(ui, 52.0);
             ui.add_space(space::S);
             ui.label(theme::text("RunApart", theme::title()));
             parts::muted(ui, format!("Version {VERSION} for {}", system()));
@@ -54,7 +54,7 @@ impl App {
         parts::group(ui, |ui| {
             ui.add_space(space::XS);
             ui.horizontal(|ui| {
-                crate::icon::company(ui, 40.0);
+                crate::icon::company(ui, 30.0);
                 ui.add_space(space::XS);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;

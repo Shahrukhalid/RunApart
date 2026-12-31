@@ -1,12 +1,10 @@
 //! What stands in for the list when there is none to show.
 
 use eframe::egui::{Ui, vec2};
-use runapart_core::adapter::ADAPTERS;
 use runapart_core::error::Recovery;
 use runapart_core::model::now;
 use runapart_core::text::ago;
 
-use super::list_of;
 use crate::app::{Action, App};
 use crate::parts;
 use crate::theme::{self, space};
@@ -48,7 +46,7 @@ impl App {
                     self.actions.push_back(Action::Recover { use_backup: true });
                 }
             }
-            let empty = parts::sized(ui, !busy, "Start with an empty list", vec2(0.0, 36.0));
+            let empty = parts::sized(ui, !busy, "Start with an empty list", vec2(0.0, 30.0));
             parts::tag(&empty, "recover.empty");
             if empty.clicked() {
                 self.actions.push_back(Action::Recover { use_backup: false });
@@ -62,18 +60,5 @@ impl App {
         if let Some(jobs) = &self.jobs {
             parts::small(ui, format!("Data folder: {}", jobs.engine.data().root().display()));
         }
-    }
-
-    pub(crate) fn nothing_installed(&mut self, ui: &mut Ui) {
-        ui.add_space(72.0);
-        ui.vertical_centered(|ui| {
-            ui.label(theme::text("No supported app found", theme::section()));
-            let names: Vec<&str> = ADAPTERS.iter().filter(|a| a.paused.is_none()).map(|a| a.name).collect();
-            parts::muted(ui, format!("Install one of these first: {}.", list_of(&names)));
-            ui.add_space(space::M);
-            if parts::primary(ui, true, "Look again").clicked() {
-                self.actions.push_back(Action::LookAgain);
-            }
-        });
     }
 }

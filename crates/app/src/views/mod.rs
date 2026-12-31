@@ -1,6 +1,7 @@
 //! The screens. They only draw what `App` knows and queue actions; nothing is decided here.
 
 mod about;
+mod ask;
 mod dialogs;
 mod drop;
 mod first;
@@ -11,6 +12,8 @@ mod shell;
 mod side;
 mod update;
 
+pub use ask::LinkDialog;
+pub(crate) use settings::setting;
 pub(crate) use shell::{Apps, Room};
 
 use runapart_core::adapter;
@@ -31,13 +34,4 @@ pub(crate) fn app_name(profile: &Profile) -> &str {
 
 pub(crate) fn short_name(profile: &Profile) -> &str {
     adapter::get(&profile.app).map_or(&profile.app, |a| a.short_name())
-}
-
-/// "Claude, ChatGPT and VS Code".
-pub(crate) fn list_of(names: &[&str]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => (*one).to_owned(),
-        [most @ .., last] => format!("{} and {last}", most.join(", ")),
-    }
 }

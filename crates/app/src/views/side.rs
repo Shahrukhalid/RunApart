@@ -21,7 +21,7 @@ impl App {
             return;
         }
         let screen = ctx.content_rect();
-        let width = 324.0_f32.min(screen.width() - 32.0);
+        let width = 290.0_f32.min(screen.width() - 32.0);
         // It comes in from the side, and stands still where motion is not wanted.
         let time = ctx.global_style().animation_time * 1.4;
         let first = !std::mem::replace(&mut self.drawer_shown, true);
@@ -77,19 +77,19 @@ impl App {
         ui.add_space(space::XS);
 
         // The profile's own mark, with its app in the corner.
-        let picture = self.installed(&profile.app).map(|i| i.path.clone()).and_then(|p| self.icon(&p));
-        let (mark, _) = ui.allocate_exact_size(vec2(68.0, 68.0), Sense::hover());
+        let art = self.art_of(&profile.app);
+        let (mark, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
         parts::paint_mark(ui, mark, &look(&profile));
-        let badge = Rect::from_center_size(mark.right_bottom() - vec2(4.0, 4.0), vec2(28.0, 28.0));
-        ui.painter().rect_filled(badge.expand(2.0), 10, colors().popup);
-        parts::paint_app_icon(ui, badge, picture, app_name(&profile));
+        let badge = Rect::from_center_size(mark.right_bottom() - vec2(3.0, 3.0), vec2(20.0, 20.0));
+        ui.painter().rect_filled(badge.expand(1.5), 7, colors().popup);
+        parts::paint_app_icon(ui, badge, art, app_name(&profile));
         ui.add_space(space::S);
 
         ui.horizontal(|ui| {
-            let room = ui.available_width() - 44.0;
+            let room = ui.available_width() - 36.0;
             ui.scope(|ui| {
                 ui.set_max_width(room);
-                ui.add(Label::new(theme::text(&profile.label, theme::title()).size(22.0)).truncate())
+                ui.add(Label::new(theme::text(&profile.label, theme::title()).size(16.0)).truncate())
                     .on_hover_text(&profile.label);
             });
             if active {
@@ -105,7 +105,7 @@ impl App {
             let app = build
                 .as_ref()
                 .map_or_else(|| short_name(&profile).to_owned(), |b| format!("{} {}", short_name(&profile), b.version));
-            ui.label(app);
+            ui.label(app.trim_end());
             if active {
                 ui.add_space(2.0);
                 super::list::state_dot(ui, &shown);
@@ -119,7 +119,7 @@ impl App {
         if active {
             self.main_button(ui, &profile, &shown, &title);
         } else {
-            let restore = parts::filled(ui, true, "Restore", vec2(ui.available_width(), 40.0));
+            let restore = parts::filled(ui, true, "Restore", vec2(ui.available_width(), 32.0));
             parts::name(&restore, Role::Button, &format!("Restore {title}, from its details"));
             if restore.clicked() {
                 self.actions.push_back(Action::Restore(id));
@@ -155,7 +155,7 @@ impl App {
             Shown::Open => (ph::APP_WINDOW, "Show window"),
             _ => (ph::PLAY, "Open"),
         };
-        let button = parts::filled(ui, works, &format!("{glyph}  {label}"), vec2(ui.available_width(), 40.0));
+        let button = parts::filled(ui, works, &format!("{glyph}  {label}"), vec2(ui.available_width(), 32.0));
         parts::name(&button, Role::Button, &format!("{label} {title}, from its details"));
         parts::tag(&button, "details.open");
         if button.clicked() {
@@ -167,7 +167,10 @@ impl App {
     fn checks(&mut self, ui: &mut Ui, profile: &Profile, build: Option<&Build>, active: bool) {
         let p = colors();
         let revision = adapter::get(&profile.app).map_or(0, |a| a.revision);
-        let checked = profile.check.as_ref().map(|c| format!("Version {}, {}.", c.app_version, ago(c.at, now())));
+        let checked = profile.check.as_ref().map(|c| match c.app_version.as_str() {
+            "" => format!("In a browser window, {}.", ago(c.at, now())),
+            version => format!("Version {version}, {}.", ago(c.at, now())),
+        });
         let checked = checked.unwrap_or_default();
         let folder = match profile.separation(revision, build) {
             Separation::Verified => {
@@ -208,7 +211,7 @@ impl App {
         };
         for (glyph, ink, words, more) in [folder, account] {
             ui.horizontal_top(|ui| {
-                ui.label(RichText::new(glyph).size(20.0).color(ink));
+                ui.label(RichText::new(glyph).size(16.0).color(ink));
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     ui.add(Label::new(words).wrap());

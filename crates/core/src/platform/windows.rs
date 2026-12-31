@@ -1,3 +1,6 @@
+mod links;
+pub use links::{return_all_links, return_links, take_links, takes_links, tell_windows};
+
 use std::ffi::{OsStr, OsString, c_void};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::process::CommandExt;
@@ -28,8 +31,9 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
 use windows::Win32::UI::Shell::{
-    FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles, IShellLinkW, KF_FLAG_DEFAULT,
-    SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW, SHGetKnownFolderPath, ShellLink,
+    FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86,
+    IShellLinkW, KF_FLAG_DEFAULT, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW, SHGetKnownFolderPath,
+    ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, EnumWindows, FlashWindow, GetIconInfo, GetWindowThreadProcessId, HICON, ICONINFO, IsIconic,
@@ -72,9 +76,14 @@ pub fn short_data_dir() -> Option<PathBuf> {
     Some(home_dir()?.join(".runapart"))
 }
 
-/// Looks for the app in its usual places and reads what it is. Never runs it.
-pub fn locate(adapter: &Adapter) -> Option<AppIdentity> {
-    let (program, starter, packaging, version) = adapter.windows?.places.iter().find_map(|place| {
+/// Looks for the app in its usual places and reads what it is. Never runs it. A service on the web
+/// can have several browsers, best one first.
+pub fn locate(adapter: &Adapter) -> Vec<AppIdentity> {
+    adapter.windows.iter().filter_map(|w| find(w.places)).collect()
+}
+
+fn find(places: &[Place]) -> Option<AppIdentity> {
+    let (program, starter, packaging, version) = places.iter().find_map(|place| {
         let file = |folder: &GUID, rest: &str| {
             let usual = known_folder(folder)?.join(rest);
             let program = newest_version(&usual).unwrap_or(usual);
@@ -83,6 +92,7 @@ pub fn locate(adapter: &Adapter) -> Option<AppIdentity> {
         match place {
             Place::LocalAppData(rest) => file(&FOLDERID_LocalAppData, rest),
             Place::ProgramFiles(rest) => file(&FOLDERID_ProgramFiles, rest),
+            Place::ProgramFilesX86(rest) => file(&FOLDERID_ProgramFilesX86, rest),
             Place::Package { family, program, alias } => {
                 let (folder, version) = package(family)?;
                 // Started through its alias, the copy stays a full Store app.
@@ -435,6 +445,10 @@ pub fn ask_to_close(pid: u32) -> bool {
     !windows.is_empty()
 }
 
+pub fn shows_window(pid: u32) -> bool {
+    has_window(pid)
+}
+
 /// An app that keeps running in the notification area has none.
 pub fn has_window(pid: u32) -> bool {
     !windows_of(pid).is_empty()
@@ -513,8 +527,20 @@ pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<Path
     Ok(link)
 }
 
-/// Writes a link to a program. One that is there already is replaced.
+/// Writes a link to a program. One that is there already is replaced. The desktop may be reading that
+/// one just now, for its icon, so it is tried for a moment.
 pub fn write_link(link: &Path, program: &Path, arguments: &str, words: &str) -> Result<()> {
+    let mut left = 12;
+    loop {
+        match save_link(link, program, arguments, words) {
+            Err(_) if left > 0 => left -= 1,
+            result => return result,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+fn save_link(link: &Path, program: &Path, arguments: &str, words: &str) -> Result<()> {
     let failed =
         |e: windows::core::Error| Error::launch(format!("Windows could not create the shortcut: {}", e.message()));
     let _com = Com::start();

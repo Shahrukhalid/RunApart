@@ -15,27 +15,27 @@ pub mod space {
     pub const XS: f32 = 4.0;
     pub const S: f32 = 8.0;
     pub const M: f32 = 12.0;
-    pub const L: f32 = 16.0;
-    pub const XL: f32 = 24.0;
-    pub const XXL: f32 = 32.0;
+    pub const L: f32 = 14.0;
+    pub const XL: f32 = 20.0;
+    pub const XXL: f32 = 28.0;
 }
 
 /// Free space between the edge of the window and what floats on it, and between the panels.
-pub const INSET: f32 = 10.0;
-pub const RAIL: f32 = 68.0;
-pub const HEAD: f32 = 62.0;
+pub const INSET: f32 = 8.0;
+pub const RAIL: f32 = 50.0;
+pub const HEAD: f32 = 46.0;
 /// The panel of apps, with words or with icons only.
-pub const APPS: f32 = 252.0;
-pub const APPS_SMALL: f32 = 68.0;
-pub const SIDE: f32 = 300.0;
+pub const APPS: f32 = 206.0;
+pub const APPS_SMALL: f32 = 50.0;
+pub const SIDE: f32 = 264.0;
 /// Height of a profile, and of an app.
-pub const ROW: f32 = 60.0;
-pub const APP_ROW: f32 = 50.0;
+pub const ROW: f32 = 48.0;
+pub const APP_ROW: f32 = 36.0;
 
 /// Buttons and fields are pills. Lines and tiles in a panel are less round than the panel.
-pub const PILL: u8 = 18;
-pub const CONTROL_RADIUS: u8 = 12;
-pub const PANEL_RADIUS: u8 = 20;
+pub const PILL: u8 = 15;
+pub const CONTROL_RADIUS: u8 = 9;
+pub const PANEL_RADIUS: u8 = 14;
 pub const MOTION: f32 = 0.14;
 
 pub fn semibold() -> FontFamily {
@@ -219,21 +219,21 @@ pub fn install(ctx: &Context) {
     for p in [LIGHT, DARK] {
         ctx.style_mut_of(if p.dark { Theme::Dark } else { Theme::Light }, |style| {
             style.text_styles = [
-                (TextStyle::Small, FontId::new(13.0, FontFamily::Proportional)),
-                (TextStyle::Body, FontId::new(14.5, FontFamily::Proportional)),
-                (TextStyle::Button, FontId::new(14.5, FontFamily::Proportional)),
-                (TextStyle::Monospace, FontId::new(13.0, FontFamily::Monospace)),
-                (TextStyle::Heading, FontId::new(15.0, display())),
-                (strong(), FontId::new(14.5, semibold())),
-                (identity(), FontId::new(15.5, semibold())),
-                (title(), FontId::new(24.0, display())),
-                (section(), FontId::new(17.0, display())),
+                (TextStyle::Small, FontId::new(12.0, FontFamily::Proportional)),
+                (TextStyle::Body, FontId::new(13.5, FontFamily::Proportional)),
+                (TextStyle::Button, FontId::new(13.0, FontFamily::Proportional)),
+                (TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace)),
+                (TextStyle::Heading, FontId::new(13.0, display())),
+                (strong(), FontId::new(13.0, semibold())),
+                (identity(), FontId::new(13.5, semibold())),
+                (title(), FontId::new(17.0, display())),
+                (section(), FontId::new(13.5, display())),
             ]
             .into();
             style.spacing.item_spacing = vec2(space::S, space::S);
-            style.spacing.button_padding = vec2(12.0, 6.0);
-            style.spacing.interact_size.y = 32.0;
-            style.spacing.menu_margin = Margin::same(6);
+            style.spacing.button_padding = vec2(11.0, 5.0);
+            style.spacing.interact_size.y = 28.0;
+            style.spacing.menu_margin = Margin::same(5);
             style.spacing.icon_width = 18.0;
             style.spacing.icon_width_inner = 10.0;
             style.interaction.tooltip_delay = 0.4;
@@ -243,7 +243,7 @@ pub fn install(ctx: &Context) {
             v.window_fill = p.popup;
             v.window_stroke = Stroke::new(1.0, p.rim);
             v.window_corner_radius = CornerRadius::same(PANEL_RADIUS);
-            v.menu_corner_radius = CornerRadius::same(14);
+            v.menu_corner_radius = CornerRadius::same(11);
             let depth = if p.dark { 90 } else { 40 };
             v.popup_shadow = Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(depth) };
             v.window_shadow =

@@ -12,8 +12,8 @@ use uuid::Uuid;
 use crate::adapter::{self, ADAPTERS, Adapter, LaunchPlan};
 use crate::error::{Error, Recovery, Result};
 use crate::model::{
-    AppIdentity, Build, Check, Metadata, Profile, ProfileColor, ProfileIcon, Removal, Separation, SetAside, Settings,
-    SignIn, Why, free_label, now,
+    AppIdentity, Build, Check, Metadata, Packaging, Profile, ProfileColor, ProfileIcon, Removal, Separation, SetAside,
+    Settings, SignIn, Why, free_label, now,
 };
 use crate::paths::{self, DataRoot};
 use crate::platform::{self, Focus};
@@ -33,8 +33,20 @@ pub struct Engine {
     stand_ins: HashMap<String, AppIdentity>,
     /// What was found out about each app, so its signature is only read again when it changed.
     known: Arc<Mutex<HashMap<&'static str, Known>>>,
+    /// Who signed each program, and when that program was last changed. Many services share a browser.
+    makers: Arc<Mutex<Makers>>,
+    /// Closed copies with helpers that go on running, and since when that was seen.
+    lingering: Arc<Mutex<HashMap<Uuid, Instant>>>,
+    /// This program, if it may ask which copy a link from the browser is for.
+    asks: Option<PathBuf>,
     trial: Trial,
 }
+
+type Makers = HashMap<PathBuf, (Option<SystemTime>, Option<String>)>;
+
+/// In the folder of a copy that a browser shows: which browser made it. Another one could not read
+/// what is in there, and might spoil it.
+const BROWSER: &str = "browser";
 
 /// For tests only: a bin that is just a folder, and a place where everything stops as if the
 /// computer had been switched off there.
@@ -60,10 +72,7 @@ pub enum Step {
 #[derive(Clone, Debug)]
 struct Known {
     looked: Instant,
-    app: Option<AppIdentity>,
-    changed: Option<SystemTime>,
-    /// `None` until the signature was read.
-    problem: Option<Option<String>>,
+    apps: Vec<AppIdentity>,
 }
 
 /// Places are looked at again after this long, for recognising what runs.
@@ -183,7 +192,25 @@ impl Engine {
     }
 
     pub fn new(data: DataRoot) -> Self {
-        Self { store: Store::new(data), stand_ins: HashMap::new(), known: Arc::default(), trial: Trial::default() }
+        Self {
+            store: Store::new(data),
+            stand_ins: HashMap::new(),
+            known: Arc::default(),
+            makers: Arc::default(),
+            lingering: Arc::default(),
+            asks: None,
+            trial: Trial::default(),
+        }
+    }
+
+    /// From now on this program takes the links that belong to apps with copies. See `handover`.
+    pub fn asking_with(mut self, program: PathBuf) -> Self {
+        self.asks = Some(program);
+        self
+    }
+
+    pub(crate) fn asker(&self) -> Option<&Path> {
+        self.asks.as_deref()
     }
 
     #[doc(hidden)]
@@ -219,61 +246,78 @@ impl Engine {
 
     // ---- Apps ---------------------------------------------------------------------------------
 
-    fn locate(&self, adapter: &'static Adapter) -> Option<AppIdentity> {
-        self.stand_ins.get(adapter.id).cloned().or_else(|| platform::locate(adapter))
+    /// The app, or the browsers that can show a service, best one first.
+    fn locate(&self, adapter: &'static Adapter) -> Vec<AppIdentity> {
+        self.stand_ins.get(adapter.id).map_or_else(|| platform::locate(adapter), |app| vec![app.clone()])
     }
 
-    /// Finds the app and checks who made it. Always done afresh before anything is started.
-    fn find(&self, adapter: &'static Adapter) -> Result<AppIdentity> {
-        let mut app = self.locate(adapter).ok_or_else(|| Error::NotFound(adapter.name.to_owned()))?;
-        if !self.stand_ins.contains_key(adapter.id) {
-            app.signer = platform::signer(&app);
-            adapter.check_maker(&app)?;
+    /// Finds the app and checks who made it. Always done afresh before anything is started. A copy
+    /// that a browser shows stays with the browser that made its folder.
+    pub(crate) fn find(&self, adapter: &'static Adapter, dir: Option<&Path>) -> Result<AppIdentity> {
+        let noted = || std::fs::read_to_string(dir?.join(BROWSER)).ok();
+        let browser = if adapter.web.is_some() { noted() } else { None };
+        let mut apps = self.locate(adapter);
+        if let Some(browser) = &browser {
+            apps.retain(|a| a.identifier == *browser);
+            if apps.is_empty() {
+                return Err(Error::blocked(format!(
+                    "This copy was made with {}, and only that browser can read it. Install it again, or start this copy with an empty folder.",
+                    browser_name(browser)
+                )));
+            }
         }
-        Ok(app)
+        let mut problem = Error::blocked(adapter.missing());
+        for mut app in apps {
+            if !self.stand_ins.contains_key(adapter.id) {
+                app.signer = platform::signer(&app);
+                if let Err(e) = adapter.check_maker(&app) {
+                    problem = e;
+                    continue;
+                }
+            }
+            return Ok(app);
+        }
+        Err(problem)
     }
 
     /// Where the app is, from memory if it was looked at lately. Only for recognising what runs.
-    fn place(&self, adapter: &'static Adapter) -> Option<AppIdentity> {
+    pub(crate) fn places(&self, adapter: &'static Adapter) -> Vec<AppIdentity> {
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(known) = known.get(adapter.id).filter(|k| k.looked.elapsed() < FRESH) {
-            return known.app.clone();
+            return known.apps.clone();
         }
-        let app = self.locate(adapter);
-        self.remember(&mut known, adapter, app.clone());
-        app
+        let apps = self.locate(adapter);
+        known.insert(adapter.id, Known { looked: Instant::now(), apps: apps.clone() });
+        apps
     }
 
-    fn remember<'a>(
-        &self,
-        known: &'a mut HashMap<&'static str, Known>,
-        adapter: &'static Adapter,
-        app: Option<AppIdentity>,
-    ) -> &'a mut Known {
-        let changed = app.as_ref().and_then(|a| std::fs::metadata(&a.executable).ok()?.modified().ok());
-        let same = known.remove(adapter.id).filter(|k| k.app == app && k.changed == changed);
-        let problem = same.and_then(|k| k.problem);
-        known.entry(adapter.id).or_insert(Known { looked: Instant::now(), app, changed, problem })
+    /// Who signed a program, read again only when it changed. For the list, not for a start.
+    fn maker(&self, app: &AppIdentity) -> Option<String> {
+        let lock = || self.makers.lock().unwrap_or_else(PoisonError::into_inner);
+        let changed = std::fs::metadata(&app.executable).ok().and_then(|m| m.modified().ok());
+        if let Some((_, signer)) = lock().get(&app.executable).filter(|(at, _)| *at == changed) {
+            return signer.clone();
+        }
+        // Reading a signature takes a while, so nobody waits for the lock meanwhile.
+        let signer = platform::signer(app);
+        lock().insert(app.executable.clone(), (changed, signer.clone()));
+        signer
     }
 
     /// The supported apps that are installed, in a fixed order.
     pub fn installed(&self) -> Vec<Installed> {
         let look = |adapter: &'static Adapter| {
-            let app = self.locate(adapter)?;
-            let lock = || self.known.lock().unwrap_or_else(PoisonError::into_inner);
-            let seen = self.remember(&mut lock(), adapter, Some(app.clone())).problem.clone();
-            // Reading a signature takes a while, so nobody waits for the lock meanwhile.
-            let problem = seen.unwrap_or_else(|| {
-                let trusted = self.stand_ins.contains_key(adapter.id)
-                    || adapter.check_maker(&AppIdentity { signer: platform::signer(&app), ..app.clone() }).is_ok();
-                let problem = (!trusted).then(|| adapter.not_trusted());
-                if let Some(entry) = lock().get_mut(adapter.id) {
-                    entry.problem = Some(problem.clone());
-                }
-                problem
-            });
-            let problem = adapter.paused.map(str::to_owned).or(problem);
-            Some(Installed { adapter, build: app.build(), path: app.path, problem })
+            let apps = self.locate(adapter);
+            let known = Known { looked: Instant::now(), apps: apps.clone() };
+            self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(adapter.id, known);
+            let trusted = |app: &&AppIdentity| {
+                self.stand_ins.contains_key(adapter.id)
+                    || adapter.check_maker(&AppIdentity { signer: self.maker(app), ..(*app).clone() }).is_ok()
+            };
+            let good = apps.iter().find(trusted);
+            let problem = good.is_none().then(|| adapter.not_trusted());
+            let app = good.or(apps.first())?;
+            Some(Installed { adapter, build: adapter.build(app), path: app.path.clone(), problem })
         };
         ADAPTERS.iter().filter_map(look).collect()
     }
@@ -283,7 +327,7 @@ impl Engine {
     /// A new copy with the next free name, so nobody has to fill in anything first. The name is
     /// chosen under the lock, so two requests at once get two names.
     pub fn create_next(&self, app: &str) -> Result<Profile> {
-        let adapter = usable(app)?;
+        let adapter = known(app)?;
         self.with_new_folder(|m, folder| {
             let existing: Vec<_> = m.profiles.iter().filter(|p| p.app == app).collect();
             let draft = Draft::suggestion(adapter, &existing);
@@ -293,7 +337,7 @@ impl Engine {
 
     /// Adds an account with an empty folder. Nothing is opened and the normal app is not touched.
     pub fn create(&self, app: &str, draft: &Draft) -> Result<Profile> {
-        let adapter = usable(app)?;
+        let adapter = known(app)?;
         self.with_new_folder(|m, folder| self.add(m, adapter, draft, folder))
     }
 
@@ -368,7 +412,8 @@ impl Engine {
         let table = Table::scan()?;
         let copies = metadata.profiles.iter().map(|p| (p.id, self.state_in(&table, p))).collect();
         let original = |adapter: &'static Adapter| {
-            let app = self.place(adapter)?;
+            // A service has no normal app, only the person's own browser.
+            let app = self.places(adapter).into_iter().next().filter(|_| adapter.web.is_none())?;
             Some((adapter.id, table.original(&app.executable, |dir| self.data().holds(dir))))
         };
         Ok(Look { copies, originals: ADAPTERS.iter().filter_map(original).collect() })
@@ -391,13 +436,43 @@ impl Engine {
             Err(e) => return RunState::Unknown(e.to_string()),
         };
         let launch = self.launch_of(profile);
-        let place = adapter::get(&profile.app).and_then(|a| self.place(a)).map(|app| app.executable);
-        let programs: Vec<PathBuf> = [place, launch.as_ref().and_then(|l| l.exe.clone())]
+        let places = adapter::get(&profile.app).map(|a| self.places(a)).unwrap_or_default();
+        let programs: Vec<PathBuf> = places
             .into_iter()
-            .flatten()
+            .map(|app| app.executable)
+            .chain(launch.as_ref().and_then(|l| l.exe.clone()))
             .flat_map(|exe| [paths::canonical(&exe).unwrap_or_else(|_| exe.clone()), exe])
             .collect();
-        table.state_of(&dir, launch.as_ref().map(|l| &l.record), &programs)
+        let state = table.state_of(&dir, launch.as_ref().map(|l| &l.record), &programs);
+        let mut lingering = self.lingering.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(state, RunState::Unknown(_)) && !self.left_behind(table, profile).is_empty() {
+            // Most are gone in a moment. Some apps have helpers that stay for good, and that is no
+            // reason to keep the copy closed.
+            let since = *lingering.entry(profile.id).or_insert_with(Instant::now);
+            return if since.elapsed() < PATIENCE { state } else { RunState::Stopped };
+        }
+        lingering.remove(&profile.id);
+        state
+    }
+
+    fn left_behind(&self, table: &Table, profile: &Profile) -> Vec<process::Proc> {
+        let Ok(folder) = self.data().profile_dir(&profile.dir) else { return Vec::new() };
+        let launch = self.launch_of(profile);
+        let places = adapter::get(&profile.app).map(|a| self.places(a)).unwrap_or_default();
+        let around = |app: AppIdentity| match app.packaging {
+            Packaging::MacBundle => vec![app.path],
+            _ => app.executable.parent().map(Path::to_owned).into_iter().collect(),
+        };
+        let places: Vec<PathBuf> = places.into_iter().flat_map(around).collect();
+        table.left_behind(&folder, launch.as_ref().map(|l| &l.record), &places)
+    }
+
+    /// Before the folder of a closed copy goes, so do the helpers that it left running.
+    fn end_left_behind(&self, profile: &Profile) -> Result<()> {
+        for helper in self.left_behind(&Table::scan()?, profile) {
+            process::stop_ours(&helper, Duration::from_secs(2));
+        }
+        Ok(())
     }
 
     /// Helpers need a few seconds to go after the app was closed, so an unclear state gets a chance
@@ -406,7 +481,7 @@ impl Engine {
         let begin = Instant::now();
         loop {
             let state = self.state_in(&Table::scan()?, profile);
-            if !matches!(state, RunState::Unknown(_)) || begin.elapsed() > PATIENCE {
+            if !matches!(state, RunState::Unknown(_)) || begin.elapsed() > PATIENCE + Duration::from_secs(1) {
                 return Ok(state);
             }
             std::thread::sleep(Duration::from_millis(500));
@@ -461,7 +536,10 @@ impl Engine {
     /// only brings forward whichever copy is open, so this cannot be left to the Dock.
     pub fn open_normal(&self, app: &str) -> Result<Opened> {
         let adapter = known(app)?;
-        let app = self.find(adapter)?;
+        if adapter.web.is_some() {
+            return Err(Error::blocked(format!("{} has no app of its own. Use your browser.", adapter.name)));
+        }
+        let app = self.find(adapter, None)?;
         let state =
             || -> Result<RunState> { Ok(Table::scan()?.original(&app.executable, |dir| self.data().holds(dir))) };
         match state()? {
@@ -483,7 +561,9 @@ impl Engine {
     /// Brings an open app forward. It is only started once more where that is known to show the
     /// window it hid, never because the system refused to bring one forward.
     fn show(&self, adapter: &Adapter, plan: &LaunchPlan, pid: u32) -> Result<Opened> {
-        Ok(match platform::focus(pid) {
+        // On a Mac a browser goes on running without a window, and says nothing about it.
+        let hidden = adapter.web.is_some() && !platform::shows_window(pid);
+        Ok(match if hidden { Focus::NoWindow } else { platform::focus(pid) } {
             Focus::Shown => Opened::AlreadyOpen,
             Focus::NoWindow if adapter.hands_over => match process::ask_again(plan)? {
                 Asked::HandedOver => Opened::AlreadyOpen,
@@ -505,21 +585,30 @@ impl Engine {
         if metadata.profile(id).is_none() {
             return Err(Error::blocked(format!("{} is put away. Restore it first.", profile.label)));
         }
-        let adapter = usable(&profile.app)?;
+        let adapter = known(&profile.app)?;
         let state = self.settled_state(&profile)?;
         if let RunState::Unknown(why) = state {
             return Err(Error::blocked(why));
         }
-        let app = self.find(adapter)?;
+        let folder = self.data().profile_dir(&profile.dir)?;
+        let app = self.find(adapter, Some(&folder))?;
+        let build = adapter.build(&app);
+        // macOS asks about a new download the first time, and a copy cannot do anything until then.
+        #[cfg(target_os = "macos")]
+        if platform::is_unopened(&app.path) {
+            return Err(Error::blocked(format!(
+                "{} is new on this Mac. Open it once in the usual way and answer what macOS asks. Then try again.",
+                if adapter.web.is_some() { browser_name(&app.identifier) } else { adapter.short_name() }
+            )));
+        }
         // The list may have changed since the button was pressed, in this window or another one.
         if way == Way::Together
             && state == RunState::Stopped
-            && let Some(why) = metadata.not_together(id, adapter.revision, &app.build())
+            && let Some(why) = metadata.not_together(id, adapter.revision, &build)
         {
             return Err(Error::Skipped(why.to_owned()));
         }
         // A login that disappeared is not quietly replaced by an empty folder.
-        let folder = self.data().profile_dir(&profile.dir)?;
         if profile.last_opened.is_some() && !folder.exists() {
             return Err(Error::FolderMissing(profile.label));
         }
@@ -528,17 +617,21 @@ impl Engine {
         if let RunState::Running(pid) = state {
             return self.show(adapter, &plan, pid);
         }
+        if adapter.web.is_some() {
+            let note = dir.join(BROWSER);
+            std::fs::write(&note, &app.identifier).map_err(Error::io(&note))?;
+        }
         let started = process::start(&plan, SETTLE);
         let check = |kept| Check {
             kept,
-            app_version: app.version.clone(),
+            app_version: build.version.clone(),
             revision: adapter.revision,
             os: platform::os_version().to_owned(),
-            mark: Some(app.build().mark),
+            mark: Some(build.mark.clone()),
             at: now(),
         };
         // A changed app may bring back another account, which no folder can show.
-        let changed = profile.separation(adapter.revision, Some(&app.build())) == Separation::NeedsReview;
+        let changed = profile.separation(adapter.revision, Some(&build)) == Separation::NeedsReview;
         let started = match started {
             Ok(started) => started,
             Err(e) => {
@@ -560,11 +653,13 @@ impl Engine {
                 }
             })
         })?;
+        // The app has just taken its links for itself again.
+        let _ = self.tend_links();
         Ok(if started.kept { Opened::Started(started.pid) } else { Opened::Unconfirmed(started.pid) })
     }
 
     /// The process of a copy, looked up right before something is done to it.
-    fn running(&self, id: Uuid) -> Result<Option<(process::Proc, Profile)>> {
+    pub(crate) fn running(&self, id: Uuid) -> Result<Option<(process::Proc, Profile)>> {
         let metadata = self.metadata()?;
         let profile = metadata.profile(id).ok_or_else(missing)?;
         let table = Table::scan()?;
@@ -695,6 +790,7 @@ impl Engine {
             ..before.clone()
         };
         let old_id = old.id;
+        self.end_left_behind(&before)?;
         self.with_new_folder(|m, made| {
             let dir = self.new_folder(m, id, made)?;
             m.removing.push(Removal { profile: old, aside: None, permanently: false, begun: false });
@@ -737,6 +833,7 @@ impl Engine {
             profile.shortcut.iter().for_each(|s| remove_shortcut(s, id));
             return Ok(());
         }
+        self.end_left_behind(&profile)?;
         let aside = metadata.aside(id).cloned();
         self.store.update(|m| {
             m.profiles.retain(|p| p.id != id);
@@ -939,7 +1036,12 @@ impl Engine {
         ];
         for app in self.installed() {
             let accounts = metadata.profiles.iter().filter(|p| p.app == app.adapter.id).count();
-            let state = app.problem.unwrap_or_else(|| format!("version {}, {accounts} copies", app.build.version));
+            let version = if app.adapter.web.is_some() { "in a browser" } else { &app.build.version };
+            // Services that nobody uses would only make it long.
+            if app.adapter.web.is_some() && accounts == 0 {
+                continue;
+            }
+            let state = app.problem.unwrap_or_else(|| format!("version {version}, {accounts} copies"));
             lines.push((app.adapter.name.to_owned(), state));
         }
         Ok(lines)
@@ -950,16 +1052,25 @@ fn shortcut_name(profile: &Profile) -> Result<String> {
     Ok(known(&profile.app)?.title(&profile.label).replace(',', ""))
 }
 
-fn usable(id: &str) -> Result<&'static Adapter> {
-    let adapter = known(id)?;
-    adapter.paused.map_or(Ok(adapter), |why| Err(Error::blocked(why)))
+/// As it calls itself, from its identifier or the name of its program.
+fn browser_name(identifier: &str) -> &'static str {
+    let is = |words: &[&str]| words.iter().any(|w| identifier.eq_ignore_ascii_case(w));
+    if is(&["com.google.Chrome", "chrome.exe"]) {
+        "Google Chrome"
+    } else if is(&["com.microsoft.edgemac", "msedge.exe"]) {
+        "Microsoft Edge"
+    } else if is(&["com.brave.Browser", "brave.exe"]) {
+        "Brave"
+    } else {
+        "another browser"
+    }
 }
 
-fn known(id: &str) -> Result<&'static Adapter> {
+pub(crate) fn known(id: &str) -> Result<&'static Adapter> {
     adapter::get(id).ok_or_else(|| Error::blocked("This version of RunApart does not support that app."))
 }
 
-fn missing() -> Error {
+pub(crate) fn missing() -> Error {
     Error::NotFound("The copy".into())
 }
 

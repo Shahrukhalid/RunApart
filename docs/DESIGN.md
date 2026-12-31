@@ -47,19 +47,19 @@ A small third font has only the symbols that are used. A profile's name can be i
 
 | Style | Size | Use |
 |---|---|---|
-| `title()` | 24 Anybody | Name of the page |
-| `section()` | 17 Anybody | Apps, Profiles, dialogs |
-| `Heading` | 15 Anybody | Groups inside a page |
-| `identity()` | 15.5 strong | Names of profiles |
-| `strong()` | 14.5 strong | Main buttons, emphasis |
-| `Body`, `Button` | 14.5 | Text and controls |
-| `Small` | 13 | States, facts |
+| `title()` | 17 Anybody | Name of the page |
+| `section()` | 13.5 Anybody | Apps, Profiles, dialogs |
+| `Heading` | 13 Anybody | Groups inside a page |
+| `identity()` | 13.5 strong | Names of profiles |
+| `strong()` | 13 strong | Main buttons, emphasis |
+| `Body`, `Button` | 13.5, 13 | Text and controls |
+| `Small` | 12 | States, facts |
 
 The files in `crates/app/assets/fonts` are fixed cuts of the variable fonts, with Latin letters only: Familjen Grotesk at weight 430 (`Text`) and 640 (`Strong`), Anybody at weight 700 and width 125 (`Display`). The height of a line is set so that capitals are in its middle; words then sit in the middle of buttons without further care. Both are under the Open Font License, whose text lies beside them.
 
 ## Space and shape
 
-Distances are 4, 8, 12, 16, 24 or 32. Between the edge of the window and the panels there are 10. The rail is 68 wide, the apps 252, a profile 60 high. Buttons and fields are pills, panels have corners of 20, what lies in them 12. In a narrower window the apps show only their icons, and below that they move into the menu above the list. The smallest window is 480 × 400.
+Distances are 4, 8, 12, 14, 20 or 28. Between the edge of the window and the panels there are 8. The rail is 50 wide, the apps 206, a profile 48 high, a button 28 to 30. Buttons and fields are pills, panels have corners of 14, what lies in them 9. Nothing that is pressed is smaller than 24. In a narrower window the apps show only their icons, and below that they move into the menu above the list. The smallest window is 420 × 360.
 
 ## Behaviour
 

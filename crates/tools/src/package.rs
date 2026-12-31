@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crate::{Result, capture, run, version};
 
+const RIGHTS: &str = "packaging/macos/entitlements.plist";
 const PLIST: &str = include_str!("../../../packaging/macos/Info.plist");
 
 /// `parts`: everything, or one of the two steps between which the Windows program can be signed.
@@ -167,6 +168,7 @@ fn sign(path: &Path, signature: &Signature, runtime: bool) -> Result<()> {
         Signature::Developer(identity) => {
             if runtime {
                 words.extend(["--options".as_ref(), "runtime".as_ref()] as [&std::ffi::OsStr; 2]);
+                words.extend(["--entitlements".as_ref(), RIGHTS.as_ref()] as [&std::ffi::OsStr; 2]);
             }
             words.extend(["--timestamp".as_ref(), "--sign".as_ref(), identity.as_ref()] as [&std::ffi::OsStr; 3]);
         }
@@ -308,6 +310,14 @@ mod tests {
             "<key>CFBundleShortVersionString</key><string>@VERSION@</string>",
         ] {
             assert!(PLIST.contains(words), "{words}");
+        }
+    }
+    /// macOS only offers RunApart the kinds of links that are named here.
+    #[test]
+    fn the_app_names_every_kind_of_link() {
+        let links = runapart_core::adapter::ADAPTERS.iter().flat_map(|a| a.links);
+        for link in links {
+            assert!(PLIST.contains(&format!("        <string>{link}</string>")), "{link}");
         }
     }
 }

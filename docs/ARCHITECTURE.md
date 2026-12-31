@@ -6,7 +6,7 @@ It starts an app that is already installed once more, with another data folder.
 |---|---|
 | `crates/core` | All rules: which apps, how each gets its own folder, starting and recognising copies, the saved list |
 | `crates/app` | The window, the tray menu and `--open <id>` for shortcuts, drawn with egui |
-| `crates/setup` | The installer and the uninstaller for Windows |
+| `crates/setup` | The installer and the uninstaller for Windows. The windows of the installer are in `crates/app/src/setup.rs` |
 | `crates/update` | New versions of RunApart: finding, checking, installing, going back. [How](UPDATES.md) |
 | `crates/testkit` | A stand-in app that behaves well or badly, for the tests. Not shipped |
 | `crates/tools` | Packaging, signing, the trial of packages, release steps, licence list and the pictures of the README. Not shipped |
@@ -22,10 +22,12 @@ Everything goes through `engine::Engine`.
 | App | Own folder through |
 |---|---|
 | Claude | `--user-data-dir`, `CLAUDE_CONFIG_DIR` for Claude Code inside it |
-| Grok Build | `--user-data-dir` |
+| Cursor | `--user-data-dir` |
 | VS Code | `--user-data-dir`, `--shared-data-dir`, `COPILOT_HOME` |
 | ChatGPT | `--user-data-dir`, `CODEX_HOME`, `CODEX_ELECTRON_USER_DATA_PATH`. Its own updater is off in copies |
-| Antigravity, Antigravity IDE | Paused: the maker offers no way. See [Compatibility](COMPATIBILITY.md) |
+| Antigravity, Antigravity IDE, Kimi | `--user-data-dir` and a home folder of its own (`own_home`) |
+| DeepSeek Harness | `--user-data-dir`, `DSH_HOME` |
+| Services in a browser window (`web`) | `--user-data-dir` of the browser, `--app=` |
 
 VS Code based apps also get their own extensions folder.
 
@@ -45,7 +47,7 @@ Without proof after 25 seconds: a new copy is closed again, because it would be 
 
 ## Which program is it?
 
-`process.rs` calls a copy open only if one main process was told to use exactly its folder **and** runs from where the app is installed or where this copy was started. Process number and start time must fit too where the program cannot be read. Two processes on one folder, an unknown program, a leftover helper or a list that cannot be read give "Not sure". Nothing is shown, closed or removed then.
+`process.rs` calls a copy open only if one main process was told to use exactly its folder **and** runs from where the app is installed or where this copy was started. Process number and start time must fit too where the program cannot be read. Two processes on one folder, an unknown program, a leftover helper or a list that cannot be read give "Not sure". Some apps leave a helper running for good. If only such helpers are left for twelve seconds, and they come from the app or from the copy's own folder, the copy counts as closed (`Table::left_behind`). Nothing is shown, closed or removed then.
 
 If a window cannot be brought forward, the app is not started again. The exception is an app that hid its window in the notification area and is known to show it when asked again (`hands_over`). RunApart then checks that no second process stays.
 
@@ -56,6 +58,19 @@ If a window cannot be brought forward, the app is not started again. The excepti
 A copy belongs to the system and not to RunApart. macOS starts it for RunApart (`NSWorkspace`), and on Windows it is detached and leaves the group of processes RunApart may be in. There is no helper and no service. After a restart RunApart finds open copies by looking at what runs.
 
 If the window is closed while something is still starting, `App::leave` hides it, waits for the answers and ends then. A failure brings it back.
+
+## Links from the browser
+
+`handover.rs`. As long as an app has copies, RunApart is registered for its links (`Engine::tend_links`, looked at after every start of a copy and all the time while the window is there, because many apps take theirs back). `Link::read` lets only plain links of known apps through.
+
+- **macOS** starts or calls RunApart with an Apple event. The chosen copy gets the same event, addressed to its process.
+- **Windows** starts `RunApart.exe --link <link>`, a small window with only the question. The chosen copy gets the link by starting its app once more on the same folder, which hands it over and ends. What was registered before is kept beside it in the registry and put back.
+
+With no copy open, the normal app gets the link without a question.
+
+## The installer for Windows
+
+`setup.exe` holds the files. Started by a person, it unpacks `RunApart.exe` into a temporary folder and starts it with `--setup`: that draws the windows and starts `setup.exe /VERYSILENT` with what was chosen. Where no window can be drawn, `setup.exe` asks with a plain dialog of Windows. `/VERYSILENT`, `/DIR=` and `/TASKS=` work as before.
 
 ## New copies and signing in
 
@@ -92,5 +107,5 @@ What was not looked at yet is "Checking". When the list of programs cannot be re
 - **Claude and ChatGPT on Windows are app packages** and start through their alias, so they keep their identity.
 - **The normal app has its own Open button**, because on macOS its icon only brings forward whichever copy is open.
 - **Nothing is ended by force** without a question that says what can be lost.
-- **No undocumented tricks for logins.** A folder or variable the maker's app accepts, or none.
+- **Folders and variables only.** No app is changed and no login is touched. One exception was decided by the owner on 31 December 2026: Antigravity is told that it runs over SSH, because it then keeps its login in the copy's folder. The person is told that Google has not approved it.
 - **The person confirms the account.** RunApart could only find out by reading logins, and it never does.

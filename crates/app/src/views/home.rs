@@ -19,7 +19,6 @@ use crate::theme::{self, colors, space};
 struct Entry {
     id: String,
     name: String,
-    path: Option<std::path::PathBuf>,
     works: bool,
     count: usize,
 }
@@ -55,11 +54,11 @@ impl App {
         let Some(snap) = &self.snap else { return Vec::new() };
         let count = |id: &str| snap.metadata.profiles.iter().filter(|p| p.app == id).count();
         let mut entries: Vec<Entry> = Vec::new();
-        for i in &snap.installed {
+        // Every browser could show all of the services, so only those in use are listed.
+        for i in snap.installed.iter().filter(|i| i.adapter.web.is_none() || count(i.adapter.id) > 0) {
             entries.push(Entry {
                 id: i.adapter.id.to_owned(),
                 name: i.adapter.short_name().to_owned(),
-                path: Some(i.path.clone()),
                 works: i.problem.is_none(),
                 count: count(i.adapter.id),
             });
@@ -67,7 +66,7 @@ impl App {
         for p in &snap.metadata.profiles {
             if !entries.iter().any(|e| e.id == p.app) {
                 let name = short_name(p).to_owned();
-                entries.push(Entry { id: p.app.clone(), name, path: None, works: false, count: count(&p.app) });
+                entries.push(Entry { id: p.app.clone(), name, works: false, count: count(&p.app) });
             }
         }
         entries
@@ -75,8 +74,8 @@ impl App {
 
     fn apps_panel(&mut self, ui: &mut Ui, rect: Rect, words: bool) {
         glass::sheet(ui.painter(), rect, theme::PANEL_RADIUS, colors().panel);
-        let side = if words { 10.0 } else { 8.0 };
-        let head = Rect::from_min_size(rect.min + vec2(18.0, 6.0), vec2(rect.width() - 30.0, 50.0));
+        let side = if words { 7.0 } else { 6.0 };
+        let head = Rect::from_min_size(rect.min + vec2(14.0, 4.0), vec2(rect.width() - 22.0, 36.0));
         if words {
             parts::inside(ui, head, Layout::right_to_left(Align::Center), |ui| {
                 self.normal_apps(ui);
@@ -85,9 +84,9 @@ impl App {
                 });
             });
         }
-        let top = if words { head.bottom() + 2.0 } else { rect.top() + 10.0 };
-        let foot = Rect::from_min_max(pos2(rect.left() + 14.0, rect.bottom() - 52.0), rect.max - vec2(14.0, 14.0));
-        let above = if words { 6.0 } else { 44.0 };
+        let top = if words { head.bottom() + 2.0 } else { rect.top() + 7.0 };
+        let foot = Rect::from_min_max(pos2(rect.left() + 10.0, rect.bottom() - 40.0), rect.max - vec2(10.0, 10.0));
+        let above = if words { 6.0 } else { 34.0 };
         let middle = Rect::from_min_max(pos2(rect.left() + side, top), pos2(rect.right() - side, foot.top() - above));
         if !words {
             let place = Rect::from_min_max(pos2(rect.left(), middle.bottom()), pos2(rect.right(), foot.top()));
@@ -95,9 +94,9 @@ impl App {
         }
         parts::inside(ui, middle, Layout::top_down(Align::Min), |ui| {
             egui::ScrollArea::vertical().id_salt("apps").auto_shrink(false).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.spacing_mut().item_spacing.y = 2.0;
                 let total = self.snap.as_ref().map_or(0, |s| s.metadata.profiles.len());
-                let all = Entry { id: String::new(), name: "All apps".into(), path: None, works: true, count: total };
+                let all = Entry { id: String::new(), name: "All apps".into(), works: true, count: total };
                 self.app_line(ui, all, words);
                 self.entries().into_iter().for_each(|entry| self.app_line(ui, entry, words));
             });
@@ -119,22 +118,22 @@ impl App {
         let on = if all { self.app.is_none() } else { self.app.as_deref() == Some(entry.id.as_str()) };
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), theme::APP_ROW), Sense::click());
         chosen_ground(ui, rect, on, glass::warmth(ui, &response));
-        let middle = if words { rect.left() + 29.0 } else { rect.center().x };
+        let middle = if words { rect.left() + 21.0 } else { rect.center().x };
         let at = pos2(middle, rect.center().y);
         if all {
-            let font = theme::font(24.0, egui::FontFamily::Proportional);
+            let font = theme::font(18.0, egui::FontFamily::Proportional);
             ui.painter().text(at, Align2::CENTER_CENTER, ph::SQUARES_FOUR, font, p.ink);
         } else {
-            let picture = entry.path.as_ref().and_then(|path| self.icon(path));
-            parts::paint_app_icon(ui, Rect::from_center_size(at, vec2(34.0, 34.0)), picture, &entry.name);
+            let art = self.art_of(&entry.id);
+            parts::paint_app_icon(ui, Rect::from_center_size(at, vec2(24.0, 24.0)), art, &entry.name);
         }
         if words {
             let ink = if entry.works { p.ink } else { p.muted };
             let count = if all { String::new() } else { entry.count.to_string() };
-            let font = theme::font(15.0, egui::FontFamily::Proportional);
-            let right = rect.right_center() - vec2(14.0, 0.0);
+            let font = theme::font(13.5, egui::FontFamily::Proportional);
+            let right = rect.right_center() - vec2(11.0, 0.0);
             let taken = ui.painter().text(right, Align2::RIGHT_CENTER, count, font.clone(), p.muted).width();
-            let place = Rect::from_min_max(pos2(at.x + 29.0, rect.top()), pos2(right.x - taken - 8.0, rect.bottom()));
+            let place = Rect::from_min_max(pos2(at.x + 21.0, rect.top()), pos2(right.x - taken - 8.0, rect.bottom()));
             parts::inside(ui, place, Layout::left_to_right(Align::Center), |ui| {
                 ui.add(Label::new(RichText::new(&entry.name).font(font).color(ink)).truncate());
             });
@@ -155,15 +154,15 @@ impl App {
     /// The apps as the person always uses them. On a Mac their own icons only bring forward whatever
     /// copy is open, so this is the sure way to them.
     fn normal_apps(&mut self, ui: &mut Ui) {
-        let usable: Vec<Installed> =
-            self.snap.iter().flat_map(|s| s.installed.clone()).filter(|i| i.problem.is_none()).collect();
+        let own = |i: &Installed| i.problem.is_none() && i.adapter.web.is_none();
+        let usable: Vec<Installed> = self.snap.iter().flat_map(|s| s.installed.clone()).filter(own).collect();
         if usable.is_empty() {
             return;
         }
         let button = parts::icon_button(ui, ph::STACK, "Your normal apps");
         parts::tag(&button, "normal-apps");
         egui::Popup::menu(&button).accessible_name("Your normal apps").show(|ui| {
-            ui.set_width(236.0);
+            ui.set_width(210.0);
             ui.spacing_mut().item_spacing.y = 1.0;
             parts::small(ui, "Your normal apps, outside RunApart");
             ui.add_space(2.0);
@@ -189,7 +188,7 @@ impl App {
         glass::sheet(ui.painter(), rect, theme::PANEL_RADIUS, colors().panel);
         let Some(snap) = &self.snap else { return };
         let total = snap.metadata.profiles.len();
-        let head = Rect::from_min_size(rect.min + vec2(20.0, 6.0), vec2(rect.width() - 34.0, 50.0));
+        let head = Rect::from_min_size(rect.min + vec2(16.0, 4.0), vec2(rect.width() - 26.0, 36.0));
         parts::inside(ui, head, Layout::right_to_left(Align::Center), |ui| {
             if total > 0 || self.sections()[3].1 > 0 {
                 self.view_menu(ui, room);
@@ -204,8 +203,8 @@ impl App {
                 ui.add(Label::new(theme::text(title, theme::section())).truncate());
             });
         });
-        let foot = if total > 0 { 58.0 } else { 10.0 };
-        let body = Rect::from_min_max(pos2(rect.left() + 10.0, head.bottom() + 2.0), rect.max - vec2(10.0, foot));
+        let foot = if total > 0 { 42.0 } else { 8.0 };
+        let body = Rect::from_min_max(pos2(rect.left() + 8.0, head.bottom() + 2.0), rect.max - vec2(8.0, foot));
         parts::inside(ui, body, Layout::top_down(Align::Min), |ui| {
             egui::ScrollArea::vertical().id_salt("profiles").auto_shrink(false).show(ui, |ui| {
                 egui::Frame::new().inner_margin(Margin::symmetric(8, 0)).show(ui, |ui| {
@@ -217,9 +216,9 @@ impl App {
         });
         if total > 0 {
             let line = pos2(rect.left(), rect.bottom() - foot + 1.0);
-            let across = egui::Rangef::new(rect.left() + 20.0, rect.right() - 20.0);
+            let across = egui::Rangef::new(rect.left() + 16.0, rect.right() - 16.0);
             ui.painter().hline(across, line.y, Stroke::new(1.0, colors().divider));
-            let foot = Rect::from_min_max(line + vec2(20.0, 2.0), rect.max - vec2(14.0, 2.0));
+            let foot = Rect::from_min_max(line + vec2(16.0, 1.0), rect.max - vec2(10.0, 1.0));
             parts::inside(ui, foot, Layout::right_to_left(Align::Center), |ui| self.foot(ui, total));
         }
     }
@@ -233,10 +232,6 @@ impl App {
         self.notices(ui, &away);
         self.lines(ui);
         self.updates(ui);
-        let some = self.snap.as_ref().is_some_and(|s| !s.installed.is_empty());
-        if !some && total == 0 && away.is_empty() {
-            return self.nothing_installed(ui);
-        }
         if self.section == Section::Away {
             return self.away_list(ui);
         }
@@ -252,12 +247,12 @@ impl App {
     /// Which profiles, from which app where there is no panel for that, and in which order.
     fn view_menu(&mut self, ui: &mut Ui, room: Room) {
         let now = if self.section == Section::All { "All" } else { self.section.name() };
-        let button = parts::sized(ui, true, &format!("{now}   {}", ph::CARET_DOWN), vec2(92.0, 34.0));
+        let button = parts::sized(ui, true, &format!("{now}   {}", ph::CARET_DOWN), vec2(76.0, 28.0));
         parts::name(&button, Role::Button, &format!("Show and sort. Now {now}"));
         parts::tag(&button, "view");
         let entries = if room.apps == Apps::Menu { self.entries() } else { Vec::new() };
         egui::Popup::menu(&button).accessible_name("Show and sort").show(|ui| {
-            ui.set_width(220.0);
+            ui.set_width(196.0);
             ui.spacing_mut().item_spacing.y = 1.0;
             for (section, count) in self.sections() {
                 let words = if count > 0 { format!("{}, {count}", section.name()) } else { section.name().to_owned() };
@@ -312,7 +307,7 @@ impl App {
     fn foot(&mut self, ui: &mut Ui, total: usize) {
         let ready = if self.section == Section::All { self.ready_here() } else { Vec::new() };
         if ready.len() > 1 {
-            let button = parts::sized(ui, true, &format!("{}  Open all", ph::PLAY), vec2(118.0, 36.0));
+            let button = parts::sized(ui, true, &format!("{}  Open all", ph::PLAY), vec2(98.0, 28.0));
             parts::name(&button, Role::Button, &format!("Open {} ready profiles", ready.len()));
             parts::tag(&button, "open-ready");
             if button.clicked() {
@@ -337,7 +332,7 @@ impl App {
     fn first_steps(&mut self, ui: &mut Ui) {
         ui.add_space(space::L);
         ui.vertical_centered(|ui| {
-            ui.set_max_width(420.0);
+            ui.set_max_width(560.0);
             ui.add(Label::new(theme::text("Several accounts, side by side", theme::section())).wrap());
             let words = "Choose an app and how many copies you want. Each has its own window and its own login.";
             parts::muted(ui, words);
@@ -345,7 +340,7 @@ impl App {
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 let mut new = self.first.take().or_else(|| self.first_choice());
                 if let Some(form) = &mut new
-                    && self.new_form(ui, form)
+                    && self.new_form(ui, form, 360.0)
                     && let Some(id) = self.installed(&form.app).map(|i| i.adapter.id)
                 {
                     self.counts.insert(id, form.count.clone());
@@ -358,7 +353,15 @@ impl App {
 
     /// For one app: how many new copies, and the normal app.
     fn app_strip(&mut self, ui: &mut Ui) {
-        let Some(app) = self.app.as_deref().and_then(|id| self.installed(id)).cloned() else { return };
+        let Some(chosen) = self.app.as_deref().and_then(adapter::get) else { return };
+        let Some(app) = self.installed(chosen.id).cloned() else {
+            // Its profiles say it themselves.
+            if self.accounts_of(chosen.id).is_empty() {
+                self.missing_note(ui, chosen);
+                ui.add_space(space::S);
+            }
+            return;
+        };
         let (id, name) = (app.adapter.id, app.adapter.name);
         if let Some(problem) = &app.problem {
             parts::note(ui, Tone::Warn, problem);
@@ -366,28 +369,28 @@ impl App {
             return;
         }
         let creating = self.is_creating(id);
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
-        ui.painter().rect_filled(rect, 16, colors().note);
-        glass::edge(ui.painter(), rect, 16);
-        let inner = rect.shrink2(vec2(10.0, 9.0));
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
+        ui.painter().rect_filled(rect, 10, colors().note);
+        glass::edge(ui.painter(), rect, 10);
+        let inner = rect.shrink2(vec2(7.0, 6.0));
         let mut go = false;
         parts::inside(ui, inner, Layout::left_to_right(Align::Center), |ui| {
             let text = self.counts.entry(id).or_insert_with(|| "1".into());
-            go = parts::number_box(ui, text, MOST_COPIES, &format!("Copies of {name}"), 112.0);
+            go = parts::number_box(ui, text, MOST_COPIES, &format!("Copies of {name}"), 96.0);
             let count = parts::number_in(text, MOST_COPIES);
             let label = match count {
                 _ if creating => "Making…".to_owned(),
                 1 => "Open new copy".to_owned(),
                 n => format!("Open {n} new copies"),
             };
-            let button = parts::tonal(ui, !creating, &label, vec2(0.0, 36.0));
+            let button = parts::tonal(ui, !creating, &label, vec2(0.0, 30.0));
             parts::name(&button, Role::Button, &format!("{label} of {name}"));
             parts::tag(&button, format!("new.{id}"));
             go |= button.clicked();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let shown = self.normal_shown(id);
                 let word = if shown == Shown::Open { "Show normal app" } else { "Open normal app" };
-                if ui.available_width() > 130.0 {
+                if ui.available_width() > 130.0 && app.adapter.web.is_none() {
                     let button = parts::quiet(ui, word);
                     parts::name(&button, Role::Button, &format!("{} your normal {name}", &word[..4]));
                     parts::tag(&button, "strip.normal");

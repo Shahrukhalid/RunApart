@@ -19,8 +19,19 @@ use linux as imp;
 
 pub use imp::{
     app_icon, ask_to_close, create_shortcut, focus, has_window, home_dir, local_data_dir, locate, opens_at_login,
-    reduce_motion, reduce_transparency, reveal, set_open_at_login, short_data_dir, signed_by, signer, spawn,
+    reduce_motion, reduce_transparency, return_links, reveal, set_open_at_login, short_data_dir, shows_window,
+    signed_by, signer, spawn, take_links, takes_links,
 };
+
+/// Who gets the links of an app at the moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Taken {
+    /// RunApart, which asks which copy they are for.
+    Ours,
+    /// Windows asks the person the next time, and RunApart is one of the answers.
+    Asks,
+    Others,
+}
 
 /// What came of the wish to see a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,10 +45,13 @@ pub enum Focus {
 
 #[cfg(windows)]
 pub use imp::{
-    INSTALLED_ENTRY, clear_ground, has_backdrop, is_installed_in, known_folder, note_version, windows_build, write_link,
+    INSTALLED_ENTRY, clear_ground, has_backdrop, is_installed_in, known_folder, note_version, return_all_links,
+    tell_windows, windows_build, write_link,
 };
 #[cfg(target_os = "macos")]
-pub use imp::{behind_content, is_old_shortcut, profile_of_shortcut, shortcut_target};
+pub use imp::{
+    behind_content, is_old_shortcut, is_unopened, on_links, profile_of_shortcut, send_link, shortcut_target,
+};
 
 pub fn os_and_arch() -> (&'static str, &'static str) {
     (std::env::consts::OS, std::env::consts::ARCH)
@@ -61,7 +75,7 @@ pub fn memory() -> Option<(u64, u64)> {
 /// decide which account is used, and switches that change how these apps start.
 pub fn must_not_inherit(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
-    const PREFIXES: [&str; 10] = [
+    const PREFIXES: [&str; 15] = [
         "COPILOT_",
         "CLAUDE",
         "ANTHROPIC_",
@@ -72,6 +86,11 @@ pub fn must_not_inherit(name: &str) -> bool {
         "CURSOR_",
         "VSCODE_",
         "ELECTRON_",
+        "KIMI_",
+        "DSH_",
+        "DEEPSEEK_",
+        "GROK_",
+        "XAI_",
     ];
     const EXACT: [&str; 5] = ["CHROME_USER_DATA_DIR", "NODE_OPTIONS", "GOOGLE_API_KEY", "GITHUB_TOKEN", "GH_TOKEN"];
     PREFIXES.iter().any(|p| name.starts_with(p)) || EXACT.contains(&name.as_str())

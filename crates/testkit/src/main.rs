@@ -13,6 +13,9 @@
 //! - `inert`: writes nothing at all and goes away after a few seconds.
 //! - `busy`: like `honest`, and does not quit when asked to.
 //!
+//! A link that `polite` is started with, or gets from macOS, goes into `links` in the folder of the
+//! one that is open there.
+//!
 //! Every start adds a line to `starts` beside the program. A test that expects a refusal checks
 //! that the program did run, so a start that failed for another reason does not pass for one.
 
@@ -28,6 +31,7 @@ fn main() {
         behave();
         std::process::exit(0);
     });
+    runapart_core::platform::on_links(Box::new(|link| note_link(&given().expect("its own folder"), &link)));
     let main_thread = objc2::MainThreadMarker::new().expect("main thread");
     objc2_app_kit::NSApplication::sharedApplication(main_thread).run();
 }
@@ -37,6 +41,17 @@ fn main() {
     behave();
 }
 
+/// The folder for windows it was started with.
+fn given() -> Option<PathBuf> {
+    std::env::args().skip(1).find_map(|a| a.strip_prefix("--user-data-dir=").map(PathBuf::from))
+}
+
+/// A link that came from the browser.
+fn note_link(data: &std::path::Path, link: &str) {
+    let list = std::fs::OpenOptions::new().create(true).append(true).open(data.join("links"));
+    writeln!(list.expect("list of links"), "{link}").expect("write");
+}
+
 fn behave() {
     let exe = std::env::current_exe().expect("own path");
     let name = exe.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_owned();
@@ -44,7 +59,7 @@ fn behave() {
     // Beside the program, or beside the .app bundle on macOS.
     let normal =
         exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).unwrap_or(&exe).with_file_name("normal");
-    let given = std::env::args().skip(1).find_map(|a| a.strip_prefix("--user-data-dir=").map(PathBuf::from));
+    let given = given();
     let told = |variable: &str| std::env::var_os(variable).map(PathBuf::from);
     // ChatGPT keeps its login in a second folder. Claude keeps it with its windows, and has the
     // second one for the tool inside it.
@@ -80,6 +95,9 @@ fn behave() {
         std::fs::create_dir_all(dir).expect("folder");
         let file = std::fs::File::create(dir.join("lock")).expect("lock file");
         if file.try_lock().is_err() {
+            if let Some(link) = std::env::args().next_back().filter(|a| a.contains("://")) {
+                note_link(dir, &link);
+            }
             std::process::exit(0);
         }
         file

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use eframe::egui::Context;
 use runapart_core::engine::{Closed, Draft, Engine, Installed, Look, Opened, Way, memory_is_short};
+use runapart_core::handover::{Link, Receivers};
 use runapart_core::icon_file::Picture;
 use runapart_core::model::{Metadata, Profile, Settings, SignIn};
 use runapart_core::platform;
@@ -43,6 +44,9 @@ pub enum Event {
     /// Not opened, because there is too little memory left: which ones, and how much there is.
     Held(Vec<Uuid>, u64),
     NormalOpened(&'static str, Result<Opened>),
+    /// A link from the browser, and who could be meant by it.
+    LinkCame(Link, Result<Receivers>),
+    PassedOn(Result<()>),
     Closed(Uuid, Result<Closed>),
     Ended(Uuid, Result<()>),
     SignInSaved(Uuid, Result<()>),
@@ -200,6 +204,8 @@ impl Jobs {
         self.run(0, |engine, reply| {
             loop {
                 reply.look(engine);
+                // An app that was started meanwhile has taken its links back.
+                let _ = engine.tend_links();
                 let focused = reply.ctx.input(|i| i.focused);
                 std::thread::sleep(Duration::from_secs(if focused { 3 } else { 12 }));
             }
@@ -310,6 +316,17 @@ impl Jobs {
         });
     }
 
+    pub fn receivers(&self, op: u64, link: Link) {
+        self.run(op, move |engine, reply| {
+            let who = engine.receivers(&link);
+            reply.tell(Event::LinkCame(link, who));
+        });
+    }
+
+    pub fn pass_on(&self, op: u64, link: Link, to: Option<Uuid>) {
+        self.run(op, move |engine, reply| reply.tell(Event::PassedOn(engine.pass_on(&link, to))));
+    }
+
     pub fn close(&self, op: u64, id: Uuid) {
         self.run(op, move |engine, reply| {
             let result = engine.close(id);
@@ -365,6 +382,7 @@ impl Jobs {
             // First, so the list that follows is no longer overruled by what was asked for.
             reply.tell(Event::SettingsSaved(result));
             reply.loaded(engine);
+            let _ = engine.tend_links();
         });
     }
 

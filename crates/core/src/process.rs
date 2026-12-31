@@ -117,6 +117,20 @@ impl Table {
         }
     }
 
+    /// What a closed copy left running: programs that name its folder or lie in it, and that come
+    /// from there or from the app itself. Nothing at all when anything else is involved.
+    pub fn left_behind(&self, folder: &Path, record: Option<&RunRecord>, app: &[PathBuf]) -> Vec<Proc> {
+        let started_by_us = |p: &Proc| record.is_some_and(|r| r.pid == p.pid && r.start == p.start);
+        let from = |p: &Proc, place: &Path| p.exe.as_deref().is_some_and(|exe| lies_in(exe, place));
+        let using = |p: &&Proc| mentions_dir(p, folder) || from(p, folder);
+        let all: Vec<&Proc> = self.procs.iter().filter(using).collect();
+        let harmless = |p: &&Proc| {
+            let known = from(p, folder) || app.iter().any(|place| from(p, place));
+            known && !started_by_us(p) && !(is_main(p) && given_dirs(p).next().is_some())
+        };
+        if all.iter().all(harmless) { all.into_iter().cloned().collect() } else { Vec::new() }
+    }
+
     /// For tests that are not about which program it is.
     #[cfg(test)]
     pub fn state(&self, data_dir: &Path, record: Option<&RunRecord>) -> RunState {
@@ -186,6 +200,10 @@ fn mentions_dir(p: &Proc, dir: &Path) -> bool {
             if cfg!(windows) { a.to_lowercase().contains(&dir.to_lowercase()) } else { a.contains(dir) }
         })
     })
+}
+
+fn lies_in(file: &Path, folder: &Path) -> bool {
+    file.ancestors().skip(1).any(|above| same_path(above, folder))
 }
 
 pub fn same_path(a: &Path, b: &Path) -> bool {
@@ -474,6 +492,25 @@ mod tests {
         let after = Table::from_procs(vec![main_on(9, 12, "/app/x")]);
         let record = RunRecord { pid: 8, start: 10 };
         assert_eq!(after.state_of(dir, Some(&record), &["/app/x".into()]), RunState::Running(9));
+    }
+
+    #[test]
+    fn helpers_of_a_closed_copy_are_told_from_everything_else() {
+        let (folder, app) = (Path::new("/data/p/aaa"), ["/Applications/X.app".into()]);
+        let program = |pid, exe: &str, args: &[&str]| Proc { exe: Some(exe.into()), ..proc(pid, 5, args) };
+        let own = program(1, "/data/p/aaa/h/.x/bin/bridge", &["bridge", "run"]);
+        let helper = program(2, "/Applications/X.app/Contents/MacOS/node", &["node", "/data/p/aaa/d/agent"]);
+        let other_copy = program(3, "/Applications/X.app/Contents/MacOS/X", &["X", "--user-data-dir=/data/p/bbb/d"]);
+        let left = |procs: &[&Proc]| {
+            let table = Table::from_procs(procs.iter().map(|p| (*p).clone()).collect());
+            table.left_behind(folder, Some(&RunRecord { pid: 9, start: 5 }), &app).len()
+        };
+        assert_eq!(left(&[&own, &helper, &other_copy]), 2);
+        assert_eq!(left(&[&other_copy]), 0);
+        // With the copy itself open, or a stranger at work in its folder, nothing is touched.
+        assert_eq!(left(&[&own, &main_on(4, 5, "/Applications/X.app/Contents/MacOS/X")]), 0);
+        assert_eq!(left(&[&helper, &program(5, "/usr/bin/tail", &["tail", "/data/p/aaa/d/log"])]), 0);
+        assert_eq!(left(&[&own, &program(9, "/Applications/X.app/Contents/MacOS/X", &["/data/p/aaa/d"])]), 0);
     }
 
     /// From the review of 0.3.0.

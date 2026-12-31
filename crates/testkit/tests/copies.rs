@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use runapart_core::engine::{Closed, Draft, Opened};
+use runapart_core::handover::{Link, Receivers};
 use runapart_core::model::{AppIdentity, Packaging, Profile, Separation, SignIn, Why};
 use runapart_core::paths::DataRoot;
 use runapart_core::process::{self, RunState, Table};
@@ -425,11 +426,64 @@ fn a_folder_from_the_bin_works_in_a_new_copy() {
 }
 
 #[test]
-fn paused_and_unknown_apps_get_no_copies() {
+fn unknown_apps_get_no_copies() {
     let desk = desk("honest");
-    for app in ["google-antigravity-app", "google-antigravity-ide", "something-else"] {
-        assert!(matches!(desk.engine.create_next(app), Err(Error::Blocked(_))), "{app}");
+    assert!(matches!(desk.engine.create_next("something-else"), Err(Error::Blocked(_))));
+}
+
+/// A link from the browser goes to the copy that the person chose, and to no other.
+#[test]
+fn a_link_reaches_exactly_the_chosen_copy() {
+    let desk = desk("polite");
+    let accounts = [desk.add_to(OTHER), desk.add_to(OTHER), desk.add_to(OTHER)];
+    let strange = desk.add();
+    let link = Link::read("claude://login/callback?code=example&state=1").unwrap();
+    assert_eq!(
+        desk.engine.receivers(&link).unwrap(),
+        Receivers { copies: vec![], normal: Some(desk.other.path.clone()) }
+    );
+    for account in &accounts[..2] {
+        assert!(matches!(desk.engine.open(account.id).unwrap(), Opened::Started(_)));
     }
+    desk.engine.set_sign_in(accounts[1].id, SignIn::Confirmed).unwrap();
+    // The one that still waits for its sign-in comes first. The closed one is no choice at all.
+    let copies = vec![accounts[0].id, accounts[1].id];
+    assert_eq!(desk.engine.receivers(&link).unwrap().copies, copies);
+
+    let pids = accounts.clone().map(|a| desk.pid(&a));
+    desk.engine.pass_on(&link, Some(accounts[0].id)).unwrap();
+    let links = |p: &Profile| std::fs::read_to_string(desk.dir(p).join("d/links")).unwrap_or_default();
+    let begin = std::time::Instant::now();
+    while links(&accounts[0]).is_empty() && begin.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(links(&accounts[0]), "claude://login/callback?code=example&state=1\n");
+    assert_eq!(links(&accounts[1]), "");
+    assert_eq!(accounts.clone().map(|a| desk.pid(&a)), pids, "nothing else was opened or closed");
+    assert!(desk.engine.pass_on(&link, Some(accounts[2].id)).is_err(), "it is closed");
+    assert!(desk.engine.pass_on(&link, Some(strange.id)).is_err(), "it is another app");
+}
+
+/// What one browser wrote into a folder, another one never opens.
+#[test]
+fn a_service_stays_with_the_browser_that_made_its_folder() {
+    let desk = desk("honest");
+    let with = |name: &str| {
+        let browser = AppIdentity { identifier: name.into(), ..desk.app.clone() };
+        desk.engine.clone().with_stand_in("web-grok", browser)
+    };
+    let first = with("com.google.Chrome");
+    let copy = first.create_next("web-grok").unwrap();
+    // The stand-in keeps its login elsewhere, but the window's folder is all that counts here.
+    assert!(matches!(first.open(copy.id).unwrap(), Opened::Started(_)));
+    desk.close(&copy);
+    let why = with("com.microsoft.edgemac").open(copy.id).unwrap_err().to_string();
+    assert!(why.contains("Google Chrome"), "{why}");
+    let saved = desk.saved(&copy);
+    let app = runapart_core::adapter::get("web-grok").unwrap();
+    let newer = AppIdentity { version: "2.0".into(), ..desk.app.clone() };
+    assert_eq!(saved.separation(app.revision, Some(&app.build(&newer))), Separation::Verified, "browsers change often");
+    assert!(first.open_normal("web-grok").is_err());
 }
 
 /// The build machines ask for it by name.

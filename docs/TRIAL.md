@@ -18,6 +18,14 @@ Once on a Mac, once on Windows 11. Tick a line only when you saw it yourself.
 - [ ] Sign out of A in its window. B and your normal app stay signed in
 - [ ] Remove the first profile. The second and your normal app still work
 
+**The same for each other app you use**: Antigravity, Cursor, Kimi, DeepSeek, Grok, Perplexity
+
+**Signing in with the browser**
+
+- [ ] Two copies of Claude are open, and your normal one. Sign in to the second with the browser. RunApart asks which one it is for. The second is signed in, the others are as before
+- [ ] On Windows with Claude from the current installer: Windows asks which app opens the link. RunApart is among them
+- [ ] Put away all copies of Claude. A sign-in to your normal Claude works without a question
+
 **The rest**
 
 - [ ] A shortcut on the desktop opens the right account

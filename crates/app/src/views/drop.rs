@@ -49,10 +49,7 @@ impl App {
         }
         let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let words = match known(&name) {
-            Some(app) if app.paused.is_some() => app.paused.unwrap_or_default().to_owned(),
-            Some(app) => {
-                format!("Install {} first, for example in the Applications folder. Then it appears here.", app.name)
-            }
+            Some(app) => app.missing(),
             None => format!("RunApart does not support {name} yet. You can ask for it under Add app."),
         };
         self.say(Tone::Info, words);

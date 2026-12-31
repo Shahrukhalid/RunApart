@@ -1,3 +1,6 @@
+mod links;
+pub use links::{on_links, return_links, send_link, take_links, takes_links};
+
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -53,17 +56,30 @@ fn all_apps() -> Vec<(PathBuf, crate::bundle::BundleInfo)> {
 /// Where each app was last time. Looked at first, so the folders are only searched when an app has
 /// moved or is new.
 static PLACES: Mutex<BTreeMap<&'static str, PathBuf>> = Mutex::new(BTreeMap::new());
+/// Bundles that were not there, and when that was seen. Many entries share the same few browsers.
+static ABSENT: Mutex<BTreeMap<&'static str, std::time::Instant>> = Mutex::new(BTreeMap::new());
 
-/// Looks for the app in the Applications folders and reads what it is. Never runs it.
-pub fn locate(adapter: &Adapter) -> Option<AppIdentity> {
-    let want = adapter.mac?.bundle;
+/// Looks for the app in the Applications folders and reads what it is. Never runs it. A service on
+/// the web can have several browsers, best one first.
+pub fn locate(adapter: &Adapter) -> Vec<AppIdentity> {
+    adapter.mac.iter().filter_map(|m| find(m.bundle)).collect()
+}
+
+fn find(want: &'static str) -> Option<AppIdentity> {
     let mut places = PLACES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let known = places.get(want).cloned();
     let there = known.and_then(|p| crate::bundle::read(&p).ok().map(|info| (p, info)));
     let (path, info) = match there.filter(|(_, info)| info.identifier == want) {
         Some(found) => found,
         None => {
-            let found = all_apps().into_iter().find(|(_, info)| info.identifier == want)?;
+            let mut absent = ABSENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if absent.get(want).is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
+                return None;
+            }
+            let Some(found) = all_apps().into_iter().find(|(_, info)| info.identifier == want) else {
+                absent.insert(want, std::time::Instant::now());
+                return None;
+            };
             places.insert(want, found.0.clone());
             found
         }
@@ -170,10 +186,42 @@ pub fn focus(pid: u32) -> super::Focus {
     }
 }
 
+/// Whether macOS still has to ask about an app that was downloaded, which it does the first time
+/// somebody opens it. The answer is a mark in a note that the system keeps at the app.
+pub fn is_unopened(app: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    const APPROVED: u32 = 0x40;
+    let Ok(path) = std::ffi::CString::new(app.as_os_str().as_bytes()) else { return false };
+    let mut note = [0_u8; 128];
+    // SAFETY: both texts end with a zero, and the buffer is given with its size.
+    let size = unsafe {
+        libc::getxattr(path.as_ptr(), c"com.apple.quarantine".as_ptr(), note.as_mut_ptr().cast(), note.len(), 0, 0)
+    };
+    let Ok(size) = usize::try_from(size) else { return false };
+    let text = String::from_utf8_lossy(&note[..size.min(note.len())]).into_owned();
+    text.split(';').next().and_then(|flags| u32::from_str_radix(flags, 16).ok()).is_some_and(|f| f & APPROVED == 0)
+}
+
 /// Shows a folder in the Finder.
 pub fn reveal(folder: &Path) -> Result<()> {
     let shown = Command::new("/usr/bin/open").arg("-R").arg(folder).status().map_err(Error::io(folder))?;
     if shown.success() { Ok(()) } else { Err(Error::launch("The Finder did not open the folder.")) }
+}
+
+/// Whether a program shows a window anywhere, also on another desktop. The list says nothing about
+/// what is in them, so macOS asks for no permission.
+pub fn shows_window(pid: u32) -> bool {
+    use objc2_core_foundation::{CFDictionary, CFNumber, CFString};
+    use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowLayer, kCGWindowOwnerPID};
+    let Some(all) = CGWindowListCopyWindowInfo(CGWindowListOption::ExcludeDesktopElements, 0) else { return true };
+    // SAFETY: the system documents this list as dictionaries with texts as keys.
+    let all = unsafe { all.cast_unchecked::<CFDictionary<CFString, objc2_core_foundation::CFType>>() };
+    all.iter().any(|window| {
+        let number = |key: &CFString| window.get(key).and_then(|v| v.downcast::<CFNumber>().ok()?.as_i64());
+        // SAFETY: both are constants of the system.
+        let (owner, layer) = unsafe { (kCGWindowOwnerPID, kCGWindowLayer) };
+        number(owner) == Some(i64::from(pid)) && number(layer) == Some(0)
+    })
 }
 
 pub fn ask_to_close(pid: u32) -> bool {
@@ -379,6 +427,18 @@ mod tests {
         std::fs::remove_file(program.with_file_name(LAUNCHER)).unwrap();
         assert!(create_shortcut_in(&tmp.path().join("other"), "X", &program, id).is_err());
         assert!(!tmp.path().join("other/X.app").exists());
+    }
+
+    #[test]
+    fn a_new_download_is_known_until_it_was_opened() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(!is_unopened(tmp.path()) && !is_unopened(&tmp.path().join("missing")));
+        for (note, new) in [("0083;65a0;Browser;x", true), ("01c3;65a0;Browser;x", false)] {
+            let done =
+                Command::new("/usr/bin/xattr").args(["-w", "com.apple.quarantine", note]).arg(tmp.path()).status();
+            assert!(done.unwrap().success());
+            assert_eq!(is_unopened(tmp.path()), new, "{note}");
+        }
     }
 
     /// Those of versions up to 0.3.1, and apps that only look alike.

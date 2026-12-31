@@ -11,7 +11,7 @@
 </picture>
 </p>
 
-# RunApart
+<h1 align="center"><img src="docs/readme/logo.svg" alt="" width="52" align="absmiddle"> RunApart</h1>
 
 **Open as many copies of Claude, ChatGPT and similar desktop apps as you like, at the same time. Each copy keeps its data in its own folder, so you can sign in to another account in each.**
 
@@ -20,7 +20,7 @@
 | Your computer | File | |
 |---|---|---|
 | **Mac** with Apple chip, macOS 12 or later | [**Download for Mac** (.dmg)](https://github.com/nexonic-technologies/RunApart/releases/latest/download/RunApart-macos-apple-silicon.dmg) | Drag RunApart to Applications |
-| **Windows** 10 (22H2) or 11, 64-bit | [**Download for Windows** (setup)](https://github.com/nexonic-technologies/RunApart/releases/latest/download/RunApart-windows-x64-setup.exe) | Installs for you only, without administrator rights |
+| **Windows** 10 (22H2) or 11, 64-bit | [**Download for Windows** (setup)](https://github.com/nexonic-technologies/RunApart/releases/latest/download/RunApart-windows-x64-setup.exe) | A few clicks, with a desktop shortcut. For you only, without administrator rights |
 | **Windows**, without installing | [**Portable** (.zip)](https://github.com/nexonic-technologies/RunApart/releases/latest/download/RunApart-windows-x64-portable.zip) | Unpack and start |
 
 The first start needs [one extra click](#install), because the downloads are not signed yet. All versions: [Releases](https://github.com/nexonic-technologies/RunApart/releases).
@@ -47,7 +47,7 @@ These apps normally give you one window with one account. RunApart starts the ap
 </p>
 
 1. **Choose how many.** Click **New profile**, pick an app, use − and + or type the number, then click **Open new copy**.
-2. **Sign in** to the new window and click **I am signed in**. The next copy opens then, so accounts do not get mixed up on the way. If a window shows the wrong account, click **Wrong account** and the others wait.
+2. **Sign in** to the new window. Your browser opens for it as usual. At the end RunApart asks **which window it is for**, so the login never lands in the wrong one. Then click **I am signed in**. The next copy opens then, so accounts do not get mixed up on the way. If a window shows the wrong account, click **Wrong account** and the others wait.
 3. **Open all** next time. Profiles that you confirmed and that were seen using their own folder start together, one after another.
 
 **Then close RunApart if you like.** The copies you opened are ordinary windows of their own app. They stay open, and nothing of RunApart keeps running in the background.
@@ -72,7 +72,7 @@ Copies get names like Claude 2 and Claude 3. Rename them as you like, for exampl
 | One window at a time | Claude and ChatGPT side by side, several of each |
 | Trying another account means signing out of your main one | Your normal app stays exactly as it was |
 
-This is how it looks on a real Mac, light and dark. The colours come from the wallpaper behind it:
+This is how it looks on a real Mac, light and dark, with two copies of Claude, one of ChatGPT and one of DeepSeek open:
 
 ![RunApart on a Mac in the light and in the dark theme. The apps are on the left with their number of profiles, the profiles beside them with their state and a button to open each.](docs/on-a-mac.jpg)
 
@@ -82,22 +82,28 @@ This is how it looks on a real Mac, light and dark. The colours come from the wa
 |---|---|---|
 | Claude | Yes | Yes, from the current or the earlier installer |
 | ChatGPT | Yes | Yes, from the Microsoft Store |
-| Grok Build (Cursor) | Yes | Yes |
+| Google Antigravity, Antigravity IDE | Yes | Yes |
+| Cursor, now also called Grok Build | Yes | Yes |
 | VS Code | Yes | Yes |
 | Devin Desktop, before Windsurf | Yes | Yes |
+| Kimi | Yes | Yes |
+| DeepSeek Harness | Yes | Yes |
 | Poe | Yes | Yes |
-| Antigravity, Antigravity IDE | Not for now | Not for now |
 
-Google keeps one Antigravity login for the whole computer and has no option to give a copy its own. Until there is one, RunApart does not open copies of it. Copies you made before stay in the list with their data.
+**These have no official desktop app that can be opened several times.** RunApart opens them in a window of their own through Google Chrome, Microsoft Edge or Brave, also with a login for each copy:
 
-Gemini, Copilot, Perplexity, Kimi, Zed and others were looked at too: [what happened](docs/COMPATIBILITY.md#looked-at-and-not-offered). An app is missing? [Ask for it](https://github.com/nexonic-technologies/RunApart/issues/new?template=app-request.yml).
+DeepSeek, Grok, Perplexity, Gemini, Microsoft Copilot, Mistral, Qwen, Meta AI, Manus, Z.ai, Gemini Notebook, Genspark
+
+**RunApart brings no apps along.** Install the official app first; RunApart finds it by itself. If it is missing, RunApart says so and shows the way to its maker's website.
+
+Google has not approved several Antigravity accounts side by side. [What that means](docs/COMPATIBILITY.md#antigravity-and-antigravity-ide). Others were looked at too: [what happened](docs/COMPATIBILITY.md#looked-at-and-not-offered). An app is missing? [Ask for it](https://github.com/nexonic-technologies/RunApart/issues/new?template=app-request.yml).
 
 <details>
 <summary><b>What was tested, and what not</b></summary>
 
-With the real apps, nobody signed in, on macOS 15 and Windows Server 2025: two copies of each app beside the normal one, opened, closed and opened again three times. Each start was seen writing to its own folder. Versions and details are in [Compatibility](docs/COMPATIBILITY.md).
+With the real apps, nobody signed in, on macOS 15 and Windows Server 2025: two copies of each app at the same time. Each start was seen writing to its own folder. Versions and details are in [Compatibility](docs/COMPATIBILITY.md).
 
-**Signing in with real accounts has not been tested by us yet.** Separate folders are a good reason to expect separate logins, but no proof. Please [report it](https://github.com/nexonic-technologies/RunApart/issues/new?template=problem.yml) if a copy shows the wrong account. More in [Known limits](docs/KNOWN-LIMITATIONS.md).
+**With real accounts, only Claude and ChatGPT were used so far**, by the developer on 31 December 2026. For the others, separate folders are a good reason to expect separate logins, but no proof. Please [report it](https://github.com/nexonic-technologies/RunApart/issues/new?template=problem.yml) if a copy shows the wrong account. More in [Known limits](docs/KNOWN-LIMITATIONS.md).
 
 </details>
 
@@ -106,7 +112,8 @@ With the real apps, nobody signed in, on macOS 15 and Windows Server 2025: two c
 
 - **Claude**: Claude Code inside a copy starts fresh too, with its own sessions, memory and settings. The normal `~/.claude` is only used by your normal Claude and by the terminal.
 - **ChatGPT**: its browser extension connects to the copy that was opened last.
-- **Grok Build**: rules and tool connections in `.cursor` in your home folder are used by every copy.
+- **Kimi and Antigravity**: each copy has a home folder of its own, because these apps keep part of the login there. Your Git settings are used all the same.
+- **Cursor**: rules and tool connections in `.cursor` in your home folder are used by every copy.
 
 Whether several accounts are allowed is up to each service. Please check its terms.
 
@@ -119,7 +126,7 @@ The files are [at the top of this page](#download).
 | | File | First start |
 |---|---|---|
 | **macOS 12 or later**, Apple silicon | `.dmg` | Drag RunApart to Applications. macOS blocks the first start, because this version is not notarized by Apple: open **System Settings, Privacy & Security** and choose **Open Anyway**. |
-| **Windows 10 (22H2) or 11**, 64-bit | `setup.exe`, or the portable `.zip` | Installs for your user only. Windows may show a warning, because it is not signed yet: choose **More info**, then **Run anyway**. |
+| **Windows 10 (22H2) or 11**, 64-bit | `setup.exe`, or the portable `.zip` | Windows may show a warning, because it is not signed yet: choose **More info**, then **Run anyway**. The installer asks where RunApart goes and whether you want a desktop shortcut. |
 
 `SHA256SUMS.txt` on the same page lets you check a download. Intel Macs and Windows on ARM are not built yet.
 
@@ -135,14 +142,16 @@ No. Close it as soon as you have opened what you need; the copies stay open. If 
 <details>
 <summary><b>How do I sign in to a second Claude?</b></summary>
 
-Use your email address, not Google. Open the emailed link on your phone and type the code it shows into the new window. Opened on the same computer, the link can sign in another Claude that is open.
+As usual, in the new window. Your browser opens, and at the end it calls Claude. RunApart takes that call and asks **which Claude it is for**: choose the window where you started. Windows may first ask which app opens the link; choose RunApart.
+
+If your browser goes straight to an account you already use, sign out on that page first. RunApart passes the link on as it is and keeps nothing of it. You can switch this off in the settings.
 
 </details>
 
 <details>
 <summary><b>And to the other apps?</b></summary>
 
-Sign in to one new copy at a time. If your browser goes straight to an account you already use, sign out on that page first.
+The same way. Apps that are called from the browser at the end, such as Antigravity, Cursor, Kimi and VS Code, get the same question. ChatGPT and Poe do not need it. DeepSeek, Grok and the others in a browser window sign in inside that window.
 
 </details>
 

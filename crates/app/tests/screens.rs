@@ -8,6 +8,7 @@ use eframe::egui::{self, Key, TexturesDelta, Theme, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, LazyRenderer, TestRenderer};
 use image::RgbaImage;
+use runapart_app::LinkDialog;
 use runapart_app::app::{Action, App, Page, Section};
 use runapart_app::glass::Ground;
 use runapart_app::jobs::{Event, Message, Snapshot};
@@ -15,6 +16,7 @@ use runapart_core::Error;
 use runapart_core::adapter::{self, ADAPTERS};
 use runapart_core::engine::{Closed, Installed, Opened};
 use runapart_core::error::Recovery;
+use runapart_core::handover::{Link, Receivers};
 use runapart_core::model::{
     Check, Metadata, Profile, ProfileColor, ProfileIcon, Removal, SetAside, Settings, SignIn, ThemeChoice, Why, now,
 };
@@ -265,10 +267,16 @@ fn one_click_on_an_app_opens_a_new_copy() {
     assert!(has(&h, "Choose an app and how many copies you want."));
     // What is not here yet can be had from its maker, and from nobody else.
     click_id(&mut h, "add-app");
-    h.get_by_label("Get VS Code from its maker");
-    assert!(h.query_by_label("Get Claude from its maker").is_none());
+    for app in ADAPTERS {
+        assert!(by_id(&h, &format!("add.{}", app.id)).is_some(), "{} is offered", app.name);
+    }
     picture(&mut h, "add-app");
-    click(&mut h, "Done");
+    by_id(&h, "add.kimi-desktop").unwrap().click_accesskit();
+    h.run_steps(6);
+    assert!(has(&h, "You need to download the official Kimi desktop app first."));
+    assert!(by_id(&h, "get.kimi-desktop").is_some());
+    picture(&mut h, "not-installed");
+    click(&mut h, "Cancel");
     picture(&mut h, "first");
 
     // No form and no question. A double click still makes one copy.
@@ -361,8 +369,8 @@ fn the_number_of_copies_can_be_typed_for_each_app() {
     // Letters are ignored, too much becomes the most that makes sense, and nothing counts as one.
     type_in(&mut h, "chatgpt-desktop", "ChatGPT", "99");
     h.get_by_label("Open 20 new copies of ChatGPT");
-    type_in(&mut h, "cursor", "Grok Build (Cursor)", "x");
-    h.get_by_label("Open new copy of Grok Build (Cursor)");
+    type_in(&mut h, "cursor", "Cursor (Grok Build)", "x");
+    h.get_by_label("Open new copy of Cursor (Grok Build)");
     // Enter in the field opens them.
     act(&mut h, Action::ShowApp(Some("claude-desktop".into())));
     h.get_by_label("Open 5 new copies of Claude");
@@ -556,7 +564,7 @@ fn a_narrow_window_has_the_same_ways() {
         assert!(by_id(&h, tag).is_some(), "{tag}");
     }
     click_id(&mut h, "app.cursor");
-    assert!(has(&h, "Details of Grok Build, Work") && !has(&h, "Details of Claude"));
+    assert!(has(&h, "Details of Cursor, Work") && !has(&h, "Details of Claude"));
 }
 
 /// The button at the top asks two things and types nothing.
@@ -610,21 +618,85 @@ fn unusual_content_still_fits() {
         "cursor",
         Some("This copy of Grok Build is not signed by its maker, so RunApart does not open it."),
     );
-    snap.installed
-        .push(Installed::example("google-antigravity-app", adapter::get("google-antigravity-app").unwrap().paused));
     let mut h = harness(App::preview(snap, HashMap::new(), &[]), NORMAL);
     picture(&mut h, "unusual");
-    act(&mut h, Action::ShowApp(Some("google-antigravity-app".into())));
-    assert!(has(&h, adapter::get("google-antigravity-app").unwrap().paused.unwrap()));
     act(&mut h, Action::ShowApp(Some("cursor".into())));
     picture(&mut h, "unusual-app");
     assert!(has(&h, "not signed by its maker"));
-    for app in ["Antigravity", "Grok Build (Cursor)"] {
-        assert!(h.query_by_label(&format!("Open new copy of {app}")).is_none());
-    }
+    assert!(h.query_by_label("Open new copy of Cursor (Grok Build)").is_none());
     act(&mut h, Action::AskApps);
-    assert!(has(&h, "Needs review") && has(&h, "Unavailable") && has(&h, "In testing"));
+    assert!(has(&h, "Needs review") && has(&h, "Not installed") && has(&h, "Works with several accounts"));
     picture(&mut h, "unusual-apps");
+}
+
+fn question(copies: &[u128]) -> LinkDialog {
+    let copies = copies.iter().map(|n| id(*n)).collect();
+    let link = Link::read("claude://login?code=example").unwrap();
+    LinkDialog::new(link, Receivers { copies, normal: Some("/Applications/Claude.app".into()) })
+}
+
+/// The end of a sign-in goes where the person says, and is never shown.
+#[test]
+fn asks_which_copy_a_link_is_for() {
+    let mut list = accounts();
+    list[1].sign_in = SignIn::Pending;
+    let mut h = harness(App::preview(snapshot(list), states(&[1, 2], 5), &[]), NORMAL);
+    let came = |copies: &[u128]| {
+        let LinkDialog { link, who, .. } = question(copies);
+        Event::LinkCame(link, Ok(who))
+    };
+    tell(&mut h, came(&[2, 1]));
+    assert!(has(&h, "Which Claude is this for?") && has(&h, "Claude, Work. Waiting for its sign-in"));
+    assert!(has(&h, "Claude, Personal. Open") && has(&h, "My normal Claude"));
+    assert!(!has(&h, "example"), "what is in the link stays hidden");
+    picture(&mut h, "link");
+    // The one that waits has the keyboard.
+    press(&mut h, Key::Enter);
+    assert_eq!(sent(&h, "pass on"), 1);
+    act(&mut h, Action::PassOn(None));
+    assert_eq!(sent(&h, "pass on"), 1, "a link goes to one window only");
+    let op = last(&h, "pass on");
+    answer(&mut h, op, Event::PassedOn(Err(Error::Blocked("Work is not open any more.".into()))));
+    assert!(has(&h, "Work is not open any more."));
+    picture(&mut h, "link-failed");
+    click_id(&mut h, "link.normal");
+    let op = last(&h, "pass on");
+    answer(&mut h, op, Event::PassedOn(Ok(())));
+    assert!(!has(&h, "Which Claude is this for?") && has(&h, "Passed on to your normal app."));
+
+    // With no copy open nobody is asked.
+    tell(&mut h, came(&[]));
+    assert_eq!(sent(&h, "pass on"), 3);
+    assert!(!has(&h, "Which Claude is this for?"));
+    let op = last(&h, "pass on");
+    answer(&mut h, op, Event::PassedOn(Ok(())));
+    tell(&mut h, came(&[1]));
+    click(&mut h, "Don't pass it on");
+    assert_eq!(sent(&h, "pass on"), 3);
+    assert!(!has(&h, "Which Claude is this for?"));
+}
+
+/// Services without an app of their own: in sight when they are used, and always on offer.
+#[test]
+fn a_service_opens_in_a_window_of_a_browser() {
+    let mut list = accounts();
+    list.push(account(6, "web-grok", "Grok 2", ProfileColor::Pink, ProfileIcon::Letter));
+    let mut snap = snapshot(list);
+    for app in ADAPTERS.iter().filter(|a| a.web.is_some()) {
+        snap.installed.push(Installed::example(app.id, None));
+    }
+    let mut h = harness(App::preview(snap, states(&[1], 6), &[]), NORMAL);
+    assert!(by_id(&h, "app.web-grok").is_some() && by_id(&h, "app.web-deepseek").is_none());
+    act(&mut h, Action::ShowApp(Some("web-grok".into())));
+    h.get_by_label("Open new copy of Grok");
+    assert!(by_id(&h, "strip.normal").is_none(), "it has no normal app");
+    picture(&mut h, "service");
+    act(&mut h, Action::AskNew);
+    h.run_steps(3);
+    picture(&mut h, "new-all");
+    click_id(&mut h, "new.app.web-deepseek");
+    click_id(&mut h, "new.go");
+    assert_eq!(sent(&h, "create"), 1);
 }
 
 #[test]
@@ -632,10 +704,9 @@ fn says_what_to_do_when_nothing_is_installed_or_readable() {
     let mut snap = snapshot(vec![]);
     snap.installed.clear();
     let mut h = harness(App::preview(snap, HashMap::new(), &[]), NORMAL);
-    assert!(has(&h, "No supported app found"));
-    for app in ADAPTERS.iter().filter(|a| a.paused.is_none()) {
-        assert!(has(&h, app.name), "{}", app.name);
-    }
+    // The official app has to be there first, and only its maker has it.
+    assert!(has(&h, "You need to download the official Claude desktop app first."));
+    assert!(h.query_by_label("Open new copy").is_none());
     picture(&mut h, "none");
     click(&mut h, "Look again");
     assert_eq!(sent(&h, "load"), 1);
@@ -779,7 +850,7 @@ fn copies_stay_in_reach_when_their_app_is_gone() {
     let mut snap = snapshot(accounts());
     snap.installed.retain(|i| i.adapter.id != "chatgpt-desktop");
     let mut h = harness(App::preview(snap, states(&[], 5), &[]), TALL);
-    assert!(has(&h, "ChatGPT was not found on this computer."));
+    assert!(has(&h, "You need to download the official ChatGPT desktop app first."));
     picture(&mut h, "app-gone");
     assert!(h.get_by_label("Open ChatGPT, Client").accesskit_node().is_disabled());
     click(&mut h, "More for ChatGPT, Client");
@@ -908,9 +979,9 @@ fn put_away_copies_can_come_back() {
     picture(&mut h, "put-away");
     click(&mut h, "Restore ChatGPT, Client");
     assert_eq!(sent(&h, "restore"), 1);
-    click(&mut h, "More for Grok Build, Work");
+    click(&mut h, "More for Cursor, Work");
     click(&mut h, "Remove…");
-    assert!(has(&h, "Remove Grok Build, Work?") && has(&h, "Its data, including the login on this computer"));
+    assert!(has(&h, "Remove Cursor, Work?") && has(&h, "Its data, including the login on this computer"));
     click(&mut h, "Keep it");
     click(&mut h, "Got it");
     assert!(!has(&h, "backup from") && !has(&h, "archived before") && sent(&h, "seen") == 1);
@@ -1041,7 +1112,7 @@ fn review31_held_batch_rechecks_wrong_account() {
         tell(&mut h, Event::Loaded(Ok(Box::new(snap))));
         click_id(&mut h, "held.open");
         assert!(!has(&h, "Opening… ChatGPT, Client"), "change {change}: the memory was all that was overruled");
-        assert!(has(&h, "Opening… Grok Build, Work"), "change {change}: the other one is still fine");
+        assert!(has(&h, "Opening… Cursor, Work"), "change {change}: the other one is still fine");
         assert_eq!(has(&h, "Not opened with the others."), change != 1, "change {change} is explained");
         if change == 0 {
             // Putting it right by itself is still possible.
@@ -1431,7 +1502,7 @@ fn the_theme_has_a_button_beside_the_settings() {
         act(&mut h, Action::Go(page));
         let (theme, settings) = (by_id(&h, "theme").unwrap().rect(), by_id(&h, "settings").unwrap().rect());
         assert!(theme.right() <= settings.left() && settings.left() - theme.right() < 12.0, "{theme:?} {settings:?}");
-        assert!(settings.right() <= SMALL.x && theme.width() >= 32.0 && theme.top() == settings.top());
+        assert!(settings.right() <= SMALL.x && theme.width() >= 28.0 && theme.top() == settings.top());
         assert!(settings.right() > SMALL.x - 40.0, "at the right end");
     }
     act(&mut h, Action::Go(Page::Accounts));
@@ -1502,7 +1573,7 @@ fn an_app_can_be_dropped_on_the_window() {
     assert!(h.query_by_label("Open new copy").is_some());
     press(&mut h, Key::Escape);
     drop(&mut h, "/Users/x/Downloads/Claude.app");
-    assert!(has(&h, "Install Claude first"));
+    assert!(has(&h, "You need to download the official Claude desktop app first."));
     drop(&mut h, "/Applications/Paint Shop.app");
     assert!(has(&h, "RunApart does not support Paint Shop yet"));
     assert_eq!(sent(&h, "create"), 0, "dropping alone opens nothing");
@@ -1605,7 +1676,8 @@ fn a_new_version_of_runapart() {
     act(&mut h, Action::Go(Page::Settings));
     assert!(has(&h, "Look by itself") && has(&h, "look on GitHub for a newer version of itself"));
     picture(&mut h, "update-settings");
-    click_id(&mut h, "update.look");
+    by_id(&h, "update.look").unwrap().click_accesskit();
+    h.run_steps(6);
     assert!(!h.state().news.memory.wishes.check && has(&h, "It does nothing on the internet by itself."));
 
     // A RunApart that does not look says so, and shows the way to the page.
@@ -1646,4 +1718,80 @@ fn every_state_has_a_plain_word() {
         assert!(h.query_all_by_label(word).count() > 0, "{word}");
     }
     picture(&mut h, "states");
+}
+
+/// The windows of the Windows installer, which are drawn everywhere here.
+#[test]
+fn the_installer_explains_itself() {
+    use runapart_app::setup::{Choice, Outcome, SIZE, Setup, Start, Step};
+    use std::sync::Arc;
+    for update in [false, true] {
+        let asked: Arc<Mutex<Vec<Choice>>> = Arc::default();
+        let list = asked.clone();
+        let install = move |choice: &Choice| {
+            let mut list = list.lock().unwrap();
+            list.push(choice.clone());
+            if list.len() == 1 { Err("There is not enough free space.".to_owned()) } else { Ok(()) }
+        };
+        let folder = std::path::PathBuf::from(r"C:\Users\Someone\AppData\Local\Programs\RunApart");
+        let start = Start { version: "9.1.0".into(), folder: folder.clone(), update };
+        let setup = Setup::new(start, Box::new(install));
+        let outcome = setup.outcome();
+        let mut ready = false;
+        let draw = move |ui: &mut egui::Ui, setup: &mut Setup| {
+            if !std::mem::replace(&mut ready, true) {
+                runapart_app::theme::install(ui.ctx());
+                ui.ctx().set_theme(Theme::Light);
+                return;
+            }
+            setup.show(ui);
+        };
+        let builder = Harness::builder().with_size(SIZE).with_pixels_per_point(2.0).with_theme(Theme::Light);
+        let mut h = builder.renderer(OneAtATime::default()).build_ui_state(draw, setup);
+        h.run_steps(4);
+        let shot = |h: &mut Harness<'static, Setup>, name: &str| {
+            if let (Some(dir), false) = (std::env::var_os("RUNAPART_PICTURES"), update) {
+                let drawn = (0..6).find_map(|_| h.render().ok()).expect("render");
+                drawn.save(std::path::Path::new(&dir).join(format!("setup-{name}.png"))).expect("save");
+            }
+        };
+        let has = |h: &Harness<'static, Setup>, words: &str| h.query_all_by_label_contains(words).count() > 0;
+        assert!(has(&h, if update { "Update RunApart to 9.1.0" } else { "Welcome to RunApart" }));
+        shot(&mut h, "welcome");
+        // The main button has the keyboard at every step.
+        h.key_press(Key::Enter);
+        h.run_steps(4);
+        assert!(has(&h, "Desktop shortcut") && has(&h, "AppData"));
+        shot(&mut h, "options");
+        let wait = |h: &mut Harness<'static, Setup>, step: Step| {
+            let begin = std::time::Instant::now();
+            while h.state().step != step && begin.elapsed().as_secs() < 20 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                h.run_steps(1);
+            }
+            h.run_steps(3);
+            assert_eq!(h.state().step, step);
+        };
+        h.get_by_label(if update { "Update" } else { "Install" }).click();
+        h.run_steps(3);
+        // A busy machine can be past this step already.
+        if h.state().step == Step::Working {
+            shot(&mut h, "working");
+        }
+        // What went wrong is said where it can be put right.
+        wait(&mut h, Step::Options);
+        assert!(has(&h, "RunApart was not installed. There is not enough free space."));
+        assert_eq!(*outcome.lock().unwrap(), Outcome::Cancelled);
+        shot(&mut h, "failed");
+        h.get_by_role_and_label(egui::accesskit::Role::Switch, "Desktop shortcut").click_accesskit();
+        h.run_steps(3);
+        h.get_by_label(if update { "Update" } else { "Install" }).click();
+        h.run_steps(3);
+        wait(&mut h, Step::Ready);
+        assert!(has(&h, "RunApart is ready") && has(&h, "Install the official app first"));
+        shot(&mut h, "ready");
+        assert_eq!(*outcome.lock().unwrap(), Outcome::Installed { open: true });
+        let asked = asked.lock().unwrap();
+        assert_eq!(*asked, [true, false].map(|desktop| Choice { folder: folder.clone(), desktop }));
+    }
 }
