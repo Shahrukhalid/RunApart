@@ -120,26 +120,26 @@ impl App {
             let across = egui::Rangef::new(rect.left() + 4.0, rect.right() - 4.0);
             ui.painter().hline(across, rect.top(), Stroke::new(1.0, colors().divider));
         }
-        chosen_ground(ui, rect.expand2(vec2(6.0, -3.0)), self.is_chosen(id), glass::warmth(ui, &response));
-        self.choose(ui, rect.expand2(vec2(4.0, -5.0)), &response, profile, &title);
+        chosen_ground(ui, rect.expand2(vec2(5.0, -2.0)), self.is_chosen(id), glass::warmth(ui, &response));
+        self.choose(ui, rect.expand2(vec2(3.0, -4.0)), &response, profile, &title);
 
         let inner = Rect::from_min_max(rect.min + vec2(6.0, 0.0), rect.max);
-        let press = if rect.width() < 420.0 { 74.0 } else { 86.0 };
-        let buttons = Rect::from_min_max(pos2(inner.right() - press - 48.0, inner.top()), inner.max);
+        let press = if rect.width() < 420.0 { 58.0 } else { 66.0 };
+        let buttons = Rect::from_min_max(pos2(inner.right() - press - 40.0, inner.top()), inner.max);
         parts::inside(ui, buttons, Layout::right_to_left(Align::Center), |ui| {
             if adapter::get(&profile.app).is_some() {
                 self.more_button(ui, &title, profile, &shown);
-                self.open_button(ui, profile, &shown, &title, vec2(press, 34.0));
+                self.open_button(ui, profile, &shown, &title, vec2(press, 28.0));
             }
         });
         // The state has a column of its own where there is room for one.
-        let wide = rect.width() > 470.0;
-        let state = if wide { 124.0 } else { 0.0 };
+        let wide = rect.width() > 400.0;
+        let state = if wide { 104.0 } else { 0.0 };
         let name = Rect::from_min_max(inner.min, pos2(buttons.left() - 10.0 - state, inner.bottom()));
         parts::inside(ui, name, Layout::left_to_right(Align::Center), |ui| {
-            parts::mark(ui, &look(profile), 42.0);
+            parts::mark(ui, &look(profile), 32.0);
             ui.add_space(space::S);
-            two_lines(ui, 40.0, |ui| {
+            two_lines(ui, 34.0, |ui| {
                 let words = theme::text(&profile.label, theme::identity());
                 ui.add(Label::new(words).truncate()).on_hover_text(&profile.label);
                 let remark = self.remark(profile, &shown);
@@ -166,7 +166,7 @@ impl App {
                 ui.add(Label::new(self.state_word(profile, &shown)).truncate());
             });
         }
-        self.under(ui, profile, 56);
+        self.under(ui, profile, 46);
     }
 
     fn is_chosen(&self, id: Uuid) -> bool {
@@ -230,7 +230,7 @@ impl App {
         let button = parts::icon_button(ui, ph::DOTS_THREE, &label);
         parts::tag(&button, format!("more.{}", profile.id));
         egui::Popup::menu(&button).accessible_name(label).show(|ui| {
-            ui.set_width(236.0);
+            ui.set_width(204.0);
             ui.spacing_mut().item_spacing.y = 1.0;
             let id = profile.id;
             let has_shortcut = profile.shortcut.as_ref().is_some_and(|s| s.exists());
@@ -451,7 +451,7 @@ impl App {
                 "Its removal was not finished"
             };
             self.away_row(ui, &removal.profile, why, |app, ui, title| {
-                let button = parts::sized(ui, true, "Finish removing", vec2(0.0, 32.0));
+                let button = parts::sized(ui, true, "Finish removing", vec2(0.0, 28.0));
                 parts::name(&button, Role::Button, &format!("Finish removing {title}"));
                 parts::tag(&button, format!("finish.{id}"));
                 if button.clicked() {
@@ -466,7 +466,7 @@ impl App {
                 let button = parts::icon_button(ui, ph::DOTS_THREE, &label);
                 parts::tag(&button, format!("more.{id}"));
                 egui::Popup::menu(&button).accessible_name(label).show(|ui| {
-                    ui.set_width(228.0);
+                    ui.set_width(204.0);
                     for (glyph, words, danger, action) in [
                         (ph::INFO, "Details", false, Action::Details(id)),
                         (ph::FOLDER_OPEN, "Show folder", false, Action::ShowFolder(id)),
@@ -478,7 +478,7 @@ impl App {
                         }
                     }
                 });
-                let button = parts::sized(ui, true, "Restore", vec2(96.0, 32.0));
+                let button = parts::sized(ui, true, "Restore", vec2(78.0, 28.0));
                 parts::name(&button, Role::Button, &format!("Restore {title}"));
                 parts::tag(&button, format!("restore.{id}"));
                 if button.clicked() {
@@ -498,9 +498,9 @@ impl App {
             buttons(self, ui, &title);
             ui.add_space(space::S);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                parts::mark(ui, &look(profile), 36.0);
+                parts::mark(ui, &look(profile), 30.0);
                 ui.add_space(space::XS);
-                two_lines(ui, 38.0, |ui| {
+                two_lines(ui, 34.0, |ui| {
                     ui.add(Label::new(theme::text(&title, theme::identity())).truncate());
                     ui.add(Label::new(RichText::new(why).small().color(p.muted)).truncate()).on_hover_text(why);
                 });

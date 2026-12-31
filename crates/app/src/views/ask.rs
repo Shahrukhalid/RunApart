@@ -13,7 +13,7 @@ use crate::parts::{self, Tone, dialog, dialog_buttons};
 use crate::theme::{self, colors, space};
 
 /// The height of one answer.
-const ROW: f32 = 60.0;
+const ROW: f32 = 46.0;
 
 pub struct LinkDialog {
     pub link: Link,
@@ -32,7 +32,7 @@ impl LinkDialog {
     /// The window that shows only this question, on systems where the program is started for it.
     pub fn window(&self) -> egui::Vec2 {
         let rows = self.who.copies.len() + usize::from(self.who.normal.is_some());
-        vec2(460.0, 214.0 + rows.min(6) as f32 * (ROW + 6.0))
+        vec2(410.0, 178.0 + rows.min(6) as f32 * (ROW + 6.0))
     }
 }
 
@@ -42,7 +42,7 @@ impl App {
             return;
         }
         let modal = dialog(ctx, "link").show(ctx, |ui| {
-            ui.set_width(440.0_f32.min(ctx.content_rect().width() - 80.0));
+            ui.set_width(390.0_f32.min(ctx.content_rect().width() - 80.0));
             self.link_question(ui);
         });
         if modal.should_close() {
@@ -82,30 +82,34 @@ impl App {
         let free = asked.working.is_none();
         let mut answer = None;
         egui::ScrollArea::vertical().id_salt("receivers").max_height(6.0 * (ROW + 6.0)).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            for id in &asked.who.copies {
-                let Some(p) = self.profile(*id).cloned() else { continue };
-                let waits = p.sign_in != SignIn::Confirmed;
-                let state = if waits { "Waiting for its sign-in" } else { "Open" };
-                let row = receiver(ui, free, &title_of(&p), state, |ui, rect| parts::paint_mark(ui, rect, &look(&p)));
-                parts::tag(&row, format!("link.{id}"));
-                if std::mem::take(&mut asked.fresh) {
-                    row.request_focus();
+            // Room for the outline of the one that has the keyboard.
+            egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 4)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                for id in &asked.who.copies {
+                    let Some(p) = self.profile(*id).cloned() else { continue };
+                    let waits = p.sign_in != SignIn::Confirmed;
+                    let state = if waits { "Waiting for its sign-in" } else { "Open" };
+                    let row =
+                        receiver(ui, free, &title_of(&p), state, |ui, rect| parts::paint_mark(ui, rect, &look(&p)));
+                    parts::tag(&row, format!("link.{id}"));
+                    if std::mem::take(&mut asked.fresh) {
+                        row.request_focus();
+                    }
+                    if row.clicked() {
+                        answer = Some(Some(*id));
+                    }
                 }
-                if row.clicked() {
-                    answer = Some(Some(*id));
+                if let Some(path) = &asked.who.normal {
+                    let art = self.art(adapter, Some(path));
+                    let row = receiver(ui, free, &format!("My normal {name}"), "Outside RunApart", |ui, rect| {
+                        parts::paint_app_icon(ui, rect, art, name);
+                    });
+                    parts::tag(&row, "link.normal");
+                    if row.clicked() {
+                        answer = Some(None);
+                    }
                 }
-            }
-            if let Some(path) = &asked.who.normal {
-                let art = self.art(adapter, Some(path));
-                let row = receiver(ui, free, &format!("My normal {name}"), "Outside RunApart", |ui, rect| {
-                    parts::paint_app_icon(ui, rect, art, name);
-                });
-                parts::tag(&row, "link.normal");
-                if row.clicked() {
-                    answer = Some(None);
-                }
-            }
+            });
         });
         if let Some(why) = &asked.failed {
             ui.add_space(space::S);
@@ -113,7 +117,7 @@ impl App {
         }
         let mut close = false;
         dialog_buttons(ui, |ui| {
-            close = parts::sized(ui, free, "Don't pass it on", vec2(0.0, 36.0)).clicked();
+            close = parts::sized(ui, free, "Don't pass it on", vec2(0.0, 30.0)).clicked();
             if !free {
                 ui.spinner();
             }
@@ -135,16 +139,16 @@ fn receiver(ui: &mut Ui, on: bool, title: &str, state: &str, icon: impl FnOnce(&
     let edge = if response.hovered() && on { p.accent } else { p.control };
     let fill = if response.hovered() && on { p.hover } else { p.button };
     ui.painter().rect(rect, theme::CONTROL_RADIUS, fill, egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-    icon(ui, Rect::from_center_size(rect.left_center() + vec2(32.0, 0.0), vec2(38.0, 38.0)));
+    icon(ui, Rect::from_center_size(rect.left_center() + vec2(25.0, 0.0), vec2(28.0, 28.0)));
     let words =
-        Rect::from_min_max(pos2(rect.left() + 62.0, rect.top() + 9.0), pos2(rect.right() - 40.0, rect.bottom()));
+        Rect::from_min_max(pos2(rect.left() + 48.0, rect.top() + 6.0), pos2(rect.right() - 40.0, rect.bottom()));
     parts::inside(ui, words, egui::Layout::top_down(egui::Align::Min), |ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
         ui.add(egui::Label::new(theme::text(title, theme::strong())).truncate());
         parts::small(ui, state);
     });
-    let font = theme::font(18.0, egui::FontFamily::Proportional);
-    let at = rect.right_center() - vec2(24.0, 0.0);
+    let font = theme::font(15.0, egui::FontFamily::Proportional);
+    let at = rect.right_center() - vec2(19.0, 0.0);
     ui.painter().text(at, Align2::CENTER_CENTER, ph::ARROW_SQUARE_OUT, font, p.muted);
     parts::ring(ui, &response, theme::CONTROL_RADIUS);
     let spoken = format!("{title}. {state}");

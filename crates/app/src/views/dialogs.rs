@@ -14,7 +14,7 @@ use crate::parts::{self, Tone, dialog, dialog_buttons};
 use crate::theme::{self, colors, space};
 
 fn width(ctx: &Context) -> f32 {
-    440.0_f32.min(ctx.content_rect().width() - 80.0)
+    390.0_f32.min(ctx.content_rect().width() - 80.0)
 }
 
 /// What is known about nearly every app so far.
@@ -39,7 +39,7 @@ impl App {
         let Some(mut new) = self.new.take() else { return };
         let (mut go, mut close) = (false, false);
         let modal = dialog(ctx, "new").show(ctx, |ui| {
-            ui.set_width(620.0_f32.min(ctx.content_rect().width() - 80.0));
+            ui.set_width(540.0_f32.min(ctx.content_rect().width() - 80.0));
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     close = parts::icon_button(ui, ph::X, "Cancel").clicked();
@@ -50,7 +50,7 @@ impl App {
             });
             parts::muted(ui, "A window of its own, with a login of its own. You can name it later.");
             ui.add_space(space::S);
-            go = self.new_form(ui, &mut new, 330.0);
+            go = self.new_form(ui, &mut new, 280.0);
         });
         if go {
             if let Some(id) = self.installed(&new.app).map(|i| i.adapter.id) {
@@ -66,8 +66,8 @@ impl App {
     /// that are not installed are there too, and say what is missing. `around` is the height that
     /// everything else needs.
     pub(crate) fn new_form(&mut self, ui: &mut egui::Ui, new: &mut NewDialog, around: f32) -> bool {
-        let columns = ((ui.available_width() / 175.0) as usize).clamp(1, 3);
-        let most = (ui.ctx().content_rect().height() - around).clamp(110.0, 480.0);
+        let columns = ((ui.available_width() / 150.0) as usize).clamp(1, 3);
+        let most = (ui.ctx().content_rect().height() - around).clamp(100.0, 400.0);
         egui::ScrollArea::vertical().id_salt("which app").max_height(most).show(ui, |ui| {
             let gap = space::S;
             // Room for the bar at the side.
@@ -108,10 +108,10 @@ impl App {
         let count = parts::number_in(&new.count, MOST_COPIES);
         let mut go = false;
         ui.horizontal(|ui| {
-            go = parts::number_box(ui, &mut new.count, MOST_COPIES, "How many", 116.0);
+            go = parts::number_box(ui, &mut new.count, MOST_COPIES, "How many", 96.0);
             let label = if count == 1 { "Open new copy".to_owned() } else { format!("Open {count} new copies") };
             let ready = here.is_some() && !self.is_creating(&new.app);
-            let button = parts::filled(ui, ready, &label, vec2(ui.available_width(), 36.0));
+            let button = parts::filled(ui, ready, &label, vec2(ui.available_width(), 30.0));
             parts::tag(&button, "new.go");
             go |= button.clicked();
         });
@@ -160,7 +160,7 @@ impl App {
             ui.label(theme::text("Add app", theme::section()));
             parts::muted(ui, "Choose an app for a new profile. RunApart opens the official app that you installed.");
             ui.add_space(space::S);
-            let most = (ctx.content_rect().height() - 236.0).max(100.0);
+            let most = (ctx.content_rect().height() - 190.0).clamp(100.0, 420.0);
             egui::ScrollArea::vertical().id_salt("all apps").max_height(most).show(ui, |ui| {
                 for (title, apps) in self.all_apps() {
                     parts::small(ui, title);
@@ -168,8 +168,8 @@ impl App {
                         let art = self.art_of(app.id);
                         let (state, why) = self.state_of_app(app);
                         ui.horizontal(|ui| {
-                            ui.set_height(50.0);
-                            parts::app_icon(ui, art, app.name, 32.0);
+                            ui.set_height(40.0);
+                            parts::app_icon(ui, art, app.name, 26.0);
                             ui.add_space(space::XS);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 ui.add_space(12.0);
@@ -182,7 +182,7 @@ impl App {
                                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                     ui.vertical(|ui| {
                                         ui.spacing_mut().item_spacing.y = 1.0;
-                                        ui.add_space(6.0);
+                                        ui.add_space(4.0);
                                         ui.add(egui::Label::new(app.name).truncate());
                                         let small = egui::RichText::new(state).small().color(colors().muted);
                                         ui.add(egui::Label::new(small).truncate()).on_hover_text(why);
@@ -196,7 +196,7 @@ impl App {
             });
             dialog_buttons(ui, |ui| {
                 close = parts::primary(ui, true, "Done").clicked();
-                if parts::sized(ui, true, "Look again", vec2(0.0, 36.0)).clicked() {
+                if parts::sized(ui, true, "Look again", vec2(0.0, 30.0)).clicked() {
                     self.actions.push_back(Action::LookAgain);
                 }
                 if parts::quiet(ui, "Request an app").clicked() {
@@ -230,17 +230,17 @@ impl App {
         let (mut save, mut close) = (false, false);
         let modal = dialog(ctx, "rename").show(ctx, |ui| {
             ui.set_width(width(ctx));
-            ui.label(theme::text("Name and mark", egui::TextStyle::Heading).size(17.0));
+            ui.label(theme::text("Name and mark", egui::TextStyle::Heading).size(13.5));
             ui.add_space(space::S);
             ui.horizontal(|ui| {
-                parts::mark_picker(ui, &mut rename.draft, 38.0);
+                parts::mark_picker(ui, &mut rename.draft, 32.0);
                 ui.add_space(space::S);
-                let font = theme::font(14.5, egui::FontFamily::Proportional);
+                let font = theme::font(13.5, egui::FontFamily::Proportional);
                 let mut edit = TextEdit::singleline(&mut rename.draft.label)
                     .font(font)
                     .char_limit(MAX_LABEL_CHARS)
                     .desired_width(f32::INFINITY)
-                    .margin(Margin::symmetric(10, 9))
+                    .margin(Margin::symmetric(9, 7))
                     .show(ui);
                 let field = edit.response.response.clone();
                 parts::name(&field, Role::TextInput, "Name of this profile");
@@ -260,7 +260,7 @@ impl App {
                 let good = !rename.draft.label.trim().is_empty() && rename.saving.is_none();
                 save |= parts::primary(ui, good, "Save").clicked();
                 save &= good;
-                close = parts::sized(ui, true, "Cancel", vec2(0.0, 36.0)).clicked();
+                close = parts::sized(ui, true, "Cancel", vec2(0.0, 30.0)).clicked();
             });
         });
         if save {
@@ -312,7 +312,7 @@ impl App {
                 let button = parts::primary(ui, !working, &label);
                 parts::tag(&button, "remove.go");
                 go = button.clicked();
-                close = parts::sized(ui, !working, "Keep it", vec2(0.0, 36.0)).clicked();
+                close = parts::sized(ui, !working, "Keep it", vec2(0.0, 30.0)).clicked();
                 if working {
                     ui.spinner();
                 }
@@ -358,7 +358,7 @@ impl App {
             }
             dialog_buttons(ui, |ui| {
                 go = parts::danger(ui, erase.sure && !working, "Delete for good").clicked();
-                close = parts::sized(ui, !working, "Keep it", vec2(0.0, 36.0)).clicked();
+                close = parts::sized(ui, !working, "Keep it", vec2(0.0, 30.0)).clicked();
                 if working {
                     ui.spinner();
                 }
@@ -387,7 +387,7 @@ impl App {
             parts::muted(ui, "Your account itself and all other profiles are not affected.");
             dialog_buttons(ui, |ui| {
                 go = parts::danger(ui, true, "Empty it").clicked();
-                close = parts::sized(ui, true, "Keep as it is", vec2(0.0, 36.0)).clicked();
+                close = parts::sized(ui, true, "Keep as it is", vec2(0.0, 30.0)).clicked();
             });
         });
         if go {
@@ -410,7 +410,7 @@ impl App {
             ui.label("Anything it is still working on stops, and what it has not saved is lost. Its login and saved chats stay.");
             dialog_buttons(ui, |ui| {
                 go = parts::danger(ui, true, "End it").clicked();
-                close = parts::sized(ui, true, "Let it run", vec2(0.0, 36.0)).clicked();
+                close = parts::sized(ui, true, "Let it run", vec2(0.0, 30.0)).clicked();
             });
         });
         if go {
@@ -423,9 +423,9 @@ impl App {
 
 fn title(ui: &mut egui::Ui, account: &Profile, words: &str) {
     ui.horizontal(|ui| {
-        parts::mark(ui, &look(account), 36.0);
+        parts::mark(ui, &look(account), 28.0);
         ui.add_space(space::XS);
-        ui.add(egui::Label::new(theme::text(words, egui::TextStyle::Heading).size(17.0)).wrap());
+        ui.add(egui::Label::new(theme::text(words, egui::TextStyle::Heading).size(13.5)).wrap());
     });
     ui.add_space(space::XS);
 }

@@ -72,8 +72,8 @@ fn main() -> eframe::Result {
         viewport: ViewportBuilder::default()
             .with_title("RunApart")
             .with_app_id("com.nexonictechnologies.runapart")
-            .with_inner_size(vec2(1040.0, 680.0))
-            .with_min_inner_size(vec2(480.0, 400.0))
+            .with_inner_size(vec2(900.0, 580.0))
+            .with_min_inner_size(vec2(420.0, 360.0))
             .with_icon(icon::window_icon())
             // On a Mac the search bar takes the place of the title bar. Elsewhere this changes nothing.
             .with_fullsize_content_view(true)

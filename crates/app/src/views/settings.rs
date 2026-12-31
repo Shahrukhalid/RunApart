@@ -30,11 +30,11 @@ impl App {
             parts::divider(ui);
             setting(ui, "Text size", "Makes everything larger or smaller", |ui| {
                 let at = SIZES.iter().position(|s| (s - settings.text_scale).abs() < 0.01).unwrap_or(2);
-                let more = parts::sized(ui, at + 1 < SIZES.len(), ph::PLUS, vec2(36.0, 32.0));
+                let more = parts::sized(ui, at + 1 < SIZES.len(), ph::PLUS, vec2(30.0, 28.0));
                 parts::name(&more, egui::Role::Button, "Larger text");
                 let percent = format!("{:.0}%", settings.text_scale * 100.0);
-                ui.add_sized(vec2(48.0, 20.0), egui::Label::new(theme::text(percent, theme::strong())));
-                let less = parts::sized(ui, at > 0, ph::MINUS, vec2(36.0, 32.0));
+                ui.add_sized(vec2(42.0, 18.0), egui::Label::new(theme::text(percent, theme::strong())));
+                let less = parts::sized(ui, at > 0, ph::MINUS, vec2(30.0, 28.0));
                 parts::name(&less, egui::Role::Button, "Smaller text");
                 if more.clicked() {
                     settings.text_scale = SIZES[at + 1];
@@ -94,7 +94,7 @@ impl App {
             ];
             for (keys, what) in lines {
                 ui.horizontal(|ui| {
-                    ui.set_height(28.0);
+                    ui.set_height(24.0);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(theme::text(keys, theme::strong()));
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| parts::muted(ui, what));
@@ -158,13 +158,13 @@ impl App {
 /// A line with words on the left and one control on the right.
 pub(crate) fn setting(ui: &mut Ui, name: &str, detail: &str, control: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
-        ui.set_height(if detail.is_empty() { 44.0 } else { 52.0 });
+        ui.set_height(if detail.is_empty() { 36.0 } else { 44.0 });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             control(ui);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.add_space(if detail.is_empty() { 13.0 } else { 7.0 });
+                    ui.add_space(if detail.is_empty() { 10.0 } else { 5.0 });
                     ui.add(egui::Label::new(name).wrap());
                     if !detail.is_empty() {
                         parts::small(ui, detail);

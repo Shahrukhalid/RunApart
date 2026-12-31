@@ -14,7 +14,7 @@ use crate::parts::{self, Tone};
 use crate::symbols as ph;
 use crate::theme::{self, colors, space};
 
-pub const SIZE: egui::Vec2 = vec2(720.0, 480.0);
+pub const SIZE: egui::Vec2 = vec2(620.0, 410.0);
 /// How long the bar is seen at least. The work itself often takes less than a second, and a window
 /// that only flashes says nothing.
 const SEEN: Duration = Duration::from_millis(1200);
@@ -142,13 +142,13 @@ impl Setup {
         }
         let whole = ui.max_rect();
         crate::glass::ground(ui.painter(), whole, self.ground);
-        let rail = Rect::from_min_size(whole.min, vec2(212.0, whole.height())).shrink(theme::INSET);
+        let rail = Rect::from_min_size(whole.min, vec2(172.0, whole.height())).shrink(theme::INSET);
         let page = Rect::from_min_max(pos2(rail.right() + theme::INSET, rail.top()), whole.max - vec2(10.0, 10.0));
         crate::glass::sheet(ui.painter(), rail, theme::PANEL_RADIUS, colors().panel);
         crate::glass::sheet(ui.painter(), page, theme::PANEL_RADIUS, colors().panel);
-        parts::inside(ui, rail.shrink2(vec2(18.0, 20.0)), Layout::top_down(Align::Min), |ui| self.rail(ui));
-        let page = page.shrink2(vec2(26.0, 22.0));
-        let foot = Rect::from_min_max(pos2(page.left(), page.bottom() - 38.0), page.max);
+        parts::inside(ui, rail.shrink2(vec2(14.0, 16.0)), Layout::top_down(Align::Min), |ui| self.rail(ui));
+        let page = page.shrink2(vec2(22.0, 18.0));
+        let foot = Rect::from_min_max(pos2(page.left(), page.bottom() - 32.0), page.max);
         let body = Rect::from_min_max(page.min, pos2(page.right(), foot.top() - space::M));
         parts::inside(ui, body, Layout::top_down(Align::Min), |ui| match self.step {
             Step::Welcome => self.welcome(ui),
@@ -162,7 +162,7 @@ impl Setup {
 
     /// Where we are. The steps follow one another, so they are a list with a mark for each.
     fn rail(&self, ui: &mut Ui) {
-        crate::icon::draw(ui, 54.0);
+        crate::icon::draw(ui, 40.0);
         ui.add_space(space::S);
         ui.label(theme::text("RunApart", theme::section()));
         parts::small(ui, format!("Version {}", self.start.version));
@@ -183,8 +183,8 @@ impl Setup {
                 _ => (ph::CIRCLE_DASHED, p.muted),
             };
             ui.horizontal(|ui| {
-                ui.set_height(28.0);
-                ui.label(egui::RichText::new(glyph).size(18.0).color(tint));
+                ui.set_height(24.0);
+                ui.label(egui::RichText::new(glyph).size(15.0).color(tint));
                 let ink = if n == at { p.ink } else { p.muted };
                 let style = if n == at { theme::strong() } else { egui::TextStyle::Body };
                 ui.label(theme::text(words, style).color(ink));
@@ -219,7 +219,7 @@ impl Setup {
     }
 
     fn options(&mut self, ui: &mut Ui) {
-        ui.add(Label::new(theme::text("How do you want it?", theme::title())).wrap());
+        ui.add(Label::new(theme::text("Options", theme::title())).wrap());
         ui.add_space(space::L);
         parts::group(ui, |ui| {
             let place = self.choice.folder.display().to_string();
@@ -255,7 +255,7 @@ impl Setup {
         parts::muted(ui, format!("Into {}", self.choice.folder.display()));
         ui.add_space(space::XL);
         let p = colors();
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 10.0), Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 7.0), Sense::hover());
         let since = self.working.as_ref().map_or(1.0, |(_, since)| since.elapsed().as_secs_f32());
         // How far it is in time, not in files. It only gets to the end when all is done.
         let part = (since / SEEN.as_secs_f32()).min(1.0) * 0.94;
@@ -280,9 +280,9 @@ impl Setup {
         {
             let p = colors();
             ui.horizontal_top(|ui| {
-                let (dot, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
-                ui.painter().circle(dot.center(), 12.0, p.button, Stroke::new(1.0, p.control));
-                let font = theme::font(13.0, theme::semibold());
+                let (dot, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                ui.painter().circle(dot.center(), 10.0, p.button, Stroke::new(1.0, p.control));
+                let font = theme::font(11.5, theme::semibold());
                 ui.painter().text(dot.center(), egui::Align2::CENTER_CENTER, (n + 1).to_string(), font, p.ink);
                 ui.add_space(space::XS);
                 ui.vertical(|ui| {
@@ -311,7 +311,7 @@ impl Setup {
             Step::Working => return,
             Step::Ready => "Finish",
         };
-        let button = parts::filled(ui, true, main, vec2(112.0, 36.0));
+        let button = parts::filled(ui, true, main, vec2(88.0, 30.0));
         parts::tag(&button, "setup.next");
         if self.focused != Some(self.step) {
             self.focused = Some(self.step);
@@ -326,7 +326,7 @@ impl Setup {
             }
             return;
         }
-        if self.step == Step::Options && parts::sized(ui, true, "Back", vec2(84.0, 36.0)).clicked() {
+        if self.step == Step::Options && parts::sized(ui, true, "Back", vec2(70.0, 30.0)).clicked() {
             self.step = Step::Welcome;
         }
         if self.step != Step::Ready && parts::quiet(ui, "Cancel").clicked() {
@@ -337,7 +337,7 @@ impl Setup {
 
 fn fact(ui: &mut Ui, glyph: &str, words: &str) {
     ui.horizontal_top(|ui| {
-        ui.label(egui::RichText::new(glyph).size(19.0).color(colors().accent_ink));
+        ui.label(egui::RichText::new(glyph).size(16.0).color(colors().accent_ink));
         ui.add_space(space::XS);
         ui.add(Label::new(words).wrap());
     });

@@ -64,7 +64,7 @@ impl App {
         let busy = matches!(self.news.step, Step::Installing(_) | Step::Restarting);
         let mut close = false;
         let modal = dialog(ctx, "update").show(ctx, |ui| {
-            ui.set_width(440.0_f32.min(ctx.content_rect().width() - 80.0));
+            ui.set_width(390.0_f32.min(ctx.content_rect().width() - 80.0));
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if !busy {

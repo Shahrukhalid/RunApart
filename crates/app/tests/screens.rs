@@ -1501,7 +1501,7 @@ fn the_theme_has_a_button_beside_the_settings() {
         act(&mut h, Action::Go(page));
         let (theme, settings) = (by_id(&h, "theme").unwrap().rect(), by_id(&h, "settings").unwrap().rect());
         assert!(theme.right() <= settings.left() && settings.left() - theme.right() < 12.0, "{theme:?} {settings:?}");
-        assert!(settings.right() <= SMALL.x && theme.width() >= 32.0 && theme.top() == settings.top());
+        assert!(settings.right() <= SMALL.x && theme.width() >= 28.0 && theme.top() == settings.top());
         assert!(settings.right() > SMALL.x - 40.0, "at the right end");
     }
     act(&mut h, Action::Go(Page::Accounts));

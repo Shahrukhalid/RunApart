@@ -32,11 +32,11 @@ pub(crate) enum Apps {
 impl Room {
     pub fn of(size: egui::Vec2) -> Self {
         let apps = match size.x {
-            x if x >= 900.0 => Apps::Words,
-            x if x >= 660.0 => Apps::Icons,
+            x if x >= 760.0 => Apps::Words,
+            x if x >= 560.0 => Apps::Icons,
             _ => Apps::Menu,
         };
-        Self { apps, side: size.x >= 1220.0, narrow: size.x < 660.0 }
+        Self { apps, side: size.x >= 1020.0, narrow: size.x < 560.0 }
     }
 }
 
@@ -57,7 +57,7 @@ impl App {
         let list = self.snap.is_some() && self.recovery.is_none();
         self.rail(ui, rail, list);
         let mut rest = Rect::from_min_max(pos2(rail.right() + theme::INSET, inner.top()), inner.max);
-        let height = if room.narrow { theme::HEAD + 34.0 } else { theme::HEAD };
+        let height = if room.narrow { theme::HEAD + 30.0 } else { theme::HEAD };
         let head = Rect::from_min_size(rest.min, vec2(rest.width(), height));
         self.head(ui, head.shrink2(vec2(4.0, 0.0)), room, list);
         rest.min.y = head.bottom();
@@ -76,7 +76,7 @@ impl App {
         glass::sheet(ui.painter(), rect, theme::PANEL_RADIUS, colors().panel);
         parts::inside(ui, rect.shrink2(vec2(0.0, 6.0)), Layout::top_down(Align::Min), |ui| {
             egui::ScrollArea::vertical().id_salt("page").auto_shrink(false).show(ui, |ui| {
-                let side = ((rect.width() - 680.0) / 2.0).clamp(space::L, 200.0);
+                let side = ((rect.width() - 600.0) / 2.0).clamp(space::L, 200.0);
                 let mut inner = ui.available_rect_before_wrap();
                 inner = inner.shrink2(vec2(side, 0.0));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
@@ -130,12 +130,12 @@ impl App {
 
     fn rail(&mut self, ui: &mut Ui, rect: Rect, list: bool) {
         glass::sheet(ui.painter(), rect, theme::PANEL_RADIUS, colors().rail);
-        let small = rect.height() < 440.0;
+        let small = rect.height() < 380.0;
         parts::inside(ui, rect, Layout::top_down(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.y = if small { 2.0 } else { 8.0 };
-            ui.add_space(12.0);
-            crate::icon::draw_on_glass(ui, 46.0);
-            ui.add_space(if small { 4.0 } else { 18.0 });
+            ui.spacing_mut().item_spacing.y = if small { 2.0 } else { 5.0 };
+            ui.add_space(8.0);
+            crate::icon::draw_on_glass(ui, 34.0);
+            ui.add_space(if small { 4.0 } else { 12.0 });
             let here = self.page == Page::Accounts && list;
             let mut entries: Vec<(&str, &str, &str, bool, Action, usize)> = Vec::new();
             if list {
@@ -157,7 +157,7 @@ impl App {
                 }
             }
         });
-        let bottom = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 60.0), rect.max);
+        let bottom = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 44.0), rect.max);
         parts::inside(ui, bottom, Layout::top_down(Align::Center), |ui| {
             if rail_button(ui, "about", "About RunApart", ph::INFO, false, 0) {
                 self.actions.push_back(Action::About);
@@ -177,7 +177,7 @@ impl App {
             self.theme_button(ui);
             ui.add_space(4.0);
             if usable {
-                let new = parts::filled(ui, true, &format!("{}  New profile", ph::PLUS), vec2(0.0, 38.0));
+                let new = parts::filled(ui, true, &format!("{}  New profile", ph::PLUS), vec2(0.0, 30.0));
                 parts::tag(&new, "new-profile");
                 if new.clicked() {
                     self.actions.push_back(Action::AskNew);
@@ -185,8 +185,8 @@ impl App {
                 ui.add_space(4.0);
             }
             if some && !room.narrow {
-                let width = (ui.available_width() - 170.0).clamp(150.0, 250.0);
-                let (field, _) = ui.allocate_exact_size(vec2(width, 38.0), Sense::hover());
+                let width = (ui.available_width() - 130.0).clamp(130.0, 210.0);
+                let (field, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
                 self.search_in(ui, field);
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -196,7 +196,7 @@ impl App {
             });
         });
         if some && room.narrow {
-            let field = Rect::from_min_size(pos2(rect.left(), line.bottom() - 10.0), vec2(rect.width(), 36.0));
+            let field = Rect::from_min_size(pos2(rect.left(), line.bottom() - 6.0), vec2(rect.width(), 30.0));
             self.search_in(ui, field);
         }
     }
@@ -222,7 +222,7 @@ impl App {
         let button = parts::round_button(ui, glyph, &format!("Theme: {now}"), false);
         parts::tag(&button, "theme");
         egui::Popup::menu(&button).align(egui::RectAlign::BOTTOM_END).accessible_name("Theme").show(|ui| {
-            ui.set_width(168.0);
+            ui.set_width(150.0);
             ui.spacing_mut().item_spacing.y = 1.0;
             for (theme, words, glyph) in choices {
                 let item = parts::menu_choice(ui, theme == settings.theme, glyph, words);
@@ -261,29 +261,29 @@ impl App {
 /// A square in the rail. The chosen one lies on a tile and has a bar at its side.
 fn rail_button(ui: &mut Ui, tag: &str, name: &str, glyph: &str, on: bool, count: usize) -> bool {
     let p = colors();
-    let (rect, response) = ui.allocate_exact_size(vec2(46.0, 46.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
     let shown = ui.ctx().animate_bool_with_time(response.id.with("on"), on, ui.style().animation_time);
     let warm = glass::warmth(ui, &response);
     if shown > 0.0 {
-        ui.painter().rect_filled(rect, 14, p.selected.gamma_multiply(shown));
-        glass::edge(ui.painter(), rect, 14);
-        let half = 11.0 * shown;
-        let x = rect.left() - 8.0;
+        ui.painter().rect_filled(rect, 9, p.selected.gamma_multiply(shown));
+        glass::edge(ui.painter(), rect, 9);
+        let half = 8.0 * shown;
+        let x = rect.left() - 6.0;
         let bar = Rect::from_min_max(pos2(x, rect.center().y - half), pos2(x + 3.0, rect.center().y + half));
         ui.painter().rect_filled(bar, 2, if p.dark { p.ink } else { p.accent });
     } else if warm > 0.0 {
-        ui.painter().rect_filled(rect, 14, p.hover.gamma_multiply(warm));
+        ui.painter().rect_filled(rect, 9, p.hover.gamma_multiply(warm));
     }
     let ink = if on && !p.dark { p.accent_ink } else { p.ink };
-    let font = theme::font(23.0, egui::FontFamily::Proportional);
+    let font = theme::font(18.0, egui::FontFamily::Proportional);
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, font, ink);
     if count > 0 {
-        let at = rect.right_top() + vec2(-5.0, 7.0);
-        ui.painter().circle(at, 8.5, p.accent, Stroke::NONE);
-        let font = theme::font(11.0, theme::semibold());
+        let at = rect.right_top() + vec2(-4.0, 5.0);
+        ui.painter().circle(at, 7.0, p.accent, Stroke::NONE);
+        let font = theme::font(9.5, theme::semibold());
         ui.painter().text(at, Align2::CENTER_CENTER, count, font, p.on_accent);
     }
-    parts::ring(ui, &response, 14);
+    parts::ring(ui, &response, 9);
     let spoken = if count > 0 { format!("{name}, {count}") } else { name.to_owned() };
     response.widget_info(|| egui::WidgetInfo::selected(Role::Button, true, on, &spoken));
     parts::tag(&response, tag);
@@ -296,9 +296,9 @@ fn rail_button(ui: &mut Ui, tag: &str, name: &str, glyph: &str, on: bool, count:
 pub(crate) fn chosen_ground(ui: &Ui, rect: Rect, on: bool, warm: f32) {
     let p = colors();
     if on {
-        ui.painter().rect_filled(rect, 14, p.selected);
-        glass::edge(ui.painter(), rect, 14);
+        ui.painter().rect_filled(rect, 9, p.selected);
+        glass::edge(ui.painter(), rect, 9);
     } else if warm > 0.0 {
-        ui.painter().rect_filled(rect, 14, p.hover.gamma_multiply(warm));
+        ui.painter().rect_filled(rect, 9, p.hover.gamma_multiply(warm));
     }
 }
