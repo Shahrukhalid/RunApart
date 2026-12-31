@@ -724,6 +724,18 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_wears_the_icon_of_its_app() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (icon, link) = (tmp.path().join("app.ico"), tmp.path().join("Work.lnk"));
+        let program = Path::new(r"C:\Windows\explorer.exe");
+        assert!(save_app_icon(program, &icon).is_some());
+        let bytes = std::fs::read(&icon).unwrap();
+        assert!(bytes.starts_with(&[0, 0, 1, 0]) && bytes[4] >= 4, "several sizes");
+        write_link(&link, program, "", "", None).map(|()| assert!(is_old_shortcut(&link))).unwrap();
+        write_link(&link, program, "", "", Some(&icon)).map(|()| assert!(!is_old_shortcut(&link))).unwrap();
+    }
+
+    #[test]
     fn reads_a_program_icon() {
         let picture = app_icon(Path::new(r"C:\Windows\explorer.exe")).unwrap();
         assert_eq!(picture.rgba.len(), picture.width * picture.height * 4);
