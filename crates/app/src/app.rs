@@ -304,6 +304,7 @@ pub struct App {
     pub(crate) recovery: Option<Recovery>,
     pub(crate) recovering: bool,
     icons: HashMap<PathBuf, Option<TextureHandle>>,
+    tones: HashMap<PathBuf, egui::Color32>,
     icons_wanted: Vec<PathBuf>,
     pub(crate) actions: VecDeque<Action>,
     settings_op: Option<u64>,
@@ -504,6 +505,16 @@ impl App {
         }
     }
 
+    /// The colour an app's icon is known by.
+    pub(crate) fn tone_of(&self, app: &str) -> egui::Color32 {
+        let own = self.installed(app).and_then(|i| self.tones.get(&i.path)).copied();
+        let tile = || {
+            let [r, g, b] = adapter::get(app)?.web?.colour;
+            Some(egui::Color32::from_rgb(r, g, b))
+        };
+        own.or_else(tile).unwrap_or(egui::Color32::TRANSPARENT)
+    }
+
     /// For an app by its id, wherever it is installed.
     pub(crate) fn art_of(&mut self, app: &str) -> Art {
         let path = self.installed(app).map(|i| i.path.clone());
@@ -614,6 +625,7 @@ impl App {
             Event::Icon(path, picture) => {
                 let texture = picture.map(|p| {
                     let p = crate::icon::on_tile(p);
+                    self.tones.insert(path.clone(), crate::glass::tone(&p.rgba));
                     let image = egui::ColorImage::from_rgba_unmultiplied([p.width, p.height], &p.rgba);
                     ctx.load_texture(path.to_string_lossy(), image, egui::TextureOptions::LINEAR)
                 });

@@ -5,9 +5,9 @@ use eframe::egui::{self, Color32, Rect, Sense, Ui, Vec2, pos2, vec2};
 use runapart_core::icon_file::Picture;
 
 /// The ground, from the upper left to the lower right.
-const GROUND: [[f32; 3]; 2] = [[59.0, 123.0, 255.0], [91.0, 43.0, 224.0]];
+const GROUND: [[f32; 3]; 2] = [[47.0, 124.0, 255.0], [10.0, 84.0, 240.0]];
 /// The part that stands apart, and the part with the sign.
-const FAR: [f32; 3] = [198.0, 212.0, 255.0];
+const FAR: [f32; 3] = [176.0, 208.0, 255.0];
 const NEAR: [f32; 3] = [255.0; 3];
 
 /// Everything is measured in hundredths of the tile.

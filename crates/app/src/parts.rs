@@ -139,8 +139,8 @@ pub fn stepping(ui: &mut Ui, enabled: bool, label: &str, size: Vec2, lit: f32) -
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     let lit = if enabled { lit } else { 0.0 };
-    let fill = p.button.lerp_to_gamma(p.accent, lit);
-    let edge = Stroke::new(1.0, p.rim.lerp_to_gamma(p.accent, lit));
+    let fill = p.well.lerp_to_gamma(p.accent, lit);
+    let edge = Stroke::NONE;
     let place = if response.is_pointer_button_down_on() { rect.shrink(0.75) } else { rect };
     ui.painter().rect(place, theme::CONTROL_RADIUS, fill, edge, StrokeKind::Inside);
     let ink = if lit > 0.5 { p.on_accent } else { p.ink };
@@ -345,9 +345,9 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
 /// the same. Returns whether Enter was pressed in it. An empty or unusable text counts as one.
 pub fn number_box(ui: &mut Ui, text: &mut String, most: usize, label: &str, width: f32) -> bool {
     let p = colors();
-    let (arrow, height) = (24.0, 32.0);
+    let (arrow, height) = (22.0, 34.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    ui.painter().rect(rect, theme::PILL, p.button, Stroke::new(1.0, p.rim), StrokeKind::Inside);
+    ui.painter().rect_filled(rect, theme::PILL, p.well);
     let side = Rect::from_min_max(pos2(rect.right() - arrow, rect.top()), rect.max);
     let mut value = number_in(text, most);
     let id = ui.scope_id().with(label);
@@ -362,7 +362,6 @@ pub fn number_box(ui: &mut Ui, text: &mut String, most: usize, label: &str, widt
             *text = value.to_string();
         }
     }
-    ui.painter().vline(side.left(), rect.shrink(1.0).y_range(), Stroke::new(1.0, p.divider));
     for (area, up, words, next, possible) in [
         (side.split_top_bottom_at_fraction(0.5).0, true, "One more", value + 1, value < most),
         (side.split_top_bottom_at_fraction(0.5).1, false, "One less", value.saturating_sub(1), value > 1),
@@ -479,12 +478,12 @@ pub fn mark(ui: &mut Ui, draft: &Draft, size: f32) -> Response {
 
 pub fn paint_mark(ui: &Ui, rect: Rect, draft: &Draft) {
     let size = rect.width();
-    let radius = (size * 0.27).round() as u8;
-    ui.painter().rect_filled(rect, radius, theme::color(draft.color));
+    // Round, as people are shown. Apps are square.
+    ui.painter().circle_filled(rect.center(), size / 2.0, theme::color(draft.color));
     let (words, font) = if draft.icon == ProfileIcon::Letter {
-        (initial(&draft.label), theme::font(size * 0.52, theme::semibold()))
+        (initial(&draft.label), theme::font(size * 0.48, theme::semibold()))
     } else {
-        (theme::icon(draft.icon).to_owned(), theme::font(size * 0.58, egui::FontFamily::Proportional))
+        (theme::icon(draft.icon).to_owned(), theme::font(size * 0.54, egui::FontFamily::Proportional))
     };
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, words, font, Color32::WHITE);
 }
@@ -605,9 +604,9 @@ pub fn paint_app_icon(ui: &Ui, rect: Rect, art: Art, app: &str) {
 pub fn choice(ui: &mut Ui, on: bool, art: Art, label: &str, width: f32, here: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(width, 38.0), Sense::click());
     let (fill, edge) = match (on, response.hovered()) {
-        (true, _) => (colors().hover, Stroke::new(2.0, colors().accent)),
-        (_, true) => (colors().hover, Stroke::new(1.0, colors().control)),
-        _ => (colors().button, Stroke::new(1.0, colors().control)),
+        (true, _) => (colors().card, Stroke::new(2.0, colors().accent)),
+        (_, true) => (colors().selected, Stroke::NONE),
+        _ => (colors().well, Stroke::NONE),
     };
     ui.painter().rect(rect, theme::CONTROL_RADIUS, fill, edge, StrokeKind::Inside);
     paint_app_icon(ui, Rect::from_center_size(rect.left_center() + vec2(21.0, 0.0), Vec2::splat(22.0)), art, label);
@@ -732,6 +731,11 @@ pub fn group<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 pub fn count(n: usize, what: &str) -> String {
     if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
+}
+
+/// "1 copy", "3 copies".
+pub fn count_copies_short(n: usize) -> String {
+    if n == 1 { "1 copy".to_owned() } else { format!("{n} copies") }
 }
 
 pub fn count_copies(n: usize) -> String {

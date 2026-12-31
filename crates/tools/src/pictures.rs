@@ -485,7 +485,7 @@ fn mark((x, y): Point, size: f64) -> String {
 }
 
 const BOWL: &str = "M44 20H57A20.5 20.5 0 0 1 66.6 58.6L75.5 73.4A4.2 4.2 0 0 1 72 80H63A6 6 0 0 1 58 77.3L47.5 61H44Z";
-const MARK_GROUND: &str = r##"<linearGradient id="mark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3B7BFF"/><stop offset="1" stop-color="#5B2BE0"/></linearGradient>"##;
+const MARK_GROUND: &str = r##"<linearGradient id="mark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2F7CFF"/><stop offset="1" stop-color="#0A54F0"/></linearGradient>"##;
 
 /// The mark alone, for the head of the README.
 fn logo(folder: &Path) -> Result<()> {

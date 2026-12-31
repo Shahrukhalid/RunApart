@@ -22,26 +22,26 @@ pub mod space {
 
 /// The free edge of a page.
 pub const INSET: f32 = 8.0;
-pub const PAGE: f32 = 20.0;
+pub const PAGE: f32 = 24.0;
 /// The bar at the side, with words or with symbols only.
-pub const BAR: f32 = 204.0;
+pub const BAR: f32 = 208.0;
 pub const BAR_SMALL: f32 = 54.0;
-pub const HEAD: f32 = 54.0;
+pub const HEAD: f32 = 60.0;
 pub const SIDE: f32 = 272.0;
 /// A line in the bar, and one in a list.
-pub const LINE: f32 = 31.0;
+pub const LINE: f32 = 32.0;
 pub const ROW: f32 = 48.0;
 /// Cards: the least width, how high they are, and the room above for the sheets behind them.
-pub const CARD: f32 = 196.0;
-pub const APP_CARD: f32 = 144.0;
-pub const PROFILE_CARD: f32 = 118.0;
-pub const SHEETS: f32 = 17.0;
-pub const GAP: f32 = 12.0;
+pub const CARD: f32 = 204.0;
+pub const APP_CARD: f32 = 180.0;
+pub const PROFILE_CARD: f32 = 128.0;
+pub const SHEETS: f32 = 21.0;
+pub const GAP: f32 = 16.0;
 
 /// Buttons and fields, and what holds them.
-pub const PILL: u8 = 8;
-pub const CONTROL_RADIUS: u8 = 8;
-pub const PANEL_RADIUS: u8 = 12;
+pub const PILL: u8 = 9;
+pub const CONTROL_RADIUS: u8 = 9;
+pub const PANEL_RADIUS: u8 = 16;
 pub const MOTION: f32 = 0.14;
 
 pub fn semibold() -> FontFamily {
@@ -63,8 +63,9 @@ pub fn strong() -> TextStyle {
     TextStyle::Name("strong".into())
 }
 
-/// Colours of one theme. Only the bar at the side is glass, as in the system's own apps. Everything
-/// with words on it is solid, so it looks the same on every wallpaper.
+/// Colours of one theme. The app itself has none: ink on paper, so the icons of the apps are what one
+/// sees. Only the bar at the side is glass, as in the system's own apps. Everything with words on it
+/// is solid, so it looks the same on every wallpaper.
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub dark: bool,
@@ -76,6 +77,8 @@ pub struct Palette {
     pub page: Color32,
     pub card: Color32,
     pub button: Color32,
+    /// Sunk into a card: the number and the step beside it.
+    pub well: Color32,
     /// Thin veils over whatever is under the pointer or chosen.
     pub hover: Color32,
     pub selected: Color32,
@@ -120,24 +123,25 @@ const fn veil(hex: u32, percent: u32) -> Color32 {
 
 pub const LIGHT: Palette = Palette {
     dark: false,
-    base: rgb(0xeceef2),
-    window: veil(0xf1f3f7, 62),
-    page: rgb(0xfafbfc),
+    base: rgb(0xf3f4f6),
+    window: veil(0xf3f4f6, 66),
+    page: rgb(0xf3f4f6),
     card: rgb(0xffffff),
     button: rgb(0xffffff),
+    well: rgb(0xf1f2f5),
     hover: veil(0x0b1020, 5),
-    selected: veil(0x0b1020, 9),
-    rim: rgb(0xdce0e7),
+    selected: veil(0x0b1020, 8),
+    rim: rgb(0xe2e4e9),
     popup: rgb(0xffffff),
-    note: rgb(0xf3f5f8),
-    ink: rgb(0x14171f),
+    note: rgb(0xffffff),
+    ink: rgb(0x16181d),
     muted: rgb(0x545c6b),
-    accent: rgb(0x0a5cff),
+    accent: rgb(0x16181d),
     on_accent: rgb(0xffffff),
     accent_ink: rgb(0x0747c4),
     focus: rgb(0x0a5cff),
     control: rgb(0x7b8494),
-    divider: rgb(0xe8ebf0),
+    divider: rgb(0xe6e8ec),
     success: rgb(0x0b7a45),
     warning: rgb(0x8a4b00),
     danger: rgb(0xb3192f),
@@ -147,16 +151,17 @@ pub const LIGHT: Palette = Palette {
 
 pub const DARK: Palette = Palette {
     dark: true,
-    base: rgb(0x1b1c21),
-    window: veil(0x141519, 58),
-    page: rgb(0x151619),
-    card: rgb(0x1e2024),
-    button: rgb(0x2a2d33),
+    base: rgb(0x111215),
+    window: veil(0x111215, 62),
+    page: rgb(0x111215),
+    card: rgb(0x1c1d21),
+    button: rgb(0x26282d),
+    well: rgb(0x27292e),
     hover: veil(0xffffff, 6),
     selected: veil(0xffffff, 11),
-    rim: rgb(0x34373e),
+    rim: rgb(0x303238),
     popup: rgb(0x212328),
-    note: rgb(0x222429),
+    note: rgb(0x1c1d21),
     ink: rgb(0xf3f4f7),
     muted: rgb(0xaeb4c0),
     accent: rgb(0xf3f4f7),
@@ -164,7 +169,7 @@ pub const DARK: Palette = Palette {
     accent_ink: rgb(0x9cc0ff),
     focus: rgb(0x7fb0ff),
     control: rgb(0x8b929f),
-    divider: rgb(0x2a2d33),
+    divider: rgb(0x2c2e34),
     success: rgb(0x43d695),
     warning: rgb(0xf5bf62),
     danger: rgb(0xff8f98),
@@ -220,7 +225,7 @@ pub fn install(ctx: &Context) {
                 (TextStyle::Heading, FontId::new(13.5, semibold())),
                 (strong(), FontId::new(13.5, semibold())),
                 (identity(), FontId::new(14.5, semibold())),
-                (title(), FontId::new(21.0, semibold())),
+                (title(), FontId::new(23.0, semibold())),
                 (section(), FontId::new(16.0, semibold())),
             ]
             .into();
@@ -345,7 +350,7 @@ pub(crate) mod tests {
     fn words_are_readable_everywhere_and_on_the_glass_of_any_wallpaper() {
         for (p, behind) in [(LIGHT, BEHIND_LIGHT), (DARK, BEHIND_DARK)] {
             let glass = behind.map(|b| over(p.window, rgb(b)));
-            for (place, solid) in [p.page, p.card, p.note, p.popup, p.button]
+            for (place, solid) in [p.page, p.card, p.note, p.popup, p.button, p.well]
                 .map(|c| (c, true))
                 .into_iter()
                 .chain(glass.into_iter().chain([p.base]).map(|c| (c, false)))

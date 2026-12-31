@@ -47,7 +47,11 @@ impl App {
         self.bar(ui, Rect::from_min_max(bar.min + vec2(0.0, free), bar.max), room.words, list);
 
         let height = if room.narrow { theme::HEAD + 34.0 } else { theme::HEAD };
-        let (head, mut rest) = page.split_top_bottom_at_y(page.top() + height);
+        let (mut head, mut rest) = page.split_top_bottom_at_y(page.top() + height);
+        let beside = list && room.side && self.page == Page::Accounts && self.details.is_some();
+        if beside {
+            head.max.x -= theme::SIDE;
+        }
         self.head(ui, head.shrink2(vec2(theme::PAGE, 0.0)), room, list);
         if !list {
             return self.sheet(ui, rest, |app, ui| app.instead_of_the_list(ui));
@@ -55,7 +59,7 @@ impl App {
         if self.page == Page::Settings {
             return self.sheet(ui, rest, |app, ui| app.settings_page(ui));
         }
-        if room.side && self.details.is_some() {
+        if beside {
             let panel = Rect::from_min_max(pos2(rest.right() - theme::SIDE, page.top()), rest.max);
             ui.painter().rect_filled(panel, 0, colors().page);
             ui.painter().vline(panel.left(), panel.y_range(), Stroke::new(1.0, colors().rim));
@@ -331,7 +335,9 @@ fn bar_line(ui: &mut Ui, tag: &str, name: &str, mark: Mark, on: bool, count: &st
     let shown = ui.ctx().animate_bool_with_time(response.id.with("on"), on, ui.style().animation_time);
     let warm = glass::warmth(ui, &response);
     ui.painter().rect_filled(rect, theme::CONTROL_RADIUS, p.hover.gamma_multiply(warm * (1.0 - shown)));
-    ui.painter().rect_filled(rect, theme::CONTROL_RADIUS, p.selected.gamma_multiply(shown));
+    if shown > 0.0 {
+        ui.painter().rect_filled(rect, theme::CONTROL_RADIUS, p.selected.gamma_multiply(shown));
+    }
     let at = pos2(if words { rect.left() + 18.0 } else { rect.center().x }, rect.center().y);
     let works = match mark {
         Mark::Symbol(glyph) => {
