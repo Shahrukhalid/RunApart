@@ -17,7 +17,7 @@ Everything goes through `engine::Engine`.
 
 ## The apps
 
-`adapter.rs` has one entry per app: who made it, and what a copy needs to keep to its own folder. `added.rs` makes the same kind of entry for websites and Electron apps that a person adds, with the maker it had at that moment.
+`adapter.rs` has one entry per app: who made it, and what a copy needs to keep to its own folder. `added.rs` makes the same kind of entry for Electron apps that a person adds, with the maker it had at that moment.
 
 | App | Own folder through |
 |---|---|
@@ -25,11 +25,16 @@ Everything goes through `engine::Engine`.
 | Cursor | `--user-data-dir` |
 | VS Code | `--user-data-dir`, `--shared-data-dir`, `COPILOT_HOME` |
 | ChatGPT | `--user-data-dir`, `CODEX_HOME`, `CODEX_ELECTRON_USER_DATA_PATH`. Its own updater is off in copies |
-| Antigravity, Antigravity IDE, Kimi | `--user-data-dir` and a home folder of its own (`own_home`) |
+| Antigravity, Antigravity IDE, Kimi, Kiro, Trae | `--user-data-dir` and a home folder of its own (`own_home`) |
+| Manus, Grok Bot, ZCode, Qoder | They take no folder. The place where all programs keep their data moves with the home folder (`fixed_folder`): `CFFIXED_USER_HOME` on macOS, `APPDATA` and `LOCALAPPDATA` on Windows |
+| Gemini, Genspark, Qwen, Replit, Poe, Devin | `--user-data-dir` |
 | DeepSeek Harness | `--user-data-dir`, `DSH_HOME` |
-| Services in a browser window (`web`) | `--user-data-dir` of the browser, `--app=` |
 
 VS Code based apps also get their own extensions folder.
+
+A home folder of its own has a link to `Library/Keychains` on macOS, so the app finds the system's password store as usual. Nothing is copied, and removing a copy removes only the link.
+
+`OLD_SITES` are websites from versions 0.5 to 0.7. They are only there for copies that exist.
 
 Each entry has a `revision`. It goes up when RunApart changes how it starts the app, and earlier checks no longer count.
 

@@ -7,7 +7,8 @@
 - **Sign-in links** come to RunApart while an app has copies, and it asks which copy they are for. Many apps take their links back whenever they start. RunApart notices that while it is open, and right after it opened a copy. If it was closed for a while and your normal app was started since, the next link goes there. Open RunApart before you sign in.
 - **Claude on Windows from the current installer** keeps its links in a place that no other program can change. Windows asks which app opens the link, the first time or every time. Choose RunApart.
 - **Antigravity**: Google has not approved several accounts side by side, and an update may end it. [More](COMPATIBILITY.md#antigravity-and-antigravity-ide).
-- **Services in a browser window** stay with the browser that made them. A copy made with Chrome does not open with Edge.
+- **Websites**: versions 0.5 to 0.7 could open some in a browser window. Copies from then still open, in the browser that made them. New ones are not made.
+- **Apps with a home folder of their own** (Antigravity, Kimi, Manus, Grok Bot, ZCode, Kiro, Trae, Qoder): a copy does not see tools and settings that you keep in your home folder. In its dialogs for files your own folders are one step further away.
 - **Apps that you add yourself** have to be built on Electron, because only those are known to take another folder. Each start is checked like the others. If such an app signs in through the browser, the answer goes to your normal app: RunApart takes over links only for the apps it knows.
 - **The red button of a window on a Mac** closes the window and not the app, as with every Mac app. Quit the copy, or use the X in RunApart. The login stays in all cases.
 - **It is not a security barrier.** Any program you run can read the folders. Copies also share your user's password store, files, permissions and network.
