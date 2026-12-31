@@ -22,16 +22,15 @@ A card for each profile: its mark, with the icon of the app in its corner, name,
 
 ## Glass
 
-Only the bar at the side, and the menus above it on Windows. The system draws it.
+Only the bar at the side, and only on a Mac. The system draws it.
 
 | System | Ground of the bar |
 |---|---|
 | macOS 26 | Liquid Glass |
 | macOS 12 to 15 | The window material of the system |
-| Windows 11, 22H2 or later | Acrylic |
-| Windows 10, and everywhere with less transparency | A plain colour |
+| Windows, and a Mac with less transparency | A plain colour, close to what the glass looks like |
 
-"Less transparency" is a switch in Settings, and the wish of the system counts too.
+"Less transparency" is a switch in Settings on a Mac, and the wish of the system counts too. Acrylic on Windows was taken out again: it made the bar darker than on a Mac, and Windows takes it away while another window is in front. On Windows 11 the title bar has the same colour, so title, menus and bar are one surface.
 
 ## Colour
 

@@ -1,5 +1,5 @@
-//! What things are made of. The bar at the side is glass, which the system draws itself and which
-//! costs the app nothing. Everything else is solid: a page, and cards that lie on it.
+//! What things are made of. On a Mac the bar at the side is glass, which the system draws itself and
+//! which costs the app nothing. Everything else is solid: a page, and cards that lie on it.
 
 use eframe::egui::{Color32, Painter, Rect, Response, Stroke, StrokeKind, Ui};
 
@@ -15,37 +15,27 @@ pub enum Ground {
     Glass,
 }
 
-/// Asks the system for glass behind the window. Newer systems have better glass, so the best comes
-/// first. The window stays solid when there is none, or when the person asked the system for less
-/// transparency.
-#[cfg(any(target_os = "macos", windows))]
+/// Asks macOS for glass behind the window. Newer systems have better glass, so the best comes first. The
+/// window stays solid when there is none, or when the person asked the system for less transparency.
+#[cfg(target_os = "macos")]
 pub fn lay(window: &impl raw_window_handle::HasWindowHandle) -> Ground {
+    use window_vibrancy as v;
     if runapart_core::platform::reduce_transparency() {
         return Ground::Solid;
     }
-    #[cfg(target_os = "macos")]
-    let laid = {
-        use window_vibrancy as v;
-        let Some(window) = &Behind::of(window) else { return Ground::Solid };
-        v::apply_liquid_glass(window, v::LiquidGlassOptions::default()).or_else(|_| {
-            let state = v::NSVisualEffectState::Active;
-            v::apply_vibrancy(window, v::NSVisualEffectMaterial::UnderWindowBackground, Some(state), None)
-        })
-    };
-    // Acrylic of Windows 11. The older one of Windows 10 makes the window lag, so it stays solid.
-    #[cfg(windows)]
-    let laid = {
-        use raw_window_handle::RawWindowHandle;
-        let handle = match window.window_handle().map(|h| h.as_raw()) {
-            Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get(),
-            _ => return Ground::Solid,
-        };
-        if !runapart_core::platform::has_backdrop() || !runapart_core::platform::clear_ground(handle) {
-            return Ground::Solid;
-        }
-        window_vibrancy::apply_acrylic(window, None)
-    };
+    let Some(window) = &Behind::of(window) else { return Ground::Solid };
+    let laid = v::apply_liquid_glass(window, v::LiquidGlassOptions::default()).or_else(|_| {
+        let state = v::NSVisualEffectState::Active;
+        v::apply_vibrancy(window, v::NSVisualEffectMaterial::UnderWindowBackground, Some(state), None)
+    });
     if laid.is_ok() { Ground::Glass } else { Ground::Solid }
+}
+
+/// Windows lays a grey of its own over everything that shines through, and takes it away while another
+/// window is in front. The plain tone is closer to what a Mac shows.
+#[cfg(not(target_os = "macos"))]
+pub fn lay<T>(_: &T) -> Ground {
+    Ground::Solid
 }
 
 /// The title bar of Windows in the tone of the window below it, so both are one piece as on a Mac.
@@ -106,11 +96,6 @@ impl raw_window_handle::HasWindowHandle for Behind {
         // SAFETY: the view belongs to the window that is being set up, which outlives this.
         Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(self.0.into()) })
     }
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-pub fn lay<T>(_: &T) -> Ground {
-    Ground::Solid
 }
 
 /// The ground of the whole window: glass for the bar at the side, and a solid page beside it that is

@@ -23,10 +23,13 @@ impl App {
                 parts::segmented(ui, "Appearance", &mut settings.theme, &choices);
             });
             parts::divider(ui);
-            setting(ui, "Less transparency", "Solid colours instead of glass", |ui| {
-                parts::switch(ui, &mut settings.solid, "Less transparency");
-            });
-            parts::divider(ui);
+            // Only a Mac has glass.
+            if cfg!(target_os = "macos") {
+                setting(ui, "Less transparency", "A plain colour instead of glass at the side", |ui| {
+                    parts::switch(ui, &mut settings.solid, "Less transparency");
+                });
+                parts::divider(ui);
+            }
             setting(ui, "Official icons", "Gets the icons of services from their makers", |ui| {
                 let logos = parts::switch(ui, &mut settings.logos, "Official icons");
                 parts::tag(&logos, "logos");

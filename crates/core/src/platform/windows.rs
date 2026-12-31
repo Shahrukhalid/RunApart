@@ -28,7 +28,7 @@ use windows::Win32::System::Com::{
     IPersistFile,
 };
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
+    HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
 use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86,
@@ -468,44 +468,6 @@ pub fn reduce_motion() -> bool {
     asked.is_ok() && !animations.as_bool()
 }
 
-/// "Transparency effects" in the Windows settings.
-pub fn reduce_transparency() -> bool {
-    let key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
-    let (mut on, mut size) = (1_u32, 4_u32);
-    // SAFETY: the buffer holds the one number that is asked for, and its size is given.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            &HSTRING::from(key),
-            &HSTRING::from("EnableTransparency"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some((&raw mut on).cast()),
-            Some(&raw mut size),
-        )
-    };
-    status.is_ok() && on == 0
-}
-
-/// Makes room for the ground that Windows draws behind a window. A window has a surface of its own
-/// that nobody paints here, and Windows shows it in plain white. Black counts as clear glass on it,
-/// so it is painted black, now and after every change of size.
-pub fn clear_ground(window: isize) -> bool {
-    use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
-    use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, InvalidateRect};
-    use windows::Win32::UI::Controls::MARGINS;
-    use windows::Win32::UI::WindowsAndMessaging::{GCLP_HBRBACKGROUND, SetClassLongPtrW};
-    let window = HWND(window as *mut _);
-    let whole = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
-    // SAFETY: the window belongs to this program, and the brush is one of the system's own, which
-    // is never released.
-    unsafe {
-        SetClassLongPtrW(window, GCLP_HBRBACKGROUND, GetStockObject(BLACK_BRUSH).0 as isize);
-        let extended = DwmExtendFrameIntoClientArea(window, &whole).is_ok();
-        extended && InvalidateRect(Some(window), None, true).as_bool()
-    }
-}
-
 /// Gives the title bar of a window a colour, and one for the words on it. Windows 10 keeps its own.
 pub fn colour_title(window: isize, ground: [u8; 3], words: [u8; 3]) {
     use windows::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute};
@@ -522,11 +484,6 @@ pub fn colour_title(window: isize, ground: [u8; 3], words: [u8; 3]) {
 /// The number behind the name: 19045 is Windows 10 22H2, 22621 is Windows 11 22H2.
 pub fn windows_build() -> u32 {
     sysinfo::System::kernel_version().ok().and_then(|v| v.rsplit('.').next()?.parse().ok()).unwrap_or(0)
-}
-
-/// Windows 11 from version 22H2 draws a ground for windows itself.
-pub fn has_backdrop() -> bool {
-    windows_build() >= 22621
 }
 
 /// A link on the desktop that wears the icon of the app it opens.

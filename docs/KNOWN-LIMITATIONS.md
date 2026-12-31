@@ -28,12 +28,6 @@
 - The first desktop shortcut makes macOS ask whether RunApart may use the desktop folder. Without it the shortcut is in Applications, RunApart.
 - A copy whose last window was closed keeps running. **Show** brings it forward, but some apps open a new window only when you click their Dock icon.
 
-## Glass
-
-- Only the bar at the side and the menus above it are real glass. What you read lies on a solid page.
-- Acrylic on Windows becomes a plain colour while another window is in front, with energy saving on, and in most remote sessions. That is how Windows does it.
-- On Windows the title bar is the ordinary one of the system.
-
 ## New versions
 
 - Versions before 0.4 have no updater. Install the new version over them; profiles stay.

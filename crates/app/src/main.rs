@@ -79,8 +79,8 @@ fn main() -> eframe::Result {
             .with_fullsize_content_view(true)
             .with_titlebar_shown(false)
             .with_title_shown(false)
-            // The system draws the ground of the window, and its glass shines through.
-            .with_transparent(true),
+            // macOS draws the ground of the window, and its glass shines through.
+            .with_transparent(cfg!(target_os = "macos")),
         wgpu_options: graphics(),
         ..Default::default()
     };
@@ -155,8 +155,7 @@ fn install_window() -> i32 {
             .with_resizable(false)
             .with_maximize_button(false)
             .with_active(true)
-            .with_icon(icon::window_icon())
-            .with_transparent(true),
+            .with_icon(icon::window_icon()),
         centered: true,
         wgpu_options: graphics(),
         ..Default::default()
@@ -228,15 +227,12 @@ fn ask(engine: Engine, link: &str) -> eframe::Result {
     )
 }
 
-/// Windows only lets a window shine through when it is drawn as a visual of its own.
 fn graphics() -> eframe::egui_wgpu::WgpuConfiguration {
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut options = eframe::egui_wgpu::WgpuConfiguration::default();
     #[cfg(windows)]
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_setup {
-        use eframe::wgpu;
-        setup.instance_descriptor.backends = wgpu::Backends::DX12;
-        setup.instance_descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+        setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
     }
     options
 }
