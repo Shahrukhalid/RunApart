@@ -1126,12 +1126,12 @@ mod tests {
         let dir = std::env::temp_dir().join("p");
         let bot = get("grok-bot").unwrap();
         let mac = bot.plan(&app(Packaging::MacBundle, "", None), &dir).unwrap();
-        assert_eq!(value(&mac, "CFFIXED_USER_HOME").unwrap(), dir.join("h").as_os_str());
+        assert_eq!(Path::new(value(&mac, "CFFIXED_USER_HOME").unwrap()), dir.join("h"));
         assert_eq!(mac.proof, [dir.join("h/Library/Application Support/Grok Bot")]);
         assert!(mac.links.iter().all(|(to, at)| to.ends_with("Library/Keychains") && at.starts_with(&dir)));
         let windows = bot.plan(&app(Packaging::WindowsExe, "", None), &dir).unwrap();
-        assert_eq!(value(&windows, "APPDATA").unwrap(), dir.join("h/AppData/Roaming").as_os_str());
-        assert_eq!(value(&windows, "LOCALAPPDATA").unwrap(), dir.join("h/AppData/Local").as_os_str());
+        assert_eq!(Path::new(value(&windows, "APPDATA").unwrap()), dir.join("h/AppData/Roaming"));
+        assert_eq!(Path::new(value(&windows, "LOCALAPPDATA").unwrap()), dir.join("h/AppData/Local"));
         assert_eq!(windows.proof, [dir.join("h/AppData/Roaming/Grok Bot")]);
         assert!(windows.links.is_empty() && value(&windows, "CFFIXED_USER_HOME").is_none());
         for other in ADAPTERS.iter().filter(|a| a.fixed_folder.is_none()) {

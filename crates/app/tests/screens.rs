@@ -283,8 +283,10 @@ fn one_click_on_an_app_opens_a_new_copy() {
     act(&mut h, Action::ShowSection(Section::Home));
     assert!(has(&h, "Choose an app and how many copies you want."));
     // What is not here yet can be had from its maker, and from nobody else.
+    // Some are for one system only, and are not offered on the other.
     for app in ADAPTERS {
-        assert!(by_id(&h, &format!("card.{}", app.id)).is_some(), "{} is on the home screen", app.name);
+        let shown = by_id(&h, &format!("card.{}", app.id)).is_some();
+        assert_eq!(shown, app.is_for_this_system(), "{} on the home screen", app.name);
     }
     act(&mut h, Action::AskNew);
     by_id(&h, "new.app.kimi-desktop").unwrap().click_accesskit();
