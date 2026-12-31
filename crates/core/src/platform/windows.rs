@@ -107,8 +107,7 @@ fn find(places: &[Place]) -> Option<AppIdentity> {
                     Some(alias) => known_folder(&FOLDERID_LocalAppData)?.join(r"Microsoft\WindowsApps").join(alias),
                     None => program.clone(),
                 };
-                let ready = super::exists(&starter);
-                ready.then(|| (program, starter, Packaging::WindowsPackage, Some(version)))
+                super::exists(&starter).then_some((program, starter, Packaging::WindowsPackage, Some(version)))
             }
         }
     })?;
