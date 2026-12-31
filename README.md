@@ -72,13 +72,13 @@ A copy can have a **desktop shortcut**, with the icon of its app. Copies get nam
 | One window at a time | Claude and ChatGPT side by side, several of each |
 | Trying another account means signing out of your main one | Your normal app stays exactly as it was |
 
-This is how it looks on a real Mac, light and dark, with two copies of Claude, one of ChatGPT and one of DeepSeek open:
+This is how it looks on a real Mac with ten windows open: Claude, ChatGPT and DeepSeek, and Obsidian, Signal and a website that were added by hand.
 
-![RunApart on a Mac in the light and in the dark theme. The apps are on the left. Beside them is a card for each app, with the number of new copies and the copies there are.](docs/on-a-mac.jpg)
+![RunApart on a Mac. The open windows are at the top, each with an X to close it. Below them is a card for each app, with the number of new copies and the copies there are. On the page Running each profile has its own card.](docs/on-a-mac.jpg)
 
-And on Windows, the same:
+And on Windows, the same. An app that is not installed says so and shows the way to its maker:
 
-![RunApart on Windows in the light and in the dark theme, with the same cards and the menus at the top of the window.](docs/on-windows.jpg)
+![RunApart on Windows, with the same cards and the menus at the top of the window.](docs/on-windows.jpg)
 
 ## Apps
 
