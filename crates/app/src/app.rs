@@ -1121,7 +1121,7 @@ impl App {
                 else {
                     return;
                 };
-                let (program, asked) = (std::env::current_exe().ok(), draft.clone());
+                let (program, asked) = (platform::own_program().ok(), draft.clone());
                 let op = self.job("rename", |j, op| j.rename(op, id, draft, program));
                 if let Some(rename) = &mut self.rename {
                     (rename.saving, rename.problem) = (Some((op, asked)), None);
@@ -1210,7 +1210,7 @@ impl App {
                     });
                 }
             }
-            Action::Shortcut(id) => match (std::env::current_exe(), self.may_look_online()) {
+            Action::Shortcut(id) => match (platform::own_program(), self.may_look_online()) {
                 (Ok(program), online) => drop(self.job("shortcut", |j, op| {
                     j.shortcut(op, id, program, online);
                 })),
@@ -1280,7 +1280,7 @@ impl App {
                 }
                 self.settings_op = Some(self.job("settings", |j, op| j.settings(op, settings)));
             }
-            Action::OpenAtLogin(on) => match std::env::current_exe() {
+            Action::OpenAtLogin(on) => match platform::own_program() {
                 Ok(program) => drop(self.job("login", |j, op| {
                     j.change(op, move |_| platform::set_open_at_login(&program, on).map(|()| String::new()));
                 })),

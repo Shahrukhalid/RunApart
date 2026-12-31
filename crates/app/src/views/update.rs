@@ -259,6 +259,11 @@ impl App {
 
     pub(crate) fn update_settings(&mut self, ui: &mut Ui) {
         ui.add_space(space::L);
+        if runapart_core::platform::is_from_store() {
+            parts::heading(ui, "New versions");
+            parts::muted(ui, "The Microsoft Store keeps RunApart up to date.");
+            return;
+        }
         parts::heading(ui, "New versions");
         parts::group(ui, |ui| {
             let before = self.news.memory.wishes;

@@ -240,7 +240,7 @@ impl Jobs {
     pub fn finish_interrupted_removals(&self) {
         self.run(0, |engine, reply| {
             let result = engine.finish_interrupted_removals();
-            if let Ok(program) = std::env::current_exe() {
+            if let Ok(program) = platform::own_program() {
                 engine.renew_shortcuts(&program);
             }
             reply.loaded(engine);
@@ -267,7 +267,7 @@ impl Jobs {
             for app in apps {
                 reply.tell(Event::Logo(app.id, logo(engine, app, online)));
             }
-            if let Ok(program) = std::env::current_exe() {
+            if let Ok(program) = platform::own_program() {
                 engine.renew_shortcuts(&program);
             }
         });

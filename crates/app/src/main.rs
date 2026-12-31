@@ -5,7 +5,7 @@ use runapart_app::news::News;
 use runapart_app::{App, LinkDialog, glass, icon, theme};
 use runapart_core::engine::Opened;
 use runapart_core::handover::Link;
-use runapart_core::{Engine, Result};
+use runapart_core::{Engine, Result, platform};
 use runapart_update::{Begin, Updater};
 use uuid::Uuid;
 
@@ -20,7 +20,7 @@ fn main() -> eframe::Result {
     if std::env::args_os().nth(1).is_some_and(|a| a == "--setup") {
         std::process::exit(install_window());
     }
-    let engine = match (Engine::open_default(), std::env::current_exe()) {
+    let engine = match (Engine::open_default(), platform::own_program()) {
         (Ok(engine), Ok(program)) => engine.asking_with(program),
         (Ok(engine), Err(_)) => engine,
         (Err(e), _) => {

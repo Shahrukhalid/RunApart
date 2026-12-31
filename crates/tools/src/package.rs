@@ -17,10 +17,11 @@ pub fn package(system: &str, part: &str) -> Result<()> {
         ("windows", "", "windows") => build(false),
         ("windows", "program", "windows") => windows_program(false),
         ("windows", "pack", "windows") => windows_pack(),
+        ("store", "", _) => store(),
         ("macos" | "windows", "" | "program" | "pack", here) => {
             Err(format!("Packages for {system} are built on {system}. This is {here}.").into())
         }
-        _ => Err("Say which: package macos, or package windows [program|pack]".into()),
+        _ => Err("Say which: package macos, package windows [program|pack], or package store".into()),
     }
 }
 
@@ -265,6 +266,71 @@ fn windows_pack() -> Result<()> {
     is_small(&program.join("RunApart.exe"))
 }
 
+const STORE: &str = include_str!("../../../packaging/windows/AppxManifest.xml");
+
+/// The package for the Microsoft Store, from the program that `package windows program` built. Who it is
+/// for the Store comes from RUNAPART_STORE_NAME and RUNAPART_STORE_PUBLISHER, as Partner Center shows
+/// them. Microsoft signs it. See docs/STORE.md.
+fn store() -> Result<()> {
+    let folder = Path::new("dist/store/RunApart");
+    fresh(folder)?;
+    for name in ["RunApart.exe", "LICENSE.txt", "THIRD-PARTY.txt"] {
+        fs::copy(Path::new(PROGRAM).join(name), folder.join(name))?;
+    }
+    let assets = folder.join("Assets");
+    fs::create_dir_all(&assets)?;
+    let icon =
+        runapart_core::icon_file::read(&fs::read("packaging/icon.png")?).ok_or("packaging/icon.png is no picture")?;
+    for (name, size) in [("StoreLogo", 50), ("Square44x44Logo", 44), ("Square150x150Logo", 150)] {
+        let png = icon.sized(size).png().ok_or("The icon cannot be written.")?;
+        fs::write(assets.join(format!("{name}.png")), png)?;
+    }
+    let who = |name: &str, usual: &str| env(name).unwrap_or_else(|| usual.to_owned());
+    let name = who("RUNAPART_STORE_NAME", "NexonicTechnologies.RunApart");
+    let publisher = who("RUNAPART_STORE_PUBLISHER", "CN=Not registered yet");
+    let version = store_version(&version()?)?;
+    fs::write(folder.join("AppxManifest.xml"), store_manifest(&name, &publisher, &version))?;
+    let kit = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
+    let mut makers: Vec<PathBuf> = fs::read_dir(kit)
+        .map_err(|e| format!("The Windows SDK is not in {}: {e}", kit.display()))?
+        .flatten()
+        .map(|e| e.path().join(r"x64\makeappx.exe"))
+        .filter(|p| p.is_file())
+        .collect();
+    makers.sort();
+    let maker = makers.pop().ok_or("The Windows SDK has no makeappx.exe.")?.to_string_lossy().into_owned();
+    let package = format!("dist/store/RunApart-{version}-store.msix");
+    run(&maker, ["pack", "/o", "/d", &folder.to_string_lossy(), "/p", &package], &[])?;
+    println!("{package}: {} bytes, for {name}", fs::metadata(&package)?.len());
+    Ok(())
+}
+
+/// The Store takes no version that begins with 0, and keeps the last number for itself.
+fn store_version(version: &str) -> Result<String> {
+    let mut numbers = version.split('.');
+    let major: u32 = numbers.next().ok_or("no version")?.parse()?;
+    let (minor, patch) = (numbers.next().unwrap_or("0"), numbers.next().unwrap_or("0"));
+    Ok(if major == 0 {
+        format!("1.0.{}.0", minor.parse::<u32>()? * 100 + patch.parse::<u32>()?)
+    } else {
+        format!("{major}.{minor}.{patch}.0")
+    })
+}
+
+fn store_manifest(name: &str, publisher: &str, version: &str) -> String {
+    let links = runapart_core::adapter::ADAPTERS.iter().flat_map(|a| a.links).map(|link| {
+        format!(
+            "        <uap3:Extension Category=\"windows.protocol\">\n          <uap3:Protocol Name=\"{link}\" Parameters=\"--link &quot;%1&quot;\" />\n        </uap3:Extension>"
+        )
+    });
+    STORE
+        .replace("@NAME@", name)
+        .replace("@PUBLISHER@", publisher)
+        .replace("@VERSION@", version)
+        .replace("@MAKER@", "Nexonic Technologies")
+        .replace("@LINKS@", &links.collect::<Vec<_>>().join("\n"))
+}
+
 fn write_zip(zip: &Path, folder: &Path, inside: &str, without: &[&str]) -> Result<()> {
     use std::io::Write;
     let mut out = zip::ZipWriter::new(fs::File::create(zip)?);
@@ -300,6 +366,17 @@ mod tests {
         let names: Vec<String> =
             (0..zip.len()).map(|n| zip.by_index(n).unwrap().name().unwrap().into_owned()).collect();
         assert_eq!(names, ["RunApart/LICENSE.txt", "RunApart/RunApart.exe"]);
+    }
+
+    #[test]
+    fn the_store_gets_what_it_asks_for() {
+        assert_eq!(store_version("0.7.0").unwrap(), "1.0.700.0");
+        assert_eq!(store_version("0.12.3").unwrap(), "1.0.1203.0");
+        assert_eq!(store_version("1.2.3").unwrap(), "1.2.3.0");
+        let manifest = store_manifest("A.B", "CN=X", "1.0.700.0");
+        assert!(manifest.contains(r#"<Identity Name="A.B" Publisher="CN=X" Version="1.0.700.0""#));
+        assert!(manifest.contains(r#"<uap3:Protocol Name="claude" Parameters="--link &quot;%1&quot;" />"#));
+        assert!(!manifest.contains('@'), "nothing is left open");
     }
 
     #[test]

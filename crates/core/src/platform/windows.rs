@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use uuid::Uuid;
-use windows::Win32::Foundation::{HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, WPARAM};
+use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, ReleaseDC,
 };
@@ -22,7 +22,9 @@ use windows::Win32::Security::WinTrust::{
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
-use windows::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
+use windows::Win32::Storage::Packaging::Appx::{
+    GetCurrentPackageFullName, GetPackagePathByFullName, GetPackagesByPackageFamily,
+};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
     IPersistFile,
@@ -54,6 +56,25 @@ pub fn known_folder(id: &GUID) -> Option<PathBuf> {
         let path = OsString::from_wide(text.as_wide());
         CoTaskMemFree(Some(text.as_ptr().cast::<c_void>()));
         Some(path.into())
+    }
+}
+
+/// Whether this program was started from a package, as the one from the Microsoft Store is.
+pub fn is_from_store() -> bool {
+    static ANSWER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ANSWER.get_or_init(|| {
+        let mut length = 0;
+        // SAFETY: without a buffer it only asks for the size.
+        unsafe { GetCurrentPackageFullName(&mut length, None) == ERROR_INSUFFICIENT_BUFFER }
+    })
+}
+
+/// A package has a new folder with every version. Its alias stays where it is.
+pub fn own_program() -> std::io::Result<PathBuf> {
+    let alias = || Some(known_folder(&FOLDERID_LocalAppData)?.join(r"Microsoft\WindowsApps\RunApart.exe"));
+    match alias().filter(|_| is_from_store()) {
+        Some(alias) => Ok(alias),
+        None => std::env::current_exe(),
     }
 }
 
@@ -690,7 +711,8 @@ unsafe fn icon_pixels(icon: HICON) -> Option<crate::icon_file::Picture> {
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 pub fn opens_at_login() -> Option<bool> {
-    Some(registry_text(HKEY_CURRENT_USER, RUN_KEY, "RunApart").is_some())
+    // What a package writes there is seen by nobody else.
+    (!is_from_store()).then(|| registry_text(HKEY_CURRENT_USER, RUN_KEY, "RunApart").is_some())
 }
 
 /// The per-user list of programs that Windows starts after signing in.

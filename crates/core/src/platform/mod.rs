@@ -45,14 +45,27 @@ pub enum Focus {
 
 #[cfg(windows)]
 pub use imp::{
-    INSTALLED_ENTRY, colour_title, is_installed_in, known_folder, note_version, return_all_links, tell_windows,
-    windows_build, write_link,
+    INSTALLED_ENTRY, colour_title, is_from_store, is_installed_in, known_folder, note_version, own_program,
+    return_all_links, tell_windows, windows_build, write_link,
 };
 #[cfg(target_os = "macos")]
 pub use imp::{
     behind_content, clear_desktop, is_unopened, on_links, profile_of_shortcut, reduce_transparency, send_link,
     shortcut_target,
 };
+
+/// Whether this is the edition from the Microsoft Store. Windows keeps that one up to date, and moves
+/// what it writes to some places.
+#[cfg(not(windows))]
+pub fn is_from_store() -> bool {
+    false
+}
+
+/// This program, by a way that stays the same after an update.
+#[cfg(not(windows))]
+pub fn own_program() -> std::io::Result<std::path::PathBuf> {
+    std::env::current_exe()
+}
 
 pub fn os_and_arch() -> (&'static str, &'static str) {
     (std::env::consts::OS, std::env::consts::ARCH)

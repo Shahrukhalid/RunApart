@@ -25,6 +25,7 @@ pictures                         draws the pictures of the README
 symbols                          makes the font with the symbols of the window
 package macos                    app and disk image, on a Mac
 package windows [program|pack]   program, zip and installer, on Windows
+package store                    the package for the Microsoft Store, after `package windows`
 smoke [install|update]           starts what was packaged and looks at its window
 release-check                    everything about a release that can be known before
 release new|notes|publish        steps of the release workflow

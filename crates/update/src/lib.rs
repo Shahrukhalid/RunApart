@@ -80,7 +80,7 @@ impl Updater {
             return Self::new(data, (feed, packages), keys::read(&key), Place::of(program), Box::new(fetch::online));
         }
         let trusted = keys::ours();
-        if !is_released() || trusted.is_empty() {
+        if !is_released() || trusted.is_empty() || runapart_core::platform::is_from_store() {
             return None;
         }
         let releases = runapart_core::links::RELEASES;

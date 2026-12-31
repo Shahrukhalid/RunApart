@@ -21,6 +21,13 @@ impl DataRoot {
         if let Some(dir) = std::env::var_os("RUNAPART_DATA_DIR").filter(|d| !d.is_empty()) {
             return Self::open(PathBuf::from(dir));
         }
+        if platform::is_from_store() {
+            // Windows moves what a package writes to AppData, and deletes it together with the app. The
+            // logins have to stay, and so has the list that says whose they are.
+            let home =
+                platform::home_dir().ok_or_else(|| Error::invalid("This user account has no folder of its own."))?;
+            return Self::open(home.join(".runapart-store"));
+        }
         let base = platform::local_data_dir()
             .ok_or_else(|| Error::invalid("This user account has no application data folder."))?;
         let mut data = Self::open(base.join("RunApart"))?;

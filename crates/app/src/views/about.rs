@@ -44,11 +44,15 @@ impl App {
             ui.add_space(space::XS);
             ui.label(WHAT);
             ui.add_space(space::S);
+            if runapart_core::platform::is_from_store() {
+                return parts::muted(ui, "The Microsoft Store keeps it up to date.");
+            }
             let button = parts::secondary(ui, true, "Check for updates");
             parts::tag(&button, "about.updates");
             if button.clicked() {
                 self.actions.push_back(Action::Update(crate::news::Wish::Show));
             }
+            button
         });
         ui.add_space(space::M);
         parts::group(ui, |ui| {

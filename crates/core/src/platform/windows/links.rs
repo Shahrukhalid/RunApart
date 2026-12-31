@@ -5,6 +5,9 @@
 //! A plain program is noted in the user's part of the registry. What was there before is kept
 //! beside it and put back. An app from a package has a place of its own that nobody else can write
 //! to. For those RunApart registers as another app that can open the link, and Windows asks once.
+//!
+//! The edition from the Microsoft Store writes nothing here. Its package names the links, and Windows
+//! asks for all of them.
 
 use std::path::Path;
 
@@ -15,7 +18,7 @@ use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify
 use windows::core::HSTRING;
 
 use super::super::Taken;
-use super::registry_text;
+use super::{is_from_store, registry_text};
 use crate::error::{Error, Result};
 
 const CLASSES: &str = r"Software\Classes";
@@ -79,6 +82,9 @@ fn chosen(scheme: &str) -> bool {
 }
 
 pub fn takes_links(scheme: &str, program: &Path) -> Taken {
+    if is_from_store() {
+        return Taken::Asks;
+    }
     let direct = read(&format!(r"{CLASSES}\{scheme}\{COMMAND}"), "");
     if chosen(scheme) || direct.is_some_and(|c| c.eq_ignore_ascii_case(&command(program))) {
         Taken::Ours
@@ -90,6 +96,9 @@ pub fn takes_links(scheme: &str, program: &Path) -> Taken {
 }
 
 pub fn take_links(scheme: &str, program: &Path, packaged: bool) -> Result<()> {
+    if is_from_store() {
+        return Ok(());
+    }
     if packaged {
         write(&format!(r"{CLASSES}\{KIND}"), "", "Link for a profile")?;
         write(&format!(r"{CLASSES}\{KIND}"), "URL Protocol", "")?;
@@ -116,6 +125,9 @@ pub fn take_links(scheme: &str, program: &Path, packaged: bool) -> Result<()> {
 
 /// Puts back what was there before. `_normal` only matters on a Mac.
 pub fn return_links(scheme: &str, _normal: Option<&Path>) -> Result<()> {
+    if is_from_store() {
+        return Ok(());
+    }
     let key = format!(r"{CLASSES}\{scheme}");
     let ours = read(&format!(r"{key}\{COMMAND}"), "").is_some_and(|c| is_ours(&c));
     let before = read(&key, BEFORE);
