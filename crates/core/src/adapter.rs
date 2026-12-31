@@ -615,7 +615,7 @@ pub const ADAPTERS: &[Adapter] = &[
         own_home: true,
         fixed_folder: Some("com.qoder.app.stable"),
         links: &["qoder", "qoder-app"],
-        before_link: &["--"],
+        before_link: &[],
         hands_over: false,
         renames_itself: false,
         env: &[],
