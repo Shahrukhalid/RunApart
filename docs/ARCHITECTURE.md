@@ -47,7 +47,7 @@ Without proof after 25 seconds: a new copy is closed again, because it would be 
 
 ## Which program is it?
 
-`process.rs` calls a copy open only if one main process was told to use exactly its folder **and** runs from where the app is installed or where this copy was started. Process number and start time must fit too where the program cannot be read. Two processes on one folder, an unknown program, a leftover helper or a list that cannot be read give "Not sure". Nothing is shown, closed or removed then.
+`process.rs` calls a copy open only if one main process was told to use exactly its folder **and** runs from where the app is installed or where this copy was started. Process number and start time must fit too where the program cannot be read. Two processes on one folder, an unknown program, a leftover helper or a list that cannot be read give "Not sure". Some apps leave a helper running for good. If only such helpers are left for twelve seconds, and they come from the app or from the copy's own folder, the copy counts as closed (`Table::left_behind`). Nothing is shown, closed or removed then.
 
 If a window cannot be brought forward, the app is not started again. The exception is an app that hid its window in the notification area and is known to show it when asked again (`hands_over`). RunApart then checks that no second process stays.
 

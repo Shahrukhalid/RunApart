@@ -12,8 +12,8 @@ use uuid::Uuid;
 use crate::adapter::{self, ADAPTERS, Adapter, LaunchPlan};
 use crate::error::{Error, Recovery, Result};
 use crate::model::{
-    AppIdentity, Build, Check, Metadata, Profile, ProfileColor, ProfileIcon, Removal, Separation, SetAside, Settings,
-    SignIn, Why, free_label, now,
+    AppIdentity, Build, Check, Metadata, Packaging, Profile, ProfileColor, ProfileIcon, Removal, Separation, SetAside,
+    Settings, SignIn, Why, free_label, now,
 };
 use crate::paths::{self, DataRoot};
 use crate::platform::{self, Focus};
@@ -35,6 +35,8 @@ pub struct Engine {
     known: Arc<Mutex<HashMap<&'static str, Known>>>,
     /// Who signed each program, and when that program was last changed. Many services share a browser.
     makers: Arc<Mutex<Makers>>,
+    /// Closed copies with helpers that go on running, and since when that was seen.
+    lingering: Arc<Mutex<HashMap<Uuid, Instant>>>,
     /// This program, if it may ask which copy a link from the browser is for.
     asks: Option<PathBuf>,
     trial: Trial,
@@ -195,6 +197,7 @@ impl Engine {
             stand_ins: HashMap::new(),
             known: Arc::default(),
             makers: Arc::default(),
+            lingering: Arc::default(),
             asks: None,
             trial: Trial::default(),
         }
@@ -440,7 +443,36 @@ impl Engine {
             .chain(launch.as_ref().and_then(|l| l.exe.clone()))
             .flat_map(|exe| [paths::canonical(&exe).unwrap_or_else(|_| exe.clone()), exe])
             .collect();
-        table.state_of(&dir, launch.as_ref().map(|l| &l.record), &programs)
+        let state = table.state_of(&dir, launch.as_ref().map(|l| &l.record), &programs);
+        let mut lingering = self.lingering.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(state, RunState::Unknown(_)) && !self.left_behind(table, profile).is_empty() {
+            // Most are gone in a moment. Some apps have helpers that stay for good, and that is no
+            // reason to keep the copy closed.
+            let since = *lingering.entry(profile.id).or_insert_with(Instant::now);
+            return if since.elapsed() < PATIENCE { state } else { RunState::Stopped };
+        }
+        lingering.remove(&profile.id);
+        state
+    }
+
+    fn left_behind(&self, table: &Table, profile: &Profile) -> Vec<process::Proc> {
+        let Ok(folder) = self.data().profile_dir(&profile.dir) else { return Vec::new() };
+        let launch = self.launch_of(profile);
+        let places = adapter::get(&profile.app).map(|a| self.places(a)).unwrap_or_default();
+        let around = |app: AppIdentity| match app.packaging {
+            Packaging::MacBundle => vec![app.path],
+            _ => app.executable.parent().map(Path::to_owned).into_iter().collect(),
+        };
+        let places: Vec<PathBuf> = places.into_iter().flat_map(around).collect();
+        table.left_behind(&folder, launch.as_ref().map(|l| &l.record), &places)
+    }
+
+    /// Before the folder of a closed copy goes, so do the helpers that it left running.
+    fn end_left_behind(&self, profile: &Profile) -> Result<()> {
+        for helper in self.left_behind(&Table::scan()?, profile) {
+            process::stop_ours(&helper, Duration::from_secs(2));
+        }
+        Ok(())
     }
 
     /// Helpers need a few seconds to go after the app was closed, so an unclear state gets a chance
@@ -449,7 +481,7 @@ impl Engine {
         let begin = Instant::now();
         loop {
             let state = self.state_in(&Table::scan()?, profile);
-            if !matches!(state, RunState::Unknown(_)) || begin.elapsed() > PATIENCE {
+            if !matches!(state, RunState::Unknown(_)) || begin.elapsed() > PATIENCE + Duration::from_secs(1) {
                 return Ok(state);
             }
             std::thread::sleep(Duration::from_millis(500));
@@ -758,6 +790,7 @@ impl Engine {
             ..before.clone()
         };
         let old_id = old.id;
+        self.end_left_behind(&before)?;
         self.with_new_folder(|m, made| {
             let dir = self.new_folder(m, id, made)?;
             m.removing.push(Removal { profile: old, aside: None, permanently: false, begun: false });
@@ -800,6 +833,7 @@ impl Engine {
             profile.shortcut.iter().for_each(|s| remove_shortcut(s, id));
             return Ok(());
         }
+        self.end_left_behind(&profile)?;
         let aside = metadata.aside(id).cloned();
         self.store.update(|m| {
             m.profiles.retain(|p| p.id != id);

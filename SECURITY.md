@@ -11,7 +11,7 @@ RunApart does not:
 - read, copy or change passwords, cookies or tokens
 - change, copy or re-sign installed apps
 - ask for administrator rights or install services
-- close programs, except its own copies: when you choose Close, or a new copy that ignored its folder right after the start
+- close programs, except its own copies: when you choose Close, or a new copy that ignored its folder right after the start. When you remove or empty a closed copy, helpers of it that still run from its folder are ended first
 - end a copy by force, unless you confirm that in a separate question
 - send anything over the network
 
