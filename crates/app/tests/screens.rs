@@ -564,7 +564,7 @@ fn a_narrow_window_has_the_same_ways() {
         assert!(by_id(&h, tag).is_some(), "{tag}");
     }
     click_id(&mut h, "app.cursor");
-    assert!(has(&h, "Details of Grok Build, Work") && !has(&h, "Details of Claude"));
+    assert!(has(&h, "Details of Cursor, Work") && !has(&h, "Details of Claude"));
 }
 
 /// The button at the top asks two things and types nothing.
@@ -978,9 +978,9 @@ fn put_away_copies_can_come_back() {
     picture(&mut h, "put-away");
     click(&mut h, "Restore ChatGPT, Client");
     assert_eq!(sent(&h, "restore"), 1);
-    click(&mut h, "More for Grok Build, Work");
+    click(&mut h, "More for Cursor, Work");
     click(&mut h, "Remove…");
-    assert!(has(&h, "Remove Grok Build, Work?") && has(&h, "Its data, including the login on this computer"));
+    assert!(has(&h, "Remove Cursor, Work?") && has(&h, "Its data, including the login on this computer"));
     click(&mut h, "Keep it");
     click(&mut h, "Got it");
     assert!(!has(&h, "backup from") && !has(&h, "archived before") && sent(&h, "seen") == 1);
@@ -1111,7 +1111,7 @@ fn review31_held_batch_rechecks_wrong_account() {
         tell(&mut h, Event::Loaded(Ok(Box::new(snap))));
         click_id(&mut h, "held.open");
         assert!(!has(&h, "Opening… ChatGPT, Client"), "change {change}: the memory was all that was overruled");
-        assert!(has(&h, "Opening… Grok Build, Work"), "change {change}: the other one is still fine");
+        assert!(has(&h, "Opening… Cursor, Work"), "change {change}: the other one is still fine");
         assert_eq!(has(&h, "Not opened with the others."), change != 1, "change {change} is explained");
         if change == 0 {
             // Putting it right by itself is still possible.
@@ -1717,4 +1717,78 @@ fn every_state_has_a_plain_word() {
         assert!(h.query_all_by_label(word).count() > 0, "{word}");
     }
     picture(&mut h, "states");
+}
+
+/// The windows of the Windows installer, which are drawn everywhere here.
+#[test]
+fn the_installer_explains_itself() {
+    use runapart_app::setup::{Choice, Outcome, SIZE, Setup, Start, Step};
+    use std::sync::Arc;
+    for update in [false, true] {
+        let asked: Arc<Mutex<Vec<Choice>>> = Arc::default();
+        let list = asked.clone();
+        let install = move |choice: &Choice| {
+            let mut list = list.lock().unwrap();
+            list.push(choice.clone());
+            if list.len() == 1 { Err("There is not enough free space.".to_owned()) } else { Ok(()) }
+        };
+        let folder = std::path::PathBuf::from(r"C:\Users\Someone\AppData\Local\Programs\RunApart");
+        let start = Start { version: "9.1.0".into(), folder: folder.clone(), update };
+        let setup = Setup::new(start, Box::new(install));
+        let outcome = setup.outcome();
+        let mut ready = false;
+        let draw = move |ui: &mut egui::Ui, setup: &mut Setup| {
+            if !std::mem::replace(&mut ready, true) {
+                runapart_app::theme::install(ui.ctx());
+                ui.ctx().set_theme(Theme::Light);
+                return;
+            }
+            setup.show(ui);
+        };
+        let builder = Harness::builder().with_size(SIZE).with_pixels_per_point(2.0).with_theme(Theme::Light);
+        let mut h = builder.renderer(OneAtATime::default()).build_ui_state(draw, setup);
+        h.run_steps(4);
+        let shot = |h: &mut Harness<'static, Setup>, name: &str| {
+            if let (Some(dir), false) = (std::env::var_os("RUNAPART_PICTURES"), update) {
+                let drawn = (0..6).find_map(|_| h.render().ok()).expect("render");
+                drawn.save(std::path::Path::new(&dir).join(format!("setup-{name}.png"))).expect("save");
+            }
+        };
+        let has = |h: &Harness<'static, Setup>, words: &str| h.query_all_by_label_contains(words).count() > 0;
+        assert!(has(&h, if update { "Update RunApart to 9.1.0" } else { "Welcome to RunApart" }));
+        shot(&mut h, "welcome");
+        // The main button has the keyboard at every step.
+        h.key_press(Key::Enter);
+        h.run_steps(4);
+        assert!(has(&h, "Desktop shortcut") && has(&h, "AppData"));
+        shot(&mut h, "options");
+        let wait = |h: &mut Harness<'static, Setup>, step: Step| {
+            let begin = std::time::Instant::now();
+            while h.state().step != step && begin.elapsed().as_secs() < 20 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                h.run_steps(1);
+            }
+            h.run_steps(3);
+            assert_eq!(h.state().step, step);
+        };
+        h.get_by_label(if update { "Update" } else { "Install" }).click();
+        h.run_steps(3);
+        assert_eq!(h.state().step, Step::Working);
+        shot(&mut h, "working");
+        // What went wrong is said where it can be put right.
+        wait(&mut h, Step::Options);
+        assert!(has(&h, "RunApart was not installed. There is not enough free space."));
+        assert_eq!(*outcome.lock().unwrap(), Outcome::Cancelled);
+        shot(&mut h, "failed");
+        h.get_by_role_and_label(egui::accesskit::Role::Switch, "Desktop shortcut").click_accesskit();
+        h.run_steps(3);
+        h.get_by_label(if update { "Update" } else { "Install" }).click();
+        h.run_steps(3);
+        wait(&mut h, Step::Ready);
+        assert!(has(&h, "RunApart is ready") && has(&h, "Install the official app first"));
+        shot(&mut h, "ready");
+        assert_eq!(*outcome.lock().unwrap(), Outcome::Installed { open: true });
+        let asked = asked.lock().unwrap();
+        assert_eq!(*asked, [true, false].map(|desktop| Choice { folder: folder.clone(), desktop }));
+    }
 }

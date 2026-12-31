@@ -15,6 +15,11 @@ fn main() -> eframe::Result {
         println!("{}", runapart_update::version());
         return Ok(());
     }
+    // Asked by the installer, to show its windows.
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--setup") {
+        std::process::exit(install_window());
+    }
     let engine = match (Engine::open_default(), std::env::current_exe()) {
         (Ok(engine), Ok(program)) => engine.asking_with(program),
         (Ok(engine), Err(_)) => engine,
@@ -112,6 +117,66 @@ fn links() -> (std::sync::mpsc::Receiver<String>, &'static std::sync::OnceLock<e
         }
     }));
     (receive, &WINDOW)
+}
+
+/// The windows of the installer. Answers 0 when it is done, 10 when RunApart is to be opened as well, 2
+/// when it was not wanted, and 3 when there could be no window.
+#[cfg(windows)]
+fn install_window() -> i32 {
+    use runapart_app::setup::{Choice, Outcome, SIZE, Setup, Start};
+    use std::process::{Command, Stdio};
+    let mut args = std::env::args_os().skip(2);
+    let (Some(installer), Some(folder)) = (args.next(), args.next()) else { return 3 };
+    let update = args.next().is_some_and(|a| a == "--update");
+    let work = move |choice: &Choice| {
+        let mut place = std::ffi::OsString::from("/DIR=");
+        place.push(&choice.folder);
+        let done = Command::new(&installer)
+            .arg("/VERYSILENT")
+            .arg(place)
+            .arg(if choice.desktop { "/TASKS=desktopicon" } else { "/TASKS=" })
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| e.to_string())?;
+        let why = String::from_utf8_lossy(&done.stderr).trim().to_owned();
+        let why = if why.is_empty() { "The installer gave no reason.".into() } else { why };
+        if done.status.success() { Ok(()) } else { Err(why) }
+    };
+    let start = Start { version: runapart_core::VERSION.into(), folder: folder.into(), update };
+    let mut setup = Setup::new(start, Box::new(work));
+    let outcome = setup.outcome();
+    let options = eframe::NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_title(if update { "Update RunApart" } else { "Install RunApart" })
+            .with_inner_size(SIZE)
+            .with_resizable(false)
+            .with_maximize_button(false)
+            .with_active(true)
+            .with_icon(icon::window_icon())
+            .with_transparent(true),
+        centered: true,
+        wgpu_options: graphics(),
+        ..Default::default()
+    };
+    let shown = eframe::run_native(
+        "RunApart Setup",
+        options,
+        Box::new(move |cc| {
+            theme::install(&cc.egui_ctx);
+            cc.egui_ctx.set_theme(eframe::egui::ThemePreference::System);
+            setup.ground = glass::lay(cc);
+            Ok(Box::new(setup))
+        }),
+    );
+    let outcome = outcome.lock().map(|o| *o).unwrap_or_default();
+    match (outcome, shown) {
+        (Outcome::Installed { open: true }, _) => 10,
+        (Outcome::Installed { open: false }, _) => 0,
+        (Outcome::Cancelled, Ok(())) => 2,
+        (Outcome::Cancelled, Err(_)) => 3,
+    }
 }
 
 fn complain(words: &str) {

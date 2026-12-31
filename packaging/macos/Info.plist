@@ -14,5 +14,28 @@
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>Copyright 2026 Shahrukh Khalid</string>
+  <!-- The links of the supported apps. RunApart takes one only while that app has copies here. -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>Link for a profile</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>claude</string>
+        <string>antigravity</string>
+        <string>antigravity-ide</string>
+        <string>cursor</string>
+        <string>vscode</string>
+        <string>devin</string>
+        <string>windsurf</string>
+        <string>kimi</string>
+        <string>kimi-work</string>
+        <string>dsh</string>
+      </array>
+    </dict>
+  </array>
+  <key>NSAppleEventsUsageDescription</key><string>RunApart passes a link from your browser on to the app window that you choose.</string>
 </dict>
 </plist>

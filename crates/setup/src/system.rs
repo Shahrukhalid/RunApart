@@ -117,7 +117,8 @@ pub fn install(wishes: &Wishes, files: &[File]) -> Result<PathBuf> {
         let program = old.join(PROGRAM);
         close(&runapart_core::paths::canonical(&program).unwrap_or(program))?;
     }
-    let desktop = wishes.desktop.unwrap_or_else(has_desktop_link);
+    // On a new computer there is one, unless somebody said no.
+    let desktop = wishes.desktop.unwrap_or_else(|| before.is_none() || has_desktop_link());
     files::install(&place, &these)?;
     // Somebody chose another folder this time, so the one from before is not left behind.
     if let Some(before) = before.filter(|b| *b != place) {
@@ -131,6 +132,8 @@ pub fn install(wishes: &Wishes, files: &[File]) -> Result<PathBuf> {
     link(&start, &program)?;
     if desktop {
         link(&desktop_link()?, &program)?;
+    } else if desktop_link().is_ok_and(|link| links_to(&link, &program)) {
+        let _ = desktop_link().map(std::fs::remove_file);
     }
     register(&place, files)?;
     Ok(place)
@@ -183,6 +186,8 @@ pub fn uninstall(place: &Path) -> Result<()> {
         // SAFETY: both texts live through the call.
         let _ = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(RUN), &HSTRING::from("RunApart")) };
     }
+    // Links from the browser go to the apps themselves again.
+    platform::return_all_links();
     files::remove(place)?;
     // SAFETY: the text lives through the call.
     let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(ENTRY)) };

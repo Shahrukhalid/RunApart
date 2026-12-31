@@ -147,7 +147,8 @@ pub fn warmth(ui: &Ui, response: &Response) -> f32 {
     ui.ctx().animate_bool_with_time(response.id.with("warm"), on, ui.style().animation_time)
 }
 
-/// A button's ground. It gets brighter under the pointer and gives way a little when pressed.
+/// A button's ground. Glass gets brighter under the pointer, a full colour stays as it is, so the
+/// words on it stay readable. It gives way a little when pressed.
 pub fn pill(ui: &Ui, rect: Rect, response: &Response, fill: Color32, radius: u8) -> Rect {
     let p = colors();
     let warm = warmth(ui, response);
@@ -158,7 +159,7 @@ pub fn pill(ui: &Ui, rect: Rect, response: &Response, fill: Color32, radius: u8)
         ui.painter().add(shadow.as_shape(rect, CornerRadius::same(radius)));
     }
     ui.painter().rect_filled(rect, radius, fill);
-    if warm > 0.0 {
+    if warm > 0.0 && ![p.accent, p.danger].contains(&fill) {
         ui.painter().rect_filled(rect, radius, p.hover.gamma_multiply(warm));
     }
     edge(ui.painter(), rect, radius);

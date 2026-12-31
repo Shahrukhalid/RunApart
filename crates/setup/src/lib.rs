@@ -28,7 +28,7 @@ pub struct Wishes {
     /// Ask nothing.
     pub silent: bool,
     pub folder: Option<std::path::PathBuf>,
-    /// `None`: as it was before, and without one on a new computer.
+    /// `None`: as it was before, and with one on a new computer.
     pub desktop: Option<bool>,
     /// Asked by RunApart itself. It goes on running from its old file, keeps the way back, and
     /// takes care of what comes after.

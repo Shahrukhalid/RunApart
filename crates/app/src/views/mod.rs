@@ -13,6 +13,7 @@ mod side;
 mod update;
 
 pub use ask::LinkDialog;
+pub(crate) use settings::setting;
 pub(crate) use shell::{Apps, Room};
 
 use runapart_core::adapter;
