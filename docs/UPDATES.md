@@ -2,7 +2,7 @@
 
 The code is in `crates/update`. The window for it is `crates/app/src/news.rs` and `views/update.rs`.
 
-**It is switched off until there is a key.** `crates/update/keys.txt` has none yet, so RunApart looks for nothing and installs nothing. The versions before 0.4 have no updater at all: they are updated by hand, by installing the new version over the old one. Profiles stay.
+**Only a released RunApart, from 0.4 on, looks for new versions.** One that was built for a test or on your own computer never does. The keys it trusts are in `crates/update/keys.txt`; without one it would look for nothing and install nothing. The versions before 0.4 have no updater at all: they are updated by hand, by installing the new version over the old one. Profiles stay.
 
 ## What happens
 
@@ -38,7 +38,7 @@ If RunApart cannot write where it is, was started from the disk image, or was in
 
 ## Keys
 
-The owner makes the key, on his own computer:
+The first key was made on 31 December 2026. The owner makes each one, on his own computer:
 
 ```sh
 cargo run -p runapart-tools -- update-key new ~/runapart-update-key.txt

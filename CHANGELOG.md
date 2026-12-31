@@ -17,7 +17,7 @@ Two more apps: **Devin Desktop**, which was called Windsurf, and **Poe**. Ninete
 
 One plain word for each profile: Running, Ready, Not signed in, Needs review, App missing. Its menu can also show its folder, and **Start empty** gives it a new folder and moves the old one to the bin.
 
-RunApart can update itself, on a Mac and on Windows. It accepts only what is signed, goes back by itself if a new version does not start, and never closes the apps you opened. It is switched off until the key for it exists.
+RunApart can update itself, on a Mac and on Windows. It accepts only what is signed, goes back by itself if a new version does not start, and never closes the apps you opened.
 
 You do not need to keep RunApart open:
 

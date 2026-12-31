@@ -33,7 +33,6 @@
 
 ## New versions
 
-- RunApart does not look for new versions yet, because there is no key for them. [Updates](UPDATES.md) tells what is ready.
 - Versions before 0.4 have no updater. Install the new version over them; profiles stay.
 - Somebody who controls your connection can keep the answer from you, so that you hear of a new version later. He cannot give you a false one.
 

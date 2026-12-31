@@ -149,7 +149,7 @@ Sign in to one new copy at a time. If your browser goes straight to an account y
 <details>
 <summary><b>How do I get a new version of RunApart?</b></summary>
 
-Download it at the top of this page and install it over the one you have. Your profiles stay. RunApart can also update itself, but that is still switched off: [what is missing](docs/UPDATES.md).
+Download it at the top of this page and install it over the one you have. Your profiles stay. From 0.4 on, RunApart can also update itself: [how it works](docs/UPDATES.md).
 
 </details>
 

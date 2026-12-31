@@ -1,6 +1,6 @@
 # Privacy
 
-RunApart has no account, no analytics and no server. The only thing it does on the internet is look on GitHub for a newer version of itself, once a day, and download it. GitHub then sees your internet address and the version of RunApart, as with every download. You can switch that off in the settings. Versions without a key for updates, which are all so far, make no connection at all. [How updates work](UPDATES.md).
+RunApart has no account, no analytics and no server. The only thing it does on the internet is look on GitHub for a newer version of itself, once a day, and download it. GitHub then sees your internet address and the version of RunApart, as with every download. You can switch that off in the settings. Versions before 0.4 make no connection at all. [How updates work](UPDATES.md).
 
 ## What it stores, and where
 
