@@ -982,7 +982,29 @@ fn copies_stay_in_reach_when_their_app_is_gone() {
     let mut h = harness(App::preview(snap, states(&[], 5), &[]), TALL);
     assert!(has(&h, "You need to download the official ChatGPT desktop app first."));
     picture(&mut h, "app-gone");
-    assert!(h.get_by_label("Open ChatGPT, Client").accesskit_node().is_disabled());
+    // A click on it says what is missing, and goes on by itself once that is there.
+    click(&mut h, "Open ChatGPT, Client");
+    assert!(has(&h, "ChatGPT is not installed") && has(&h, "Client opens as soon as it is there."));
+    assert_eq!(sent(&h, "open"), 0);
+    picture(&mut h, "missing");
+    click_id(&mut h, "missing.again");
+    assert_eq!(sent(&h, "load"), 1);
+    let gone = |h: &mut Harness<'static, App>| {
+        let mut snap = snapshot(accounts());
+        snap.installed.retain(|i| i.adapter.id != "chatgpt-desktop");
+        tell(h, Event::Loaded(Ok(Box::new(snap))));
+    };
+    gone(&mut h);
+    assert!(has(&h, "ChatGPT is not installed"), "still not there");
+    tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(accounts())))));
+    assert!(!has(&h, "ChatGPT is not installed") && sent(&h, "open") == 1);
+    // The same from a shortcut on the desktop.
+    gone(&mut h);
+    let why = adapter::get("chatgpt-desktop").unwrap().missing();
+    tell(&mut h, Event::Opened(id(4), Err(Error::Blocked(why))));
+    assert!(has(&h, "ChatGPT is not installed"));
+    press(&mut h, Key::Escape);
+    assert!(!has(&h, "ChatGPT is not installed"));
     click(&mut h, "More for ChatGPT, Client");
     for tag in ["menu.rename", "menu.put-away", "menu.remove"] {
         assert!(!by_id(&h, tag).unwrap().accesskit_node().is_disabled(), "{tag}");

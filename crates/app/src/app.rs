@@ -210,6 +210,8 @@ pub enum Action {
     OpenNormal(&'static str),
     Close(Uuid),
     CloseAll(Vec<Uuid>),
+    /// Its app is not there, or it is not wanted after all.
+    LeaveMissing,
     /// Closes it, and then asks whether it should go for good.
     CloseAndRemove(Uuid),
     AskEnd(Uuid),
@@ -319,6 +321,8 @@ pub struct App {
     pub(crate) remove: Option<RemoveDialog>,
     pub(crate) erase: Option<EraseDialog>,
     pub(crate) end: Option<Uuid>,
+    /// A copy that was to open while its app is not installed.
+    pub(crate) missing: Option<Uuid>,
     pub(crate) reset: Option<Uuid>,
     pub(crate) details: Option<DetailsDialog>,
     pub(crate) toast: Option<Toast>,
@@ -443,6 +447,15 @@ impl App {
     /// Everything that copies can be made of: the supported apps, and what the person added.
     pub(crate) fn adapters(&self) -> Vec<&'static Adapter> {
         self.snap.as_ref().map_or_else(|| ADAPTERS.iter().collect(), |s| s.metadata.apps())
+    }
+
+    pub(crate) fn app_of(&self, id: Uuid) -> Option<&'static Adapter> {
+        adapter::get(&self.profile(id)?.app)
+    }
+
+    /// Only for an app that RunApart knows. For any other one there is nothing to get.
+    pub(crate) fn app_is_missing(&self, id: Uuid) -> bool {
+        self.app_of(id).is_some_and(|a| self.installed(a.id).is_none())
     }
 
     pub(crate) fn is_hidden(&self, notice: &str) -> bool {
@@ -648,6 +661,13 @@ impl App {
                 }
                 self.snap = Some(*snap);
                 self.follow_list();
+                // It was installed meanwhile, so what was asked for goes on.
+                if let Some(id) = self.missing.filter(|id| !self.app_is_missing(*id)) {
+                    self.missing = None;
+                    if self.profile(id).is_some() {
+                        self.actions.push_back(Action::Open(vec![id]));
+                    }
+                }
                 (self.recovery, self.recovering) = (None, false);
                 self.refresh_tray();
             }
@@ -914,6 +934,12 @@ impl App {
             Ok(Opened::Unconfirmed(_)) => Some(Problem::Unconfirmed),
             Ok(Opened::PerhapsTwice) => Some(Problem::PerhapsTwice),
             Err(Error::Skipped(why)) => Some(Problem::Skipped(why)),
+            // From a shortcut on the desktop, or the app went away meanwhile.
+            Err(e) if self.app_of(id).is_some_and(|a| a.missing() == e.to_string()) => {
+                self.missing = Some(id);
+                self.trouble = true;
+                return;
+            }
             Err(e @ Error::FolderMissing(_)) => Some(Problem::Missing(e.to_string())),
             Err(e) => Some(Problem::Failed(e.to_string())),
         };
@@ -1101,6 +1127,9 @@ impl App {
                     (rename.saving, rename.problem) = (Some((op, asked)), None);
                 }
             }
+            Action::LeaveMissing => self.missing = None,
+            // Nothing to try: it is said at once what has to be there first.
+            Action::Open(ids) if ids.len() == 1 && self.app_is_missing(ids[0]) => self.missing = Some(ids[0]),
             Action::Open(ids) => {
                 for id in &ids {
                     if let Some(app) = self.profile(*id).map(|p| p.app.clone()) {
@@ -1433,6 +1462,7 @@ impl App {
             || self.remove.is_some()
             || self.erase.is_some()
             || self.end.is_some()
+            || self.missing.is_some()
             || self.reset.is_some()
     }
 
@@ -1538,7 +1568,8 @@ impl App {
         if focused && !self.was_focused {
             self.job("look", Jobs::look_now);
         }
-        if focused && !self.was_focused && self.looked_at.is_none_or(|t| t.elapsed().as_secs() > 60) {
+        let waits = self.missing.is_some() || self.looked_at.is_none_or(|t| t.elapsed().as_secs() > 60);
+        if focused && !self.was_focused && waits {
             self.looked_at = Some(Instant::now());
             self.job("load", Jobs::load);
         }

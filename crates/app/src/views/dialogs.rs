@@ -28,6 +28,7 @@ impl App {
         self.remove_dialog(ctx);
         self.erase_dialog(ctx);
         self.end_dialog(ctx);
+        self.missing_dialog(ctx);
         self.reset_dialog(ctx);
         self.drawer(ctx);
     }
@@ -136,6 +137,9 @@ impl App {
     }
 
     pub(crate) fn get_button(&mut self, ui: &mut egui::Ui, app: &'static Adapter) {
+        if app.get_it().is_empty() {
+            return;
+        }
         let what = if app.web.is_some() { "Chrome" } else { app.short_name() };
         let get = parts::secondary(ui, true, &format!("Go to the {what} website"));
         parts::name(&get, Role::Link, &format!("Go to the {what} website"));
@@ -438,6 +442,57 @@ impl App {
             self.actions.push_back(Action::End);
         } else if close || modal.should_close() {
             self.end = None;
+        }
+    }
+}
+
+impl App {
+    /// The copy is here, but the app it opens is not on this computer.
+    fn missing_dialog(&mut self, ctx: &Context) {
+        let Some(id) = self.missing else { return };
+        let (Some(profile), Some(app)) = (self.profile(id).cloned(), self.app_of(id)) else {
+            self.missing = None;
+            return;
+        };
+        let mut close = false;
+        let modal = dialog(ctx, "missing").show(ctx, |ui| {
+            ui.set_width(width(ctx));
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    close = parts::icon_button(ui, ph::X, "Close").clicked();
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let art = self.art_of(app.id);
+                        parts::app_icon(ui, art, app.name, 28.0);
+                        ui.add_space(space::XS);
+                        let what = if app.web.is_some() { "needs a browser" } else { "is not installed" };
+                        let words = format!("{} {what}", app.short_name());
+                        ui.add(egui::Label::new(theme::text(words, theme::section())).truncate());
+                    });
+                });
+            });
+            ui.add_space(space::S);
+            ui.add(egui::Label::new(app.missing()).wrap());
+            ui.add_space(space::XS);
+            let kept = format!("{} opens as soon as it is there. Its login and data are kept.", profile.label);
+            parts::muted(ui, kept);
+            dialog_buttons(ui, |ui| {
+                if !app.get_it().is_empty() {
+                    let what = if app.web.is_some() { "Get Chrome" } else { "Get the official app" };
+                    let get = parts::primary(ui, true, what);
+                    parts::tag(&get, "missing.get");
+                    if get.on_hover_text(app.get_it()).clicked() {
+                        self.actions.push_back(Action::OpenLink(app.get_it()));
+                    }
+                }
+                let again = parts::sized(ui, true, "I have installed it", vec2(0.0, 26.0));
+                parts::tag(&again, "missing.again");
+                if again.clicked() {
+                    self.actions.push_back(Action::LookAgain);
+                }
+            });
+        });
+        if close || modal.should_close() {
+            self.actions.push_back(Action::LeaveMissing);
         }
     }
 }

@@ -287,10 +287,9 @@ impl App {
             };
             let word = if shown == Shown::Open { "Show" } else { "Open" };
             let title = title_of(copy);
-            response
-                .widget_info(|| egui::WidgetInfo::labeled(Role::Button, entry.works, format!("{word} {title} now")));
+            response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, format!("{word} {title} now")));
             parts::tag(&response, format!("mark.{}", copy.id));
-            if response.clicked() && entry.works {
+            if response.clicked() && (entry.works || self.app_is_missing(copy.id)) {
                 self.actions.push_back(Action::Open(vec![copy.id]));
             }
             let words = format!("{word} {}. {}", copy.label, self.state_word(copy, &shown));

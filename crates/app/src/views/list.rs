@@ -153,7 +153,8 @@ impl App {
         let (label, button) = match shown {
             Shown::Opening => ("Opening…", parts::stepping(ui, false, "Opening…", size, 0.0)),
             Shown::Open => ("Show", parts::stepping(ui, works, "Show", size, lit)),
-            _ if !works => ("Open", parts::stepping(ui, false, "Open", size, 0.0)),
+            // Without its app it says what is missing.
+            _ if !works && !self.app_is_missing(profile.id) => ("Open", parts::stepping(ui, false, "Open", size, 0.0)),
             // Asked while it is not known, the engine looks again before it does anything.
             _ => ("Open", parts::stepping(ui, true, "Open", size, lit)),
         };

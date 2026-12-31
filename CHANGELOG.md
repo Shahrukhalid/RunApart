@@ -12,6 +12,7 @@
 
 Also:
 
+- Opening a profile whose app is not installed, also from its desktop shortcut, says which official app is missing and where to get it. Once it is installed, the profile opens by itself
 - Every notice has a small X in its corner
 - A click on the RunApart logo leads back to the home screen
 - About names Nexonic Technologies as the developer
