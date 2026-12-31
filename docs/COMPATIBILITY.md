@@ -26,9 +26,18 @@ What is known about each app, and how. Three things are kept apart everywhere, a
 | Antigravity IDE | 2.10.0: two copies at once, own folders | 2.10.0: the same. Google does not sign this program, so RunApart knows it only by its place |
 | Kimi | 3.2.33: two copies at once, own folders | 3.2.35: the same |
 | DeepSeek Harness | 0.3.0-rc.2: two copies at once, own folders | 0.1.7: the same |
-| Services in a browser window | Two of DeepSeek at once, own folders | The same, and each website was opened once |
+| Gemini | Not offered, see below | 1.29.3: 6 of 6 |
+| Grok Bot | 1.11.3: 6 of 6 | 1.17.0: 6 of 6 |
+| Manus Studio | 2.1.13: two copies at once, own folders. It asks before it quits | 2.1.15, from the Microsoft Store: 6 of 6 |
+| ZCode | 4.2.0: 6 of 6 | 4.2.4: 6 of 6 |
+| Genspark | Not tried | 1.0.4562: 6 of 6 |
+| Qwen | Not tried | 1.0.3: 6 of 6. Its maker does not sign this program, so RunApart knows it only by its place |
+| Kiro | 1.7.25: 6 of 6 | 1.7.124: 6 of 6 |
+| Trae | @TRAE@ | 3.6.46: 6 of 6 |
+| Qoder | 0.6.9: 6 of 6 | 0.6.13: 6 of 6 |
+| Replit | 1.1.35: 6 of 6 | 2026.716.36, from the Microsoft Store: 6 of 6 |
 
-On macOS every copy quit when asked. On Windows, Claude, ChatGPT, Poe and Kimi go on in the notification area after **Close**, and were ended with the separate question; the others quit.
+On macOS every copy quit when asked, Manus after a question of its own. On Windows, Claude, ChatGPT, Poe and Kimi go on in the notification area after **Close**, and were ended with the separate question; the others quit.
 
 Not tried: Windows 10, Windows 11 and Windows on ARM, Intel Macs, macOS 12 to 14, restarting the computer, and the update of an app while copies exist.
 
@@ -86,15 +95,32 @@ Not tried: Windows 10, Windows 11 and Windows on ARM, Intel Macs, macOS 12 to 14
 
 ### DeepSeek Harness
 
-- **Own folder through** `--user-data-dir` and `DSH_HOME`. A trial version, for work with code. The chat is under "In a browser window".
+- **Own folder through** `--user-data-dir` and `DSH_HOME`. A trial version, for work with code. It is the only one that DeepSeek has for computers; the chat is a website ([its maker's list](https://www.deepseek.com/en/download/)).
 
-### In a browser window
+### Gemini
 
-DeepSeek, Grok, Perplexity, Gemini, Microsoft Copilot, Mistral, Qwen, Meta AI, Manus, Z.ai, Gemini Notebook, Genspark.
+- **Only on Windows.** Own folder through `--user-data-dir`; the login is in there.
+- On a Mac the app is another program, whose permissions name a part of the system's password store that belongs to the app and not to a folder. Copies would share the login.
 
-- **Own folder through** `--user-data-dir` of Chrome, Edge or Brave, with `--app=` for a window without tabs. Cookies, logins and settings of each copy are in that folder. Your normal browser windows are not touched.
-- The first browser that is installed is used, in that order. A copy stays with the browser that made it.
-- Nothing is sent to these websites by RunApart. The window is a browser window like any other.
+### Grok Bot, Manus Studio, ZCode and Qoder
+
+- They take no folder. **Own folder through** a home folder of its own, with the place in it where all programs keep their data.
+- Grok Bot is for bots. The Grok chat has no app for computers ([its maker's list](https://grok.com/product/download)).
+- ZCode on a Mac writes its name over what it was started with. RunApart then knows a copy by the number and the start time of its process.
+- Manus loads tools of its own into each copy, on a Mac about 1.7 GB.
+- Qoder keeps the logins of connected tools in the system's password store, one for all copies.
+
+### Genspark, Qwen and Replit
+
+- **Own folder through** `--user-data-dir`. Nothing outside that folder was written by a copy.
+
+### Kiro and Trae
+
+- **Own folder through** `--user-data-dir` and a home folder of its own. Kiro keeps its login in `.aws/sso/cache` there, Trae its extensions and rules.
+
+### Websites from before
+
+Versions 0.5 to 0.7 could open twelve websites in a window of Chrome, Edge or Brave. RunApart is for desktop apps, so it makes no new copies of them. Copies that exist still open, in the browser that made them, with their login.
 
 ## Links from the browser
 
@@ -106,6 +132,8 @@ DeepSeek, Grok, Perplexity, Gemini, Microsoft Copilot, Mistral, Qwen, Meta AI, M
 | Kimi | Seen in the log of the chosen copy | Seen in the log of the chosen copy |
 | Antigravity, Antigravity IDE, VS Code | Accepted by the chosen copy | Accepted by the chosen copy |
 | DeepSeek Harness | Accepted by the chosen copy | Accepted by the chosen copy |
+| Grok Bot, Manus, Replit, ZCode, Kiro, Qoder | Accepted by the chosen copy | Accepted by the chosen copy |
+| Genspark, Qwen | Not tried | Accepted by the chosen copy |
 | Cursor, Devin | Not tried | Not tried |
 
 Claude, Kimi and Antigravity take their links back at every start.
@@ -114,25 +142,27 @@ The whole way was tried with the packaged RunApart too: two copies of Claude and
 
 ## Looked at, and not offered
 
-30 December 2026, with the makers' own downloads. An app is only offered when a copy keeps its login to itself, as far as can be seen without an account.
+30 and 31 December 2026, with the makers' own downloads. An app is only offered when a copy keeps its login to itself, as far as can be seen without an account.
 
 | App, maker | Identity on macOS | What happened | So |
 |---|---|---|---|
-| Gemini, Google | `com.google.GeminiMacOS`, EQHXZ8M8AV | Ignores another folder. Runs in Apple's sandbox | Not possible |
-| Microsoft Copilot | `com.microsoft.m365copilot`, UBF8T346G9 | Takes another folder, but Microsoft accounts may come from the system | Needs review |
-| GitHub Copilot, the app | `com.github.githubapp`, VEKTX9H2N7 | A second start shows the first window | Not possible |
-| Perplexity | `ai.perplexity.macv3`, 7S8W4W365S | Ignores another folder. Has a switch between accounts of its own | In a browser window |
+| Gemini on a Mac, Google | `com.google.GeminiMacOS`, EQHXZ8M8AV | Runs several times. Its permissions name a part of the system's password store that belongs to the app and not to a folder, so copies would share the login | Not possible. On Windows it is |
+| Perplexity | `ai.perplexity.macv3`, 7S8W4W365S | On a Mac as with Gemini. It has a switch between accounts of its own. For Windows no download was found that a build machine may use | Not possible |
 | Comet, Perplexity | A browser | Has profiles of its own | Not needed |
-| Mistral Vibe, before Le Chat | `ai.mistral.lechat.desktop`, 8FQF64XL6Y | A second start shows the first window | Not possible |
-| Grok Bot, Anysphere | `com.anysphere.sand`, DCNK4UB866 | A second start shows the first window | Not possible |
-| Grok chat, xAI | None | No desktop app for it was found | In a browser window |
-| DeepSeek chat | None | No desktop app from DeepSeek was found, only ones by others | In a browser window |
-| Qwen, Alibaba | Windows only | The program is not signed, so nobody can tell whether it is genuine | Not offered |
-| Manus | `im.manus.desktop`, 5V8XDGQQB6 | A second start shows the first window | Not possible |
-| Kiro, Amazon | `dev.kiro.desktop`, 94KV3E626L | Takes another folder, but keeps one login for the computer in `.aws/sso/cache` | Not possible |
-| Zed | `dev.zed.Zed`, MQ55VZLNZQ | Takes another folder, but keeps one login in the system's password store ([documentation](https://zed.dev/docs/development)) | Not possible |
-| Trae, ByteDance | `com.trae.app`, 79M8227NKH | Takes another folder, but also writes to its normal one | Needs review |
-| Qoder | `com.qoder.app`, B6U242QL73 | A second start shows the first window | Not possible |
+| Microsoft Copilot | `com.microsoft.m365copilot`, UBF8T346G9 | Takes another folder, but its permissions name Microsoft's common place for accounts, one for the whole computer | Needs review |
+| GitHub Copilot, the app | `com.github.githubapp`, VEKTX9H2N7 | Runs several times on a Mac, but with the same common place for accounts. On Windows a second start shows the first window | Not possible |
+| Factory | `com.electron.factory`, SW6TL4V6Q5 | Takes another folder, but keeps its login in the system's password store, one for all | Not possible |
+| OpenCode | `ai.opencode.desktop`, 5NZ4Q7NXJ4 | Every copy needs the same port, so the second one only shows an error | Not possible |
+| MiniMax Code | Not tried | Takes another folder, but also keeps files in the home folder. With one of its own it does not start | Needs review |
+| CodeBuddy, now WorkBuddy Code, Tencent | `com.tencent.codebuddy`, FN2V63AD2J | Takes another folder, but also uses places outside it | Needs review |
+| Doubao, ByteDance | `com.bot.pc.doubao`, 96L78H6LMH | A second start shows the first window | Not possible |
+| Mistral Vibe, before Le Chat | `ai.mistral.lechat.desktop`, 8FQF64XL6Y | A second start shows the first window. With a home folder of its own it was not tried, because its maker does not let build machines download it | Needs review |
+| Meta AI, only for Mac | Not tried | As with Mistral, the download could not be had | Needs review |
+| Genspark on a Mac, Qwen on a Mac | Not tried | The same | Needs review |
+| Zed | `dev.zed.Zed`, MQ55VZLNZQ | A second start shows the first window, and it keeps one login in the system's password store ([documentation](https://zed.dev/docs/development)) | Not possible |
+| DeepSeek chat | None | Its maker has no app for computers, only DeepSeek Harness ([list](https://www.deepseek.com/en/download/)) | No desktop app |
+| Grok chat, xAI | None | Its maker has none ([list](https://grok.com/product/download)) | No desktop app |
+| Gemini Notebook, before NotebookLM | None | Google has none | No desktop app |
 | Codex | | Is part of ChatGPT now | [ChatGPT](#chatgpt) |
 | Claude Code | | A program for the terminal. Inside Claude it is separate in each copy | [Claude](#claude) |
 
