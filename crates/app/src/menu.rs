@@ -237,7 +237,7 @@ impl App {
             Item::Line,
             link("bar.problem", "Report a problem", links::PROBLEM),
             link("bar.request", "Ask for an app", links::REQUEST_APP),
-            Step::new("bar.report", "Copy details for support", Action::CopyReport).item(),
+            Step::new("bar.report", "Copy support summary", Action::CopyReport).item(),
         ];
         if !cfg!(target_os = "macos") {
             items.extend([

@@ -28,7 +28,7 @@ Once on a Mac, once on Windows 11. Tick a line only when you saw it yourself.
 
 **The rest**
 
-- [ ] A shortcut on the desktop opens the right account
+- [ ] A shortcut on the desktop has the icon of its app and opens the right account
 - [ ] The app updates itself while copies exist. RunApart then asks you to look at each profile once
 - [ ] The downloaded RunApart opens after the one extra click that the README describes. Once it is signed: without any warning
 - [ ] The glass looks right on your screen, light and dark

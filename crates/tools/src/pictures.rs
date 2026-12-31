@@ -164,7 +164,7 @@ const DAY: Look = Look {
     button: "#F3F3F1",
     rim: "#E6E5E2",
     ink: "#1D1C1A",
-    soft: "#66645F",
+    soft: "#5E5C57",
     main: ("#23221F", "#FFFFFF"),
     live: "#0B7A45",
     shut: "#8A91A0",
@@ -179,11 +179,11 @@ const NIGHTFALL: Look = Look {
     button: "#292927",
     rim: "#31302E",
     ink: "#EEEDEA",
-    soft: "#A5A39D",
+    soft: "#AAA8A2",
     main: ("#EEEDEA", "#1A1918"),
     live: "#43D695",
     shut: "#8B929F",
-    window: ("#1F1F1E", "#363634", "#A5A39D"),
+    window: ("#1F1F1E", "#363634", "#AAA8A2"),
 };
 
 /// Name, app, account and colour of the profiles in the picture.

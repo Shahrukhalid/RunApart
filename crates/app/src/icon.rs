@@ -50,16 +50,14 @@ pub fn company(ui: &mut Ui, size: f32) {
     ui.painter().add(bar(vec![(90.0, 74.0), (112.0, 74.0), (179.0, 188.0), (157.0, 188.0)]));
 }
 
-/// The picture for the window, made once.
-fn texture(ui: &Ui) -> egui::TextureId {
-    const EDGE: u32 = 256;
-    let id = egui::Id::unique("mark");
+/// The picture for the window, made once for each size it is shown in, so every dot is right.
+fn texture(ui: &Ui, dots: u32) -> egui::TextureId {
+    let id = egui::Id::unique("mark").with(dots);
     if let Some(kept) = ui.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return kept.id();
     }
-    let image = egui::ColorImage::from_rgba_unmultiplied([EDGE as usize; 2], &pixels(EDGE));
-    let options = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..Default::default() };
-    let made = ui.ctx().load_texture("mark", image, options);
+    let image = egui::ColorImage::from_rgba_unmultiplied([dots as usize; 2], &pixels(dots));
+    let made = ui.ctx().load_texture(format!("mark {dots}"), image, egui::TextureOptions::LINEAR);
     let texture = made.id();
     ui.data_mut(|d| d.insert_temp(id, made));
     texture
@@ -69,7 +67,8 @@ const WHOLE: Rect = Rect { min: pos2(0.0, 0.0), max: pos2(1.0, 1.0) };
 
 pub fn draw(ui: &mut Ui, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    ui.painter().image(texture(ui), rect, WHOLE, Color32::WHITE);
+    let dots = (size * ui.ctx().pixels_per_point()).round() as u32;
+    ui.painter().image(texture(ui, dots), rect, WHOLE, Color32::WHITE);
 }
 
 /// Saves what the window showed.
@@ -206,9 +205,11 @@ mod tests {
         assert_eq!((at(4, 128)[3], at(20, 20)[3], at(20, 128)[3]), (0, 0, 255), "a free edge and round corners");
         // A bare symbol.
         let mut bare = full(48, [0; 4]);
-        bare.rgba[(24 * 48 + 10) * 4..][..80].copy_from_slice(&[20, 60, 250, 255].repeat(20));
+        for n in 8..40 {
+            bare.rgba[(n * 48 + n) * 4..][..12].copy_from_slice(&[20, 60, 250, 255].repeat(3));
+        }
         let made = as_icon(bare);
-        assert_eq!(made.rgba[(60 * 256 + 128) * 4..][..4], [255; 4], "on a white tile");
+        assert_eq!(made.rgba[(60 * 256 + 160) * 4..][..4], [255; 4], "on a white tile");
     }
 
     #[test]

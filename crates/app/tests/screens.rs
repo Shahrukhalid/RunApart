@@ -787,6 +787,13 @@ fn the_menus_have_everything_and_do_it() {
     h.key_press_modifiers(egui::Modifiers::ALT, Key::H);
     h.run_steps(6);
     assert!(by_id(&h, "bar.guide").is_some());
+    press(&mut h, Key::Escape);
+    press(&mut h, Key::F10);
+    assert!(by_id(&h, "bar.add").is_some());
+    for (key, there) in [(Key::ArrowRight, "bar.find"), (Key::ArrowRight, "bar.larger"), (Key::ArrowLeft, "bar.find")] {
+        press(&mut h, key);
+        assert!(by_id(&h, there).is_some(), "{there}");
+    }
 }
 
 /// Services without an app of their own: in sight when they are used, and always on offer.

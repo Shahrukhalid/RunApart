@@ -40,6 +40,8 @@ impl App {
             }
             if let Some(next) = next {
                 Popup::open_id(ui.ctx(), places[next]);
+                // A menu needs a second look to know its size before it can be seen.
+                ui.ctx().request_repaint();
             }
             for (menu, title) in menus.iter().zip(&titles) {
                 Popup::menu(title).gap(4.0).accessible_name(menu.name).show(|ui| {

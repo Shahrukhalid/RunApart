@@ -13,6 +13,7 @@
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSDesktopFolderUsageDescription</key><string>RunApart puts the shortcuts you create on your desktop.</string>
   <key>NSHumanReadableCopyright</key><string>Copyright 2026 Shahrukh Khalid</string>
   <!-- The links of the supported apps. RunApart takes one only while that app has copies here. -->
   <key>CFBundleURLTypes</key>

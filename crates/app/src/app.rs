@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::symbols as ph;
-use eframe::egui::{self, Context, Frame, Id, Key, Margin, Modifiers, TextureHandle, TextureId, Ui};
+use eframe::egui::{self, Context, Frame, Id, Key, Margin, Modifiers, Ui};
 use runapart_core::adapter::{self, ADAPTERS, Adapter};
 use runapart_core::engine::{Closed, Draft, Engine, Installed, Opened, Way};
 use runapart_core::error::Recovery;
@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::glass::Ground;
 use crate::jobs::{Event, Jobs, Message, Requests, Snapshot};
 use crate::news::{News, Wish};
-use crate::parts::{Art, Tone, number_in};
+use crate::parts::{self, Art, Tone, number_in};
 use crate::queue::{Pause, Queue};
 use crate::theme::{self, colors};
 use crate::views::LinkDialog;
@@ -309,14 +309,14 @@ pub struct App {
     pub(crate) failure: Option<String>,
     pub(crate) recovery: Option<Recovery>,
     pub(crate) recovering: bool,
-    icons: HashMap<PathBuf, Option<TextureHandle>>,
+    icons: HashMap<PathBuf, Option<parts::Icon>>,
     icons_wanted: Vec<PathBuf>,
     find: bool,
     /// Whose details were shown last. The menu goes for this one.
     pub(crate) looked_at_last: Option<Uuid>,
     quit: bool,
     /// Icons from the web, for services and for apps that are not here.
-    logos: HashMap<&'static str, Option<TextureHandle>>,
+    logos: HashMap<&'static str, Option<parts::Icon>>,
     logos_wanted: Vec<&'static Adapter>,
     pub(crate) actions: VecDeque<Action>,
     settings_op: Option<u64>,
@@ -495,9 +495,9 @@ impl App {
     }
 
     /// The app's own icon, once it was read.
-    pub(crate) fn icon(&mut self, path: &Path) -> Option<TextureId> {
+    pub(crate) fn icon(&mut self, path: &Path) -> Option<Art> {
         match self.icons.get(path) {
-            Some(icon) => icon.as_ref().map(TextureHandle::id),
+            Some(icon) => icon.as_ref().map(parts::Icon::art),
             None => {
                 self.icons.insert(path.to_owned(), None);
                 self.icons_wanted.push(path.to_owned());
@@ -516,13 +516,13 @@ impl App {
         let own = path.filter(|_| adapter.web.is_none());
         if let Some(own) = own {
             match self.icon(own) {
-                Some(icon) => return Art::Picture(icon),
+                Some(icon) => return icon,
                 None if self.icons_wanted.iter().any(|p| p == own) => return Art::Letter,
                 None => {}
             }
         }
         match self.logos.get(adapter.id) {
-            Some(Some(logo)) => return Art::Picture(logo.id()),
+            Some(Some(logo)) => return logo.art(),
             Some(None) => {}
             None => {
                 self.logos.insert(adapter.id, None);
@@ -643,19 +643,12 @@ impl App {
             Event::PassedOn(result) => self.passed_on(op, result),
             Event::Originals(open) => self.originals = open,
             Event::Icon(path, picture) => {
-                let texture = picture.map(|p| {
-                    let p = crate::icon::on_tile(p);
-                    let image = egui::ColorImage::from_rgba_unmultiplied([p.width, p.height], &p.rgba);
-                    ctx.load_texture(path.to_string_lossy(), image, smooth())
-                });
-                self.icons.insert(path, texture);
+                let icon = picture.map(|p| parts::Icon::new(ctx, &path.to_string_lossy(), &crate::icon::on_tile(p)));
+                self.icons.insert(path, icon);
             }
             Event::Logo(app, picture) => {
-                let texture = picture.map(|p| {
-                    let image = egui::ColorImage::from_rgba_unmultiplied([p.width, p.height], &p.rgba);
-                    ctx.load_texture(app, image, smooth())
-                });
-                self.logos.insert(app, texture);
+                let icon = picture.map(|p| parts::Icon::new(ctx, app, &p));
+                self.logos.insert(app, icon);
             }
             Event::Created(app, results) => {
                 if self.creating.get(app) != Some(&op) {
@@ -1532,11 +1525,6 @@ impl eframe::App for App {
         // Nothing where the system draws the ground.
         if self.ground == Ground::Glass { [0.0; 4] } else { theme::colors().base.to_normalized_gamma_f32() }
     }
-}
-
-/// Icons are drawn much smaller than they are, so they need steps in between.
-fn smooth() -> egui::TextureOptions {
-    egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR }
 }
 
 #[cfg(test)]

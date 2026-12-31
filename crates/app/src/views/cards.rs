@@ -230,7 +230,7 @@ impl App {
         }
         // From the last to the first, so each covers the one after it and its dot stays free.
         for (response, look, dot) in drawn.iter().rev() {
-            let mark = response.rect.translate(vec2(0.0, -1.0 * glass::warmth(ui, response)));
+            let mark = response.rect.translate(vec2(0.0, -glass::warmth(ui, response)));
             ui.painter().circle_filled(mark.center(), SIZE / 2.0 + 1.5, p.card);
             parts::paint_mark(ui, mark, look);
             if let Some(dot) = dot {

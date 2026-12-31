@@ -1,73 +1,82 @@
 # Design
 
-One window of glass: a rail, the apps, the profiles. Pick an app, open a profile. Everything else stays quiet.
+The window is a tool, and the apps are what it is about. So it has no colour of its own: ink on paper, thin lines, small type. The official icons of the apps, and the marks people choose for their profiles, are the only colour.
 
-The values live in `crates/app/src/theme.rs`, the glass in `glass.rs` and the shared controls in `parts.rs`. A screen in `views/` uses those and does not style a control by itself.
+The values live in `crates/app/src/theme.rs`, what things are made of in `glass.rs`, and the shared controls in `parts.rs`. A screen in `views/` uses those and does not style a control by itself.
+
+## What keeps it calm
+
+- Hierarchy comes from weight and tone, hardly from size. The name of a page has 15 points, everything else 11 to 13
+- A card has a thin line and no shadow. Only menus and dialogs float, so only they have one
+- One dark button per view. On a card the step becomes dark only when a number was chosen
+- The bar at the side is quieter than the page. Only the line for where one is has full ink
+- Movement only answers the person: a line gets stronger, a sheet comes up. At rest nothing moves and nothing is drawn
+
+## Cards
+
+A card for each app: icon, name, how many copies, the marks of the copies, the number of new ones, and the step. Copies stand behind the card as sheets of a stack, up to three. A number above one lets dark sheets rise: the copies that the step will make.
+
+A card for each profile: its mark, with the icon of the app in its corner, name, state, and Open or Show. Marks of profiles are round, icons of apps are square.
 
 ## Glass
 
-The blur comes from the system, which draws it itself. RunApart paints thin veils on top, a bright upper edge and a trace of light.
+Only the bar at the side, and the menus above it on Windows. The system draws it.
 
-| System | Ground of the window |
+| System | Ground of the bar |
 |---|---|
 | macOS 26 | Liquid Glass |
 | macOS 12 to 15 | The window material of the system |
 | Windows 11, 22H2 or later | Acrylic |
 | Windows 10, and everywhere with less transparency | A plain colour |
 
-"Less transparency" is a switch in Settings, and the wish of the system counts too. No picture of a wallpaper is built in. Menus and dialogs lie over words, so they let hardly anything through.
+"Less transparency" is a switch in Settings, and the wish of the system counts too.
 
 ## Colour
 
-Glass colours are veils: a colour and how much it covers.
-
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `base` | `#D9DFE9` | `#20222E` | Under everything where there is no glass |
-| `window` | `#F4F7FC` 30 % | `#12131F` 45 % | Keeps words readable on any wallpaper |
-| `rail` `panel` | white 26, 30 % | `#06070F` 30 %, white 5 % | The rail, the panels |
-| `button` `selected` | white 62, 70 % | white 11, 17 % | Pills, fields, the chosen line |
-| `ink` | `#10131F` | `#FFFFFF` | Names and actions |
-| `muted` | `#3C4357` | `#E8EAF4` | Apps, states, help |
-| `accent` / `on_accent` | `#0A5CFF` / `#FFFFFF` | `#FFFFFF` / `#0D0F18` | The one main action |
-| `success` `warning` `danger` | `#046B3A` `#6D3B00` `#921028` | `#58E6AE` `#FFE9BC` `#FFE2E5` | States, always with a word |
+| `base` | `#F6F6F5` | `#141413` | The bar, where there is no glass |
+| `page` `card` | `#FCFCFB` `#FFFFFF` | `#181817` `#1F1F1E` | Each one step lighter |
+| `well` | `#F3F3F1` | `#292927` | Number boxes and quiet buttons on a card |
+| `rim` | `#E6E5E2` | `#31302E` | Lines around cards and fields |
+| `ink` `muted` | `#1D1C1A` `#5E5C57` | `#EEEDEA` `#AAA8A2` | Names and actions, everything else |
+| `accent` / `on_accent` | `#23221F` / `#FFFFFF` | `#EEEDEA` / `#1A1918` | The one main action |
+| `focus` | `#0A5CFF` | `#7FB0FF` | Where the keyboard is, and nothing else |
+| `success` `warning` `danger` | `#0A7040` `#8A4B00` `#B3192F` | `#43D695` `#F5BF62` `#FF8F98` | States, always with a word |
 
-The veil over the window is as thin as reading allows. The glass was measured on macOS over a black and a white wallpaper, and tests lay the veils over these extremes and hold ordinary text at a contrast of 4.5:1 or more, focus and control edges at 3:1. Colour never carries a meaning alone.
+Tests hold ordinary text at a contrast of 4.5:1 or more on every ground, also on the glass over the brightest and the darkest wallpaper, and focus and control edges at 3:1. Colour never carries a meaning alone.
 
-Themes: System follows the computer and is the default. The small button at the top right, beside Settings, shows what is chosen and has System, Light and Dark in its menu. Settings has the same choice.
+Themes: System follows the computer and is the default. The small button at the top right, beside Settings, shows what is chosen.
 
 ## Type
 
-RunApart is in English. Two typefaces, each with one job:
-
-- **Anybody**, bold and as wide as it goes, for the few words that name a place: RunApart, Apps, Profiles, the title of a dialog. Its letters stand apart, like the copies do. Never for sentences, buttons, or names people type
-- **Familjen Grotesk** for everything that is read or pressed. Its digits have equal width, so counts line up
-
-A small third font has only the symbols that are used. A profile's name can be in any script; what is not in these fonts comes from the system.
+RunApart is in English. **Geist** in two weights, 400 and 520. A small second font has only the symbols that are used. A profile's name can be in any script; what is not in these fonts comes from the system.
 
 | Style | Size | Use |
 |---|---|---|
-| `title()` | 17 Anybody | Name of the page |
-| `section()` | 13.5 Anybody | Apps, Profiles, dialogs |
-| `Heading` | 13 Anybody | Groups inside a page |
-| `identity()` | 13.5 strong | Names of profiles |
-| `strong()` | 13 strong | Main buttons, emphasis |
-| `Body`, `Button` | 13.5, 13 | Text and controls |
-| `Small` | 12 | States, facts |
+| `title()` | 15 | Name of the page |
+| `section()` | 13.5 | Dialogs |
+| `Heading`, `strong()`, `identity()` | 12.5, heavier | Groups, main buttons, names of profiles |
+| `Body`, `Button` | 12.5, 12 | Text and controls |
+| `Small` | 11 | States, facts |
 
-The files in `crates/app/assets/fonts` are fixed cuts of the variable fonts, with Latin letters only: Familjen Grotesk at weight 430 (`Text`) and 640 (`Strong`), Anybody at weight 700 and width 125 (`Display`). The height of a line is set so that capitals are in its middle; words then sit in the middle of buttons without further care. Both are under the Open Font License, whose text lies beside them.
+The files in `crates/app/assets/fonts` are fixed cuts of the variable font with Latin letters only. All digits have equal width, so counts line up. The height of a line is set so that capitals are in its middle. Geist is under the Open Font License, whose text lies beside it. The text size can be set from 80 to 200 percent.
 
 ## Space and shape
 
-Distances are 4, 8, 12, 14, 20 or 28. Between the edge of the window and the panels there are 8. The rail is 50 wide, the apps 206, a profile 48 high, a button 28 to 30. Buttons and fields are pills, panels have corners of 14, what lies in them 9. Nothing that is pressed is smaller than 24. In a narrower window the apps show only their icons, and below that they move into the menu above the list. The smallest window is 420 × 360.
+Distances are 4, 8, 12, 14, 20 or 28. The bar is 184 wide, a line in it 26 high, a button 24 to 26, a card for an app 100, one for a profile 88. Buttons have corners of 6, cards of 10, dialogs of 12. Buttons are at least 24 high; only the two arrows of a number box are smaller, and the arrow keys and typing do the same. In a narrow window the bar shows only symbols. The smallest window is 420 × 360.
+
+## Icon
+
+Three windows of apps, one behind the other, with nothing around them: `packaging/icon.svg`. `packaging/icon.png` is the same at 1024 dots, and `cargo run -p runapart --example icons` makes the icon files from it.
 
 ## Behaviour
 
-- **New profile** asks two things: which app, and how many. The name is chosen automatically and can be changed later. With one app chosen, the same number box is above its profiles.
+- **New profile** asks two things: which app, and how many. The name is chosen automatically and can be changed later. The same number box is on the card of each app, and above its profiles.
 - The number goes back to 1 after each use, so a later click does not make many by surprise. A double click makes one.
-- Each row has one main button: Open, or Show when it is open. Everything else is behind the three dots.
+- Each card has one button: Open, or Show when it is open. Everything else is behind the three dots, and in the menu Profile at the top.
 - New copies open one after another, each when the one before it is signed in. The advice stays under that copy until the person says "I am signed in" or "Wrong account".
-- A row says one thing besides its state: what matters most. Nothing ever says "account verified".
+- A card says one thing besides its state: what matters most. Nothing ever says "account verified".
 - Not knowing is shown as "Checking" or "Not sure", never as "Closed". Remove and Put away are off then.
 - An app can be dragged onto the window. That only chooses it; nothing is copied or changed.
 - What cannot be undone is a separate question that names the copy, its app and its size. Its button is red and works only after a switch.
@@ -77,7 +86,7 @@ Distances are 4, 8, 12, 14, 20 or 28. Between the edge of the window and the pan
 - Escape closes what is in front. Every control can be reached with Tab, and focus returns to where it was.
 - Movement takes 0.14 seconds and only shows a change. "Reduce motion" removes it. At rest nothing is drawn.
 - Repeated buttons carry app and name when spoken: "Open Claude, Work".
-- App icons come from the app on this computer. Without one, a plain first letter is shown. No logos are included.
+- App icons come from the app on this computer. For services, and for apps that are not here, the icon comes from their maker, and until it is there the first letters are shown. This repository has no logos.
 
 ## Checking a change
 
@@ -85,4 +94,4 @@ Distances are 4, 8, 12, 14, 20 or 28. Between the edge of the window and the pan
 RUNAPART_PICTURES=/tmp/pictures cargo test -p runapart --test screens
 ```
 
-This plays through every screen and saves a picture of each, in several sizes and both themes, over a made-up desktop. Look at the pictures, then at the running app: only the system can show its own glass.
+This plays through every screen and saves a picture of each, in several sizes and both themes, over a made-up desktop. `RUNAPART_ICONS` can name a folder with the official icons, one file for each app such as `cursor`, for pictures as they are on a real computer. Look at the pictures, then at the running app: only the system can show its own glass.

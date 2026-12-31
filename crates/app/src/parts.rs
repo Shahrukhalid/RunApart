@@ -557,12 +557,32 @@ fn tile(ui: &mut Ui, sample: &Draft, on: bool, label: &str) -> Response {
     response.on_hover_text(label)
 }
 
+/// An icon is kept in two sizes, in dots. Making a large one much smaller while drawing leaves out
+/// parts of it.
+const ICON_SIZES: [usize; 2] = [36, 84];
+
+/// The two sizes of an icon, for as long as it is shown.
+pub struct Icon([egui::TextureHandle; 2]);
+
+impl Icon {
+    pub fn new(ctx: &Context, name: &str, picture: &runapart_core::icon_file::Picture) -> Self {
+        Self(ICON_SIZES.map(|edge| {
+            let rgba = picture.sized(edge).rgba;
+            let image = egui::ColorImage::from_rgba_unmultiplied([edge, edge], &rgba);
+            ctx.load_texture(format!("{name} {edge}"), image, egui::TextureOptions::LINEAR)
+        }))
+    }
+    pub fn art(&self) -> Art {
+        Art::Picture([self.0[0].id(), self.0[1].id()])
+    }
+}
+
 /// The app's own icon from this computer, or a neutral first letter. Never someone else's logo.
 /// How an app is shown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Art {
-    /// Its own icon.
-    Picture(egui::TextureId),
+    /// Its own icon, for a line and for a card.
+    Picture([egui::TextureId; 2]),
     /// A service that a browser shows has none on this computer.
     Tile(&'static str, Color32),
     /// Not here, or not read yet: its first letter.
@@ -577,7 +597,9 @@ pub fn app_icon(ui: &mut Ui, art: Art, app: &str, size: f32) {
 pub fn paint_app_icon(ui: &Ui, rect: Rect, art: Art, app: &str) {
     let size = rect.width();
     match art {
-        Art::Picture(id) => {
+        Art::Picture([small, large]) => {
+            let dots = size * ui.ctx().pixels_per_point();
+            let id = if dots <= 1.1 * ICON_SIZES[0] as f32 { small } else { large };
             ui.painter().image(id, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             return;
         }

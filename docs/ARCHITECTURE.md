@@ -102,7 +102,9 @@ What was not looked at yet is "Checking". When the list of programs cannot be re
 - **egui**: one Rust program without a web view. Text fields and menus are drawn by the app, so they carry names for screen readers.
 - **A JSON file instead of a database**: the data is small, and the file can be read when something goes wrong.
 - **Glass from the system**, through `window-vibrancy`. A blur of our own would need a picture of the screen, and the permission for it.
-- **A shortcut on macOS is a small app** with `open-profile` in it, a compiled program that starts RunApart with the number of the profile. Older ones held a shell script and are replaced at the next start.
+- **A shortcut on macOS is a small app** with `open-profile` in it, a compiled program that starts RunApart with the number of the profile. It carries the icon of the app it opens, and the desktop has a link to it. Older ones, with a shell script or without that icon, are replaced at the next start. On Windows a shortcut is a link whose icon was taken from the app and kept in `icons/`, because some apps move with every update.
+- **One list of menus** (`menu.rs`) for both systems, with words, keys and what each line does. macOS shows it in its own menu bar, elsewhere the window draws it.
+- **No logos in this repository.** They come from the installed app, or from its maker when they are needed.
 - **macOS starts apps through NSWorkspace**, so permission requests belong to the app and not to RunApart.
 - **Claude and ChatGPT on Windows are app packages** and start through their alias, so they keep their identity.
 - **The normal app has its own Open button**, because on macOS its icon only brings forward whichever copy is open.
