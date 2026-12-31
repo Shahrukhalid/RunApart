@@ -10,7 +10,7 @@ fn main() {
             .set("ProductName", "RunApart")
             .set("FileDescription", "RunApart")
             .set("CompanyName", "Nexonic Technologies")
-            .set("LegalCopyright", "Copyright 2026 Shahrukh Khalid");
+            .set("LegalCopyright", "Copyright 2026 Nexonic Technologies");
         if let Err(e) = resource.compile() {
             println!("cargo:warning=The program icon could not be added: {e}");
         }

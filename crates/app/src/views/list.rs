@@ -2,7 +2,7 @@
 
 use crate::symbols as ph;
 use eframe::egui::{self, Align, Align2, Color32, Label, Layout, Rect, RichText, Role, Sense, Stroke, Ui, vec2};
-use runapart_core::adapter::{self, ADAPTERS};
+use runapart_core::adapter;
 use runapart_core::engine::Installed;
 use runapart_core::model::{Profile, Separation, SetAside, SignIn, Why};
 use uuid::Uuid;
@@ -36,7 +36,7 @@ impl App {
     }
 
     /// Whether the choices on the left and the search let a copy through.
-    fn wanted(&self, p: &Profile) -> bool {
+    pub(crate) fn wanted(&self, p: &Profile) -> bool {
         let words = self.search.trim().to_lowercase();
         let (label, app) = (p.label.to_lowercase(), app_name(p).to_lowercase());
         let found = words.split_whitespace().all(|w| label.contains(w) || app.contains(w));
@@ -51,7 +51,8 @@ impl App {
     pub(crate) fn profiles(&mut self, ui: &mut Ui) {
         let mut list: Vec<Profile> =
             self.snap.iter().flat_map(|s| &s.metadata.profiles).filter(|p| self.wanted(p)).cloned().collect();
-        let place = |p: &Profile| ADAPTERS.iter().position(|a| a.id == p.app).unwrap_or(usize::MAX);
+        let apps: Vec<&str> = self.adapters().iter().map(|a| a.id).collect();
+        let place = |p: &Profile| apps.iter().position(|a| *a == p.app).unwrap_or(usize::MAX);
         match self.order {
             Order::App => list.sort_by_key(place),
             Order::Recent => list.sort_by_key(|p| std::cmp::Reverse(p.last_opened)),
@@ -152,7 +153,8 @@ impl App {
         let (label, button) = match shown {
             Shown::Opening => ("Opening…", parts::stepping(ui, false, "Opening…", size, 0.0)),
             Shown::Open => ("Show", parts::stepping(ui, works, "Show", size, lit)),
-            _ if !works => ("Open", parts::stepping(ui, false, "Open", size, 0.0)),
+            // Without its app it says what is missing.
+            _ if !works && !self.app_is_missing(profile.id) => ("Open", parts::stepping(ui, false, "Open", size, 0.0)),
             // Asked while it is not known, the engine looks again before it does anything.
             _ => ("Open", parts::stepping(ui, true, "Open", size, lit)),
         };
@@ -177,7 +179,8 @@ impl App {
             // Only what is certainly closed can be moved or removed.
             let (open, closed) = (*shown == Shown::Open, *shown == Shown::Closed);
             let remove = match shown {
-                Shown::Open | Shown::Opening => "Remove (close it first)",
+                Shown::Open => "Close and remove…",
+                Shown::Opening => "Remove (it is opening)",
                 Shown::Closed => "Remove…",
                 Shown::Checking | Shown::Unknown(_) => "Remove (not sure if open)",
             };
@@ -227,7 +230,14 @@ impl App {
                 (true, ph::FOLDER_OPEN, "Show folder", false, "folder", Action::ShowFolder(id)),
                 (closed, ph::ARCHIVE, "Put away", false, "put-away", Action::PutAway(id)),
                 (closed, ph::ARROWS_CLOCKWISE, "Start empty…", false, "reset", Action::AskReset(id)),
-                (closed, ph::TRASH, remove, closed, "remove", Action::AskRemove(id)),
+                (
+                    closed || open && !closing,
+                    ph::TRASH,
+                    remove,
+                    closed || open,
+                    "remove",
+                    if open { Action::CloseAndRemove(id) } else { Action::AskRemove(id) },
+                ),
             ]);
             for (on, glyph, words, danger, tag, action) in items {
                 let item = parts::menu_item(ui, on, glyph, words, danger);
@@ -258,6 +268,7 @@ impl App {
             if let Some(problem) = self.problems.get(&id).cloned() {
                 self.problem_note(ui, &profile, &problem);
             } else if let Some(adapter) = adapter::get(&profile.app)
+                && !self.is_hidden(&sign_in_notice(id, self.sign_in_of(&profile)))
                 && self.is_open(id)
                 && self.next_to_sign_in(&profile.app) == Some(id)
             {
@@ -307,7 +318,7 @@ impl App {
             (Tone::Warn, format!("Look which account the {name} window shows. {}", self.sign_in_words(adapter)))
         };
         let words = if again { words } else { format!("{words} {}", adapter.shared) };
-        parts::note_with(ui, tone, words.trim(), |ui| {
+        let hide = parts::note_closable(ui, tone, words.trim(), "note.close", |ui| {
             let right = if wrong {
                 "It is right now"
             } else if again {
@@ -331,6 +342,9 @@ impl App {
                 self.actions.push_back(Action::Rename(id));
             }
         });
+        if hide {
+            self.actions.push_back(Action::Hide(sign_in_notice(id, self.sign_in_of(profile))));
+        }
     }
 
     fn problem_note(&mut self, ui: &mut Ui, profile: &Profile, problem: &Problem) {
@@ -351,7 +365,7 @@ impl App {
                 "Its window is closed, but it goes on working in the background. Quit it from its icon in the notification area, or end it here.".into(),
             ),
         };
-        parts::note_with(ui, tone, &format!("{title}: {words}"), |ui| {
+        let hide = parts::note_closable(ui, tone, &format!("{title}: {words}"), "note.close", |ui| {
             let way = match problem {
                 Problem::Failed(_) => Some(("Try again", Action::Open(vec![id]))),
                 Problem::NotSaved(answer, _) => Some(("Save again", Action::SignedIn(id, *answer))),
@@ -368,10 +382,10 @@ impl App {
                     self.actions.push_back(action);
                 }
             }
-            if parts::quiet(ui, "Dismiss").clicked() {
-                self.actions.push_back(Action::Dismiss(id));
-            }
         });
+        if hide {
+            self.actions.push_back(Action::Dismiss(id));
+        }
     }
 
     // ---- Put away ------------------------------------------------------------------------------
@@ -453,6 +467,11 @@ impl App {
             });
         });
     }
+}
+
+/// What the notice about a sign-in is known by. Another answer makes another notice.
+fn sign_in_notice(id: Uuid, answer: SignIn) -> String {
+    format!("sign-in {id} {answer:?}")
 }
 
 fn why_away(entry: &SetAside) -> &'static str {

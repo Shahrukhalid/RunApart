@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use crate::symbols as ph;
 use eframe::egui::{self, Context, Frame, Id, Key, Margin, Modifiers, Ui};
 use runapart_core::adapter::{self, ADAPTERS, Adapter};
+use runapart_core::added::Added;
 use runapart_core::engine::{Closed, Draft, Engine, Installed, Opened, Way};
 use runapart_core::error::Recovery;
 use runapart_core::handover::{Link, Receivers};
@@ -208,10 +209,21 @@ pub enum Action {
     /// The app the way it always was, without an account of RunApart.
     OpenNormal(&'static str),
     Close(Uuid),
+    CloseAll(Vec<Uuid>),
+    /// Its app is not there, or it is not wanted after all.
+    LeaveMissing,
+    /// Closes it, and then asks whether it should go for good.
+    CloseAndRemove(Uuid),
     AskEnd(Uuid),
     End,
     SignedIn(Uuid, SignIn),
     Dismiss(Uuid),
+    /// Takes a notice off the screen, by what it is about.
+    Hide(String),
+    /// An app or a website beside the supported ones.
+    AddApp(Added),
+    AddSite,
+    TakeAppAway(&'static str),
     StartAfresh(Uuid),
     AskReset(Uuid),
     Reset,
@@ -278,9 +290,15 @@ pub struct App {
     frames: u32,
     /// What the system gives for the ground of the window.
     pub ground: Ground,
-    /// The first question of all, answered in the panel itself.
-    pub(crate) first: Option<NewDialog>,
     pub(crate) apps_open: bool,
+    /// Apps on this computer that could be added. `None` until they were looked for.
+    pub(crate) others: Option<Vec<Added>>,
+    /// What is typed for a website: its address, its name, and what is wrong with it.
+    pub(crate) site: (String, String, Option<String>),
+    /// Notices that were taken off the screen.
+    hidden: HashSet<String>,
+    /// Closed because they should go for good.
+    going: HashSet<Uuid>,
     pub(crate) about: bool,
     /// New versions of RunApart itself.
     pub news: News,
@@ -303,6 +321,8 @@ pub struct App {
     pub(crate) remove: Option<RemoveDialog>,
     pub(crate) erase: Option<EraseDialog>,
     pub(crate) end: Option<Uuid>,
+    /// A copy that was to open while its app is not installed.
+    pub(crate) missing: Option<Uuid>,
     pub(crate) reset: Option<Uuid>,
     pub(crate) details: Option<DetailsDialog>,
     pub(crate) toast: Option<Toast>,
@@ -422,6 +442,24 @@ impl App {
     pub(crate) fn accounts_of(&self, app: &str) -> Vec<Profile> {
         let all = self.snap.iter().flat_map(|s| &s.metadata.profiles);
         all.filter(|p| p.app == app).cloned().collect()
+    }
+
+    /// Everything that copies can be made of: the supported apps, and what the person added.
+    pub(crate) fn adapters(&self) -> Vec<&'static Adapter> {
+        self.snap.as_ref().map_or_else(|| ADAPTERS.iter().collect(), |s| s.metadata.apps())
+    }
+
+    pub(crate) fn app_of(&self, id: Uuid) -> Option<&'static Adapter> {
+        adapter::get(&self.profile(id)?.app)
+    }
+
+    /// Only for an app that RunApart knows. For any other one there is nothing to get.
+    pub(crate) fn app_is_missing(&self, id: Uuid) -> bool {
+        self.app_of(id).is_some_and(|a| self.installed(a.id).is_none())
+    }
+
+    pub(crate) fn is_hidden(&self, notice: &str) -> bool {
+        self.hidden.contains(notice)
     }
 
     pub(crate) fn installed(&self, app: &str) -> Option<&Installed> {
@@ -623,6 +661,13 @@ impl App {
                 }
                 self.snap = Some(*snap);
                 self.follow_list();
+                // It was installed meanwhile, so what was asked for goes on.
+                if let Some(id) = self.missing.filter(|id| !self.app_is_missing(*id)) {
+                    self.missing = None;
+                    if self.profile(id).is_some() {
+                        self.actions.push_back(Action::Open(vec![id]));
+                    }
+                }
                 (self.recovery, self.recovering) = (None, false);
                 self.refresh_tray();
             }
@@ -699,8 +744,17 @@ impl App {
                     return;
                 }
                 self.closing.remove(&id);
+                let going = self.going.remove(&id);
                 match result {
-                    Ok(Closed::Gone) => drop(self.problems.remove(&id)),
+                    Ok(Closed::Gone) => {
+                        self.problems.remove(&id);
+                        if going {
+                            self.states.insert(id, RunState::Stopped);
+                            self.actions.push_back(Action::AskRemove(id));
+                        } else if let Some(name) = self.profile(id).map(|p| p.label.clone()) {
+                            self.say(Tone::Good, format!("{name} is closed. Its login is kept."));
+                        }
+                    }
                     Ok(Closed::Waiting) => {
                         let name = self.profile(id).map_or_else(|| "It".to_owned(), |p| p.label.clone());
                         self.say(
@@ -744,6 +798,14 @@ impl App {
                     }
                 }
             }
+            Event::Others(found) => self.others = Some(found),
+            Event::AppAdded(Ok(app)) => {
+                (self.apps_open, self.site) = (false, Default::default());
+                self.say(Tone::Good, format!("{} is on your home screen now.", app.name));
+                self.actions.push_back(Action::ShowApp(Some(app.id.to_owned())));
+            }
+            Event::AppAdded(Err(e)) if self.apps_open => self.site.2 = Some(e.to_string()),
+            Event::AppAdded(Err(e)) => self.say(Tone::Bad, e.to_string()),
             Event::Size(id, bytes) => {
                 self.remove.iter_mut().filter(|d| d.id == id).for_each(|d| d.bytes = Some(bytes));
                 self.erase.iter_mut().filter(|d| d.id == id).for_each(|d| d.bytes = Some(bytes));
@@ -872,10 +934,19 @@ impl App {
             Ok(Opened::Unconfirmed(_)) => Some(Problem::Unconfirmed),
             Ok(Opened::PerhapsTwice) => Some(Problem::PerhapsTwice),
             Err(Error::Skipped(why)) => Some(Problem::Skipped(why)),
+            // From a shortcut on the desktop, or the app went away meanwhile.
+            Err(e) if self.app_of(id).is_some_and(|a| a.missing() == e.to_string()) => {
+                self.missing = Some(id);
+                self.trouble = true;
+                return;
+            }
             Err(e @ Error::FolderMissing(_)) => Some(Problem::Missing(e.to_string())),
             Err(e) => Some(Problem::Failed(e.to_string())),
         };
         let app = self.profile(id).map(|p| p.app.clone());
+        // What was said about it before may be said again.
+        let about = id.to_string();
+        self.hidden.retain(|notice| !notice.contains(&about));
         let Some(problem) = problem else {
             self.problems.remove(&id);
             if let Some(name) = self.profile(id).map(|p| p.label.clone())
@@ -1001,7 +1072,25 @@ impl App {
             Action::PassOn(to) => self.pass_on(to),
             Action::OpenLink(url) => self.link = Some(url),
             Action::AskNew => self.new = self.first_choice(),
-            Action::AskApps => self.apps_open = true,
+            Action::AskApps => {
+                (self.apps_open, self.site) = (true, Default::default());
+                self.job("others", Jobs::others);
+            }
+            Action::AddApp(app) => drop(self.job("add", |j, op| j.add_app(op, app))),
+            Action::AddSite => match Added::site(&self.site.0, &self.site.1) {
+                Ok(site) => {
+                    self.site.2 = None;
+                    self.job("add", |j, op| j.add_app(op, site));
+                }
+                Err(e) => self.site.2 = Some(e.to_string()),
+            },
+            Action::TakeAppAway(id) => {
+                self.actions.push_back(Action::ShowSection(Section::Home));
+                self.job("take away", |j, op| {
+                    j.change(op, move |e| e.take_app_away(id).map(|()| "It is off the list.".into()));
+                });
+            }
+            Action::Hide(notice) => drop(self.hidden.insert(notice)),
             Action::About => self.about = true,
             Action::Update(wish) => {
                 // One dialog at a time.
@@ -1038,6 +1127,9 @@ impl App {
                     (rename.saving, rename.problem) = (Some((op, asked)), None);
                 }
             }
+            Action::LeaveMissing => self.missing = None,
+            // Nothing to try: it is said at once what has to be there first.
+            Action::Open(ids) if ids.len() == 1 && self.app_is_missing(ids[0]) => self.missing = Some(ids[0]),
             Action::Open(ids) => {
                 for id in &ids {
                     if let Some(app) = self.profile(*id).map(|p| p.app.clone()) {
@@ -1072,6 +1164,11 @@ impl App {
                     let op = self.job("close", |j, op| j.close(op, id));
                     self.closing.insert(id, op);
                 }
+            }
+            Action::CloseAll(ids) => ids.into_iter().rev().for_each(|id| self.actions.push_front(Action::Close(id))),
+            Action::CloseAndRemove(id) => {
+                self.going.insert(id);
+                self.actions.push_front(Action::Close(id));
             }
             Action::AskEnd(id) => self.end = Some(id),
             Action::End => {
@@ -1365,6 +1462,7 @@ impl App {
             || self.remove.is_some()
             || self.erase.is_some()
             || self.end.is_some()
+            || self.missing.is_some()
             || self.reset.is_some()
     }
 
@@ -1466,7 +1564,12 @@ impl App {
     /// Coming back to the window after a while looks for new and updated apps.
     fn notice_updates(&mut self, ctx: &Context) {
         let focused = ctx.input(|i| i.focused);
-        if focused && !self.was_focused && self.looked_at.is_none_or(|t| t.elapsed().as_secs() > 60) {
+        // Somebody may have closed a copy meanwhile, so what is open is looked at right away.
+        if focused && !self.was_focused {
+            self.job("look", Jobs::look_now);
+        }
+        let waits = self.missing.is_some() || self.looked_at.is_none_or(|t| t.elapsed().as_secs() > 60);
+        if focused && !self.was_focused && waits {
             self.looked_at = Some(Instant::now());
             self.job("load", Jobs::load);
         }

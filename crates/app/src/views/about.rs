@@ -58,15 +58,13 @@ impl App {
                 ui.add_space(space::XS);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(theme::text("Nexonic Technologies", theme::strong()));
+                    ui.label(theme::text("Developed by Nexonic Technologies", theme::strong()));
                     parts::small(ui, COMPANY);
                 });
             });
             ui.add_space(space::XS);
-            parts::small(ui, "Developed by Shahrukh Khalid");
             ui.horizontal_wrapped(|ui| {
                 self.link(ui, "Website", links::COMPANY);
-                self.link(ui, "Developer", links::DEVELOPER);
                 self.link(ui, "GitHub", links::ORGANISATION);
             });
             ui.add_space(space::XS);
@@ -83,7 +81,7 @@ impl App {
                 self.actions.push_back(Action::ShowFile(file));
             }
         });
-        parts::small(ui, "Copyright © 2026 Shahrukh Khalid. Product names belong to their owners.");
+        parts::small(ui, "Copyright © 2026 Nexonic Technologies. Product names belong to their owners.");
     }
 
     fn link(&mut self, ui: &mut Ui, words: &str, url: &'static str) {

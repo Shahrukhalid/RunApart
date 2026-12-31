@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::adapter::{ADAPTERS, Adapter};
+use crate::added::Added;
 use crate::paths::valid_token;
 use crate::text::{clean_label, same_label};
 
@@ -270,6 +272,9 @@ pub struct Metadata {
     pub removing: Vec<Removal>,
     #[serde(default)]
     pub settings: Settings,
+    /// Apps and websites beside the supported ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<Added>,
     /// Website and terminal profiles from version 0.2. Kept as they were, together with their
     /// folders, but no longer used.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -287,6 +292,7 @@ impl Default for Metadata {
             set_aside: Vec::new(),
             removing: Vec::new(),
             settings: Settings::default(),
+            added: Vec::new(),
             retired: Vec::new(),
             recovered: None,
         }
@@ -294,6 +300,11 @@ impl Default for Metadata {
 }
 
 impl Metadata {
+    /// Everything that copies can be made of: what RunApart supports, and what the person added.
+    pub fn apps(&self) -> Vec<&'static Adapter> {
+        ADAPTERS.iter().chain(self.added.iter().map(Added::adapter)).collect()
+    }
+
     pub fn profile(&self, id: Uuid) -> Option<&Profile> {
         self.profiles.iter().find(|p| p.id == id)
     }

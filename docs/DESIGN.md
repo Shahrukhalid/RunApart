@@ -18,6 +18,8 @@ RunApart looks and works the same on macOS and on Windows, from the same code. O
 
 A card for each app: icon, name, how many copies, the marks of the copies, the number of new ones, and the step. Copies stand behind the card as sheets of a stack, up to three. A number above one lets dark sheets rise: the copies that the step will make.
 
+The home screen has every app that copies can be made of: those on this computer, services on the web, and those to get. What is open stands above them in one line: a click shows it, its X closes it.
+
 A card for each profile: its mark, with the icon of the app in its corner, name, state, and Open or Show. Marks of profiles are round, icons of apps are square.
 
 ## Glass
@@ -75,8 +77,9 @@ Three windows of apps, one behind the other, with nothing around them: `packagin
 
 - **New profile** asks two things: which app, and how many. The name is chosen automatically and can be changed later. The same number box is on the card of each app, and above its profiles.
 - The number goes back to 1 after each use, so a later click does not make many by surprise. A double click makes one.
-- Each card has one button: Open, or Show when it is open. Everything else is behind the three dots, and in the menu Profile at the top.
+- Each card has one button: Open, or Show when it is open. Beside it stands an X to close it, or a bin to remove it. Everything else is behind the three dots, and in the menu Profile at the top.
 - New copies open one after another, each when the one before it is signed in. The advice stays under that copy until the person says "I am signed in" or "Wrong account".
+- Every notice has an X in its corner. It takes the notice away, not the reason: the card still says it.
 - A card says one thing besides its state: what matters most. Nothing ever says "account verified".
 - Not knowing is shown as "Checking" or "Not sure", never as "Closed". Remove and Put away are off then.
 - An app can be dragged onto the window. That only chooses it; nothing is copied or changed.

@@ -39,6 +39,14 @@ fn find(adapter: &Adapter) -> Option<AppIdentity> {
     })
 }
 
+pub fn others() -> Vec<crate::added::Added> {
+    Vec::new()
+}
+
+pub fn other_at(_app: &Path) -> Option<crate::added::Added> {
+    None
+}
+
 pub fn spawn(plan: &LaunchPlan) -> Result<Option<u32>> {
     use std::os::unix::process::CommandExt;
     let mut command = Command::new(&plan.program);

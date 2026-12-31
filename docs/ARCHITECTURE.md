@@ -17,7 +17,7 @@ Everything goes through `engine::Engine`.
 
 ## The apps
 
-`adapter.rs` has one entry per app: who made it, and what a copy needs to keep to its own folder.
+`adapter.rs` has one entry per app: who made it, and what a copy needs to keep to its own folder. `added.rs` makes the same kind of entry for websites and Electron apps that a person adds, with the maker it had at that moment.
 
 | App | Own folder through |
 |---|---|

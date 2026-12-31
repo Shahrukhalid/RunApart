@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use eframe::egui::Context;
 use runapart_core::adapter::{self, Adapter};
+use runapart_core::added::Added;
 use runapart_core::engine::{Closed, Draft, Engine, Installed, Look, Opened, Way, memory_is_short};
 use runapart_core::handover::{Link, Receivers};
 use runapart_core::icon_file::{self, Picture};
@@ -37,6 +38,9 @@ pub enum Event {
     Icon(PathBuf, Option<Picture>),
     /// The icon of an app from its maker's page.
     Logo(&'static str, Option<Picture>),
+    /// Apps on this computer that could be added.
+    Others(Vec<Added>),
+    AppAdded(Result<&'static Adapter>),
     /// One answer per copy that was asked for.
     Created(&'static str, Vec<Result<Profile>>),
     Renamed(Result<()>),
@@ -204,6 +208,22 @@ impl Jobs {
         self.run(op, |engine, reply| reply.loaded(engine));
     }
 
+    pub fn look_now(&self, op: u64) {
+        self.run(op, |engine, reply| reply.look(engine));
+    }
+
+    pub fn others(&self, op: u64) {
+        self.run(op, |engine, reply| reply.tell(Event::Others(engine.others())));
+    }
+
+    pub fn add_app(&self, op: u64, app: Added) {
+        self.run(op, move |engine, reply| {
+            let result = engine.add_app(app);
+            reply.loaded(engine);
+            reply.tell(Event::AppAdded(result));
+        });
+    }
+
     /// Watches what is open. Slower while the window is in the background.
     pub fn watch(&self) {
         self.run(0, |engine, reply| {
@@ -364,7 +384,7 @@ impl Jobs {
 
     pub fn close(&self, op: u64, id: Uuid) {
         self.run(op, move |engine, reply| {
-            let result = engine.close(id);
+            let result = engine.quit(id);
             reply.look(engine);
             reply.tell(Event::Closed(id, result));
         });

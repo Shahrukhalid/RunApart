@@ -8,6 +8,8 @@
 - **Claude on Windows from the current installer** keeps its links in a place that no other program can change. Windows asks which app opens the link, the first time or every time. Choose RunApart.
 - **Antigravity**: Google has not approved several accounts side by side, and an update may end it. [More](COMPATIBILITY.md#antigravity-and-antigravity-ide).
 - **Services in a browser window** stay with the browser that made them. A copy made with Chrome does not open with Edge.
+- **Apps that you add yourself** have to be built on Electron, because only those are known to take another folder. Each start is checked like the others. If such an app signs in through the browser, the answer goes to your normal app: RunApart takes over links only for the apps it knows.
+- **The red button of a window on a Mac** closes the window and not the app, as with every Mac app. Quit the copy, or use the X in RunApart. The login stays in all cases.
 - **It is not a security barrier.** Any program you run can read the folders. Copies also share your user's password store, files, permissions and network.
 
 ## Checking a start
@@ -19,7 +21,7 @@
 
 - Tested on Windows Server 2025. Windows 10 and 11 should work the same, but that was not seen.
 - Windows does not always let a program bring another window forward. RunApart then says so, and the taskbar button blinks.
-- An app that keeps running in the notification area has to be quit there, or ended in RunApart.
+- An app that you close by its own X may keep running in the notification area. Quit it there, or use the X in RunApart, which ends it.
 
 ## macOS
 

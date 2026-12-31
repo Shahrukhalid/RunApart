@@ -111,11 +111,14 @@ impl App {
     }
 
     pub(crate) fn failure_note(&mut self, ui: &mut Ui, why: &str) {
-        parts::note_with(ui, Tone::Bad, why, |ui| {
+        let hide = parts::note_closable(ui, Tone::Bad, why, "failure.close", |ui| {
             if parts::secondary(ui, true, "Look again").clicked() {
                 self.actions.push_back(Action::LookAgain);
             }
         });
+        if hide {
+            self.failure = None;
+        }
         ui.add_space(space::M);
     }
 
@@ -149,6 +152,16 @@ impl App {
                 ui.label(theme::text("RunApart", theme::strong()).size(13.0));
             }
         });
+        let wide = if words { 118.0_f32.min(top.width()) } else { top.width() };
+        let logo = Rect::from_min_size(top.min, vec2(wide, top.height()));
+        let home = ui.interact(logo, ui.scope_id().with("logo"), Sense::click());
+        parts::ring(ui, &home, theme::CONTROL_RADIUS);
+        parts::name(&home, Role::Button, "RunApart. Back to the home screen");
+        parts::tag(&home, "logo");
+        let hand = home.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if hand.on_hover_text("Home").clicked() {
+            self.actions.push_back(Action::ShowSection(Section::Home));
+        }
         rest = Rect::from_min_max(below.min + vec2(0.0, 10.0), below.max);
         let (list_place, foot) = rest.split_top_bottom_at_y(rest.bottom() - theme::LINE);
         parts::inside(ui, list_place, Layout::top_down(Align::Min), |ui| {

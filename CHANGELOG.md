@@ -1,5 +1,22 @@
 # Changes
 
+## 0.7.0
+
+**All apps are on the home screen from the start**: those on your computer, services on the web, and those you can still get. The search finds them by name.
+
+**Add any other app.** Type the address of a website, or choose another app from your computer. Each copy gets a login of its own, like the others. RunApart lists only apps that can keep their data in another folder, and checks that each copy really does.
+
+**Running now**, at the top of the home screen: every open window with one click to show it and an X to close it. **Close all** is on the page Running. A profile that is closed has a bin beside **Open**, and **Close and remove** does both in one go.
+
+**Closing keeps the login**, in RunApart or in the app itself, like you are used to. The X in RunApart also ends apps that would otherwise go on in the notification area of Windows. RunApart notices at once when you come back to it.
+
+Also:
+
+- Opening a profile whose app is not installed, also from its desktop shortcut, says which official app is missing and where to get it. Once it is installed, the profile opens by itself
+- Every notice has a small X in its corner
+- A click on the RunApart logo leads back to the home screen
+- About names Nexonic Technologies as the developer
+
 ## 0.6.0
 
 **A new window, small and calm.** A card for each app, with its icon, the number of new copies you want, and the copies you have. They stand behind the card like a stack of sheets, and their marks on the card open them with one click. **All copies** has a card for each copy. Smaller type and buttons, thin lines instead of shadows, and one bar at the side, so about half as much again fits into the same window.

@@ -31,7 +31,7 @@ fn main() {
             .set("ProductName", "RunApart")
             .set("FileDescription", "RunApart Setup")
             .set("CompanyName", "Nexonic Technologies")
-            .set("LegalCopyright", "Copyright 2026 Shahrukh Khalid")
+            .set("LegalCopyright", "Copyright 2026 Nexonic Technologies")
             .set_manifest(MANIFEST);
         resource.compile().expect("the program's details");
     }

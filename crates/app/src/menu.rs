@@ -142,13 +142,22 @@ impl App {
                 .when(open || closed)
                 .item(),
             Step::new("bar.close", "Close", Action::Close(id)).when(open).item(),
+            Step::new("bar.close-all", "Close all that are running", Action::CloseAll(self.running()))
+                .when(!self.running().is_empty())
+                .item(),
             Item::Line,
             Step::new("bar.rename", "Name and colour…", Action::Rename(id)).item(),
             Step::new("bar.shortcut", "Create desktop shortcut", Action::Shortcut(id)).when(!has_shortcut).item(),
             Step::new("bar.folder", "Show folder", Action::ShowFolder(id)).item(),
             Item::Line,
             Step::new("bar.put-away", "Put away", Action::PutAway(id)).when(closed).item(),
-            Step::new("bar.remove", "Remove…", Action::AskRemove(id)).when(closed).item(),
+            Step::new(
+                "bar.remove",
+                if open { "Close and remove…" } else { "Remove…" },
+                if open { Action::CloseAndRemove(id) } else { Action::AskRemove(id) },
+            )
+            .when(open || closed)
+            .item(),
         ]
     }
 
@@ -224,7 +233,7 @@ impl App {
         if !missing.is_empty() {
             items.push(Item::More("Get an official app", missing));
         }
-        items.push(Step::new("bar.apps", "All apps that work here…", Action::AskApps).item());
+        items.push(Step::new("bar.apps", "Add another app…", Action::AskApps).item());
         items
     }
 

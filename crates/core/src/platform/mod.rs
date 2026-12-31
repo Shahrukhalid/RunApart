@@ -19,8 +19,8 @@ use linux as imp;
 
 pub use imp::{
     app_icon, ask_to_close, create_shortcut, focus, has_window, home_dir, is_old_shortcut, local_data_dir, locate,
-    opens_at_login, reduce_motion, return_links, reveal, save_app_icon, set_open_at_login, short_data_dir,
-    shows_window, signed_by, signer, spawn, take_links, takes_links,
+    opens_at_login, other_at, others, reduce_motion, return_links, reveal, save_app_icon, set_open_at_login,
+    short_data_dir, shows_window, signed_by, signer, spawn, take_links, takes_links,
 };
 
 /// Who gets the links of an app at the moment.

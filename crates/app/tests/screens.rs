@@ -14,6 +14,7 @@ use runapart_app::glass::Ground;
 use runapart_app::jobs::{Event, Message, Snapshot};
 use runapart_core::Error;
 use runapart_core::adapter::{self, ADAPTERS};
+use runapart_core::added::{Added, What};
 use runapart_core::engine::{Closed, Installed, Opened};
 use runapart_core::error::Recovery;
 use runapart_core::handover::{Link, Receivers};
@@ -282,12 +283,11 @@ fn one_click_on_an_app_opens_a_new_copy() {
     act(&mut h, Action::ShowSection(Section::Home));
     assert!(has(&h, "Choose an app and how many copies you want."));
     // What is not here yet can be had from its maker, and from nobody else.
-    click_id(&mut h, "add-app");
     for app in ADAPTERS {
-        assert!(by_id(&h, &format!("add.{}", app.id)).is_some(), "{} is offered", app.name);
+        assert!(by_id(&h, &format!("card.{}", app.id)).is_some(), "{} is on the home screen", app.name);
     }
-    picture(&mut h, "add-app");
-    by_id(&h, "add.kimi-desktop").unwrap().click_accesskit();
+    act(&mut h, Action::AskNew);
+    by_id(&h, "new.app.kimi-desktop").unwrap().click_accesskit();
     h.run_steps(6);
     assert!(has(&h, "You need to download the official Kimi desktop app first."));
     assert!(by_id(&h, "get.kimi-desktop").is_some());
@@ -546,9 +546,15 @@ fn an_account_can_be_renamed_and_removed() {
     tell(&mut h, Event::Removed(id(4), Ok(())));
     assert!(has(&h, "Copy removed from this computer."));
 
-    // An open account has to be closed first.
+    // One that is open is closed first, and then asked about.
     click(&mut h, "More for Claude, Work");
-    assert!(h.get_by_label("Remove (close it first)").accesskit_node().is_disabled());
+    click(&mut h, "Close and remove…");
+    assert_eq!(sent(&h, "close"), 1);
+    assert!(!has(&h, "Remove Claude, Work?"));
+    tell(&mut h, Event::Closed(id(2), Ok(Closed::Gone)));
+    assert!(has(&h, "Remove Claude, Work?"));
+    click(&mut h, "Keep it");
+    assert_eq!(sent(&h, "remove"), 1, "only the one from before");
 }
 
 #[test]
@@ -647,7 +653,8 @@ fn unusual_content_still_fits() {
     assert!(has(&h, "not signed by its maker"));
     assert!(h.query_by_label("Open new copy of Cursor (Grok Build)").is_none());
     act(&mut h, Action::AskApps);
-    assert!(has(&h, "Needs review") && has(&h, "Not installed") && has(&h, "Works with several accounts"));
+    let long = |n: u32| Added::site(&format!("a{n}.example.com"), &"A long name of an app ".repeat(3));
+    tell(&mut h, Event::Others((0..30).map(|n| long(n).unwrap()).collect()));
     picture(&mut h, "unusual-apps");
 }
 
@@ -825,9 +832,12 @@ fn says_what_to_do_when_nothing_is_installed_or_readable() {
     snap.installed.clear();
     let mut h = harness(App::preview(snap, HashMap::new(), &[]), NORMAL);
     // The official app has to be there first, and only its maker has it.
-    assert!(has(&h, "You need to download the official Claude desktop app first."));
-    assert!(h.query_by_label("Open new copy").is_none());
+    act(&mut h, Action::ShowSection(Section::Home));
+    assert!(has(&h, "Get the official app: Claude") && has(&h, "Needs Chrome or Edge"));
+    assert!(by_id(&h, "new.claude-desktop").is_none());
     picture(&mut h, "none");
+    act(&mut h, Action::ShowApp(Some("claude-desktop".into())));
+    assert!(has(&h, "You need to download the official Claude desktop app first."));
     click(&mut h, "Look again");
     assert_eq!(sent(&h, "load"), 1);
     tell(&mut h, Event::Loaded(Err(Error::Corrupt("The saved list cannot be read.".into()))));
@@ -972,7 +982,29 @@ fn copies_stay_in_reach_when_their_app_is_gone() {
     let mut h = harness(App::preview(snap, states(&[], 5), &[]), TALL);
     assert!(has(&h, "You need to download the official ChatGPT desktop app first."));
     picture(&mut h, "app-gone");
-    assert!(h.get_by_label("Open ChatGPT, Client").accesskit_node().is_disabled());
+    // A click on it says what is missing, and goes on by itself once that is there.
+    click(&mut h, "Open ChatGPT, Client");
+    assert!(has(&h, "ChatGPT is not installed") && has(&h, "Client opens as soon as it is there."));
+    assert_eq!(sent(&h, "open"), 0);
+    picture(&mut h, "missing");
+    click_id(&mut h, "missing.again");
+    assert_eq!(sent(&h, "load"), 1);
+    let gone = |h: &mut Harness<'static, App>| {
+        let mut snap = snapshot(accounts());
+        snap.installed.retain(|i| i.adapter.id != "chatgpt-desktop");
+        tell(h, Event::Loaded(Ok(Box::new(snap))));
+    };
+    gone(&mut h);
+    assert!(has(&h, "ChatGPT is not installed"), "still not there");
+    tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(accounts())))));
+    assert!(!has(&h, "ChatGPT is not installed") && sent(&h, "open") == 1);
+    // The same from a shortcut on the desktop.
+    gone(&mut h);
+    let why = adapter::get("chatgpt-desktop").unwrap().missing();
+    tell(&mut h, Event::Opened(id(4), Err(Error::Blocked(why))));
+    assert!(has(&h, "ChatGPT is not installed"));
+    press(&mut h, Key::Escape);
+    assert!(!has(&h, "ChatGPT is not installed"));
     click(&mut h, "More for ChatGPT, Client");
     for tag in ["menu.rename", "menu.put-away", "menu.remove"] {
         assert!(!by_id(&h, tag).unwrap().accesskit_node().is_disabled(), "{tag}");
@@ -1105,7 +1137,7 @@ fn put_away_copies_can_come_back() {
     click(&mut h, "Remove…");
     assert!(has(&h, "Remove Cursor, Work?") && has(&h, "Its data, including the login on this computer"));
     click(&mut h, "Keep it");
-    click(&mut h, "Got it");
+    click_id(&mut h, "notices.close");
     assert!(!has(&h, "backup from") && !has(&h, "archived before") && sent(&h, "seen") == 1);
 }
 
@@ -1699,8 +1731,92 @@ fn an_app_can_be_dropped_on_the_window() {
     drop(&mut h, "/Users/x/Downloads/Claude.app");
     assert!(has(&h, "You need to download the official Claude desktop app first."));
     drop(&mut h, "/Applications/Paint Shop.app");
-    assert!(has(&h, "RunApart does not support Paint Shop yet"));
+    assert!(has(&h, "Paint Shop cannot keep its data in another folder"));
     assert_eq!(sent(&h, "create"), 0, "dropping alone opens nothing");
+}
+
+/// What is open can be shown and closed from the first screen, and a closed one can be removed.
+#[test]
+fn running_windows_are_in_reach() {
+    let mut h = harness(sample(), TALL);
+    act(&mut h, Action::ShowSection(Section::Home));
+    assert!(has(&h, "Running now"));
+    click(&mut h, "Show the window of Claude, Work");
+    assert_eq!(sent(&h, "open"), 1);
+    picture(&mut h, "running-now");
+    click_id(&mut h, &format!("close.{}", id(1)));
+    assert_eq!(sent(&h, "close"), 1);
+    assert!(has(&h, "Closing…"));
+    tell(&mut h, Event::Closed(id(1), Ok(Closed::Gone)));
+    assert!(has(&h, "Personal is closed. Its login is kept."));
+
+    act(&mut h, Action::ShowSection(Section::Running));
+    picture(&mut h, "running");
+    click_id(&mut h, "close-all");
+    assert_eq!(sent(&h, "close"), 3, "both of them, and the one from before");
+
+    act(&mut h, Action::ShowSection(Section::All));
+    click_id(&mut h, &format!("remove.{}", id(4)));
+    assert!(has(&h, "Remove ChatGPT, Client?") && sent(&h, "remove") == 0);
+}
+
+/// A click on the name of RunApart leads back, from wherever.
+#[test]
+fn the_logo_leads_home() {
+    let mut h = harness(sample(), NORMAL);
+    for way in [Action::Go(Page::Settings), Action::ShowApp(Some("cursor".into()))] {
+        act(&mut h, way);
+        assert!(!has(&h, "On this computer"));
+        click_id(&mut h, "logo");
+        assert!(has(&h, "On this computer"));
+    }
+}
+
+/// Each notice has an X, and says it again only after something changed.
+#[test]
+fn a_notice_goes_with_its_x() {
+    let mut list = accounts();
+    list[0].sign_in = SignIn::WrongWindow;
+    let mut h = harness(App::preview(snapshot(list), states(&[1], 5), &[]), NORMAL);
+    let words = "showed the wrong account. Sign out";
+    assert!(has(&h, words));
+    picture(&mut h, "notice");
+    click_id(&mut h, "note.close");
+    assert!(!has(&h, words) && has(&h, "Showed the wrong account"), "its card still says it");
+    act(&mut h, Action::Open(vec![id(1)]));
+    tell(&mut h, Event::Opened(id(1), Ok(Opened::Started(1))));
+    assert!(has(&h, words), "opened again, it is about a new window");
+}
+
+/// A website or an app that is not among the supported ones.
+#[test]
+fn another_app_can_be_added() {
+    let mut h = harness(App::preview(snapshot(accounts()), states(&[], 5), &[]), TALL);
+    act(&mut h, Action::ShowSection(Section::Home));
+    click_id(&mut h, "home.add");
+    assert!(has(&h, "Looking for apps") && sent(&h, "others") == 1);
+    let app = |name: &str, bundle: &str| {
+        Added::new(name, What::MacApp { bundle: bundle.into(), team: "T".into(), editor: false }).unwrap()
+    };
+    tell(&mut h, Event::Others(vec![app("Some Assistant", "a.b"), app("Studio", "c.d")]));
+    picture(&mut h, "add-app");
+    click(&mut h, "Address of the website");
+    h.get_by_label("Address of the website").type_text("http://chat.example.com");
+    h.run_steps(4);
+    click_id(&mut h, "site.add");
+    assert!(has(&h, "Only addresses with https:// can be added.") && sent(&h, "add") == 0);
+    click(&mut h, "Add Some Assistant");
+    assert_eq!(sent(&h, "add"), 1);
+    let added = Added::site("chat.example.com", "Example").unwrap();
+    let mut snap = snapshot(accounts());
+    snap.metadata.added = vec![added.clone()];
+    snap.installed.push(Installed { adapter: added.adapter(), ..Installed::example("web-grok", None) });
+    tell(&mut h, Event::Loaded(Ok(Box::new(snap))));
+    tell(&mut h, Event::AppAdded(Ok(added.adapter())));
+    assert!(!has(&h, "Add another app") && has(&h, "Open new copy") && has(&h, "Take it off the list"));
+    picture(&mut h, "added");
+    act(&mut h, Action::ShowSection(Section::Home));
+    assert!(by_id(&h, &format!("card.{}", added.id)).is_some());
 }
 
 /// Who made it, which version it is, and where to go from there.
@@ -1709,13 +1825,15 @@ fn about_tells_who_and_which_version() {
     for size in [SMALL, NORMAL] {
         let mut h = harness(sample(), size);
         click_id(&mut h, "about");
-        for words in ["RunApart", "Nexonic Technologies", "Developed by Shahrukh Khalid", "Website", "MIT licence"] {
+        for words in ["RunApart", "Nexonic Technologies", "Developed by Nexonic Technologies", "Website", "MIT licence"]
+        {
             assert!(has(&h, words), "{words}");
         }
+        assert!(!has(&h, "Khalid"), "the company makes it, no person is named");
         assert!(has(&h, &format!("Version {}", runapart_core::VERSION)));
         picture(&mut h, if size == SMALL { "about-small" } else { "about" });
         press(&mut h, Key::Escape);
-        assert!(!has(&h, "Developed by Shahrukh Khalid"));
+        assert!(!has(&h, "Developed by Nexonic Technologies"));
     }
 }
 
@@ -1724,8 +1842,8 @@ fn about_tells_who_and_which_version() {
 fn the_list_of_apps_fits_the_smallest_window() {
     let mut h = harness(App::preview(snapshot(accounts()), states(&[], 5), &[]), vec2(480.0, 400.0));
     act(&mut h, Action::AskApps);
-    let done = h.get_by_label("Done").rect();
-    assert!(done.bottom() < 400.0 && done.top() > 200.0, "{done:?}");
+    let last = h.get_by_label("Request an app").rect();
+    assert!(last.bottom() < 400.0 && last.top() > 200.0, "{last:?}");
     picture(&mut h, "add-app-small");
 }
 

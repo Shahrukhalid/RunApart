@@ -18,6 +18,7 @@ use objc2_foundation::{NSArray, NSDictionary, NSError, NSString, NSURL};
 use uuid::Uuid;
 
 use crate::adapter::{Adapter, LaunchPlan};
+use crate::added::{Added, What};
 use crate::error::{Error, Result};
 use crate::model::{AppIdentity, Packaging};
 
@@ -93,6 +94,31 @@ fn find(want: &'static str) -> Option<AppIdentity> {
         path,
         packaging: Packaging::MacBundle,
     })
+}
+
+/// Every app here that a person could add. Reading the signatures takes a moment.
+pub fn others() -> Vec<Added> {
+    all_apps().iter().filter_map(|(path, info)| other(path, info)).collect()
+}
+
+/// The same for one app, wherever it is.
+pub fn other_at(app: &Path) -> Option<Added> {
+    other(app, &crate::bundle::read(app).ok()?)
+}
+
+/// Only apps that are built on Electron can be told to use another folder. One from the App Store is
+/// shut in by the system and could not reach it.
+fn other(app: &Path, info: &crate::bundle::BundleInfo) -> Option<Added> {
+    let contents = app.join("Contents");
+    let fits = contents.join("Frameworks/Electron Framework.framework").is_dir()
+        && !contents.join("_MASReceipt").exists()
+        && !info.identifier.starts_with("com.nexonic");
+    if !fits {
+        return None;
+    }
+    let team = verified_team(app, &info.identifier)?;
+    let editor = contents.join("Resources/app/product.json").is_file();
+    Added::new(&info.name, What::MacApp { bundle: info.identifier.clone(), team, editor }).ok()
 }
 
 pub fn signer(app: &AppIdentity) -> Option<String> {
