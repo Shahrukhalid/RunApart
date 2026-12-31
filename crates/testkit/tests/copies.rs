@@ -473,7 +473,13 @@ fn a_service_stays_with_the_browser_that_made_its_folder() {
         desk.engine.clone().with_stand_in("web-grok", browser)
     };
     let first = with("com.google.Chrome");
-    let copy = first.create_next("web-grok").unwrap();
+    // Made with an earlier version. This one makes no more of them.
+    assert!(first.create_next("web-grok").unwrap_err().to_string().contains("desktop apps"));
+    let copy = desk.add();
+    let file = desk.engine.data().metadata_file();
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace(APP, "web-grok")).unwrap();
+    assert!(first.metadata().unwrap().apps().iter().any(|a| a.id == "web-grok"));
     // The stand-in keeps its login elsewhere, but the window's folder is all that counts here.
     assert!(matches!(first.open(copy.id).unwrap(), Opened::Started(_)));
     desk.close(&copy);

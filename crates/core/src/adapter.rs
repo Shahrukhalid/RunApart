@@ -374,20 +374,8 @@ pub const ADAPTERS: &[Adapter] = &[
         proof: &["d", "h"],
         website: "https://www.deepseek.com/en/download/",
         sign_in: ONE_AT_A_TIME,
-        shared: "DeepSeek calls this app a trial version. For the chat, choose DeepSeek instead.",
+        shared: "DeepSeek calls this app a trial version. It is their only one for computers; the chat is a website.",
     },
-    web("web-deepseek", "DeepSeek", "https://chat.deepseek.com/", "DS", [0x3B, 0x5B, 0xDB]),
-    web("web-grok", "Grok", "https://grok.com/", "Gr", [0x26, 0x26, 0x2B]),
-    web("web-perplexity", "Perplexity", "https://www.perplexity.ai/", "Px", [0x12, 0x6E, 0x78]),
-    web("web-gemini", "Gemini", "https://gemini.google.com/app", "Ge", [0x4A, 0x63, 0xD9]),
-    web("web-copilot", "Microsoft Copilot", "https://copilot.microsoft.com/", "Co", [0x8A, 0x3F, 0xA8]),
-    web("web-mistral", "Mistral", "https://chat.mistral.ai/", "Mi", [0xC2, 0x4A, 0x12]),
-    web("web-qwen", "Qwen", "https://chat.qwen.ai/", "Qw", [0x5B, 0x3F, 0xC4]),
-    web("web-meta-ai", "Meta AI", "https://www.meta.ai/", "Me", [0x0A, 0x5F, 0xC2]),
-    web("web-manus", "Manus", "https://manus.im/app", "Ma", [0x4A, 0x45, 0x40]),
-    web("web-zai", "Z.ai", "https://chat.z.ai/", "Z", [0x2B, 0x54, 0x6B]),
-    web("web-gemini-notebook", "Gemini Notebook", "https://notebooklm.google.com/", "GN", [0x2A, 0x6B, 0x4A]),
-    web("web-genspark", "Genspark", "https://www.genspark.ai/", "GS", [0xA8, 0x32, 0x5A]),
 ];
 
 /// Google describes one login for the whole computer (https://antigravity.google/docs/cli/install)
@@ -396,7 +384,7 @@ pub const ADAPTERS: &[Adapter] = &[
 const GOOGLE_ACCOUNTS: &str = "Google does not offer several accounts at once and has not approved this way. An update of Antigravity may change it, so look at the account in each window. Google's terms do not allow several accounts to get around usage limits.";
 
 const IN_ITS_WINDOW: &str = "Sign in inside this window. It has cookies of its own, so nothing you are signed in to in your normal browser counts here.";
-const IN_A_BROWSER: &str = "There is no other official desktop app for this, so it opens in a window of Chrome, Edge or Brave with a folder of its own. Your normal browser windows are not touched.";
+const IN_A_BROWSER: &str = "RunApart is for desktop apps now, so it makes no new copies of websites. The copies you have still open in a window of Chrome, Edge or Brave, until you remove them.";
 
 const CHROME: MacMatch = MacMatch { bundle: "com.google.Chrome", team: "EQHXZ8M8AV" };
 const EDGE: MacMatch = MacMatch { bundle: "com.microsoft.edgemac", team: "UBF8T346G9" };
@@ -424,6 +412,23 @@ const BROWSERS_WINDOWS: &[WindowsMatch] = &[
             Place::LocalAppData(r"BraveSoftware\Brave-Browser\Application\brave.exe"),
         ],
     },
+];
+
+/// Until 0.7 RunApart also opened services on the web in a browser. It is for desktop apps, so no new
+/// copies of these are made. The ones that people have still open, with their logins.
+pub const OLD_SITES: &[Adapter] = &[
+    web("web-deepseek", "DeepSeek", "https://chat.deepseek.com/", "DS", [0x3B, 0x5B, 0xDB]),
+    web("web-grok", "Grok", "https://grok.com/", "Gr", [0x26, 0x26, 0x2B]),
+    web("web-perplexity", "Perplexity", "https://www.perplexity.ai/", "Px", [0x12, 0x6E, 0x78]),
+    web("web-gemini", "Gemini", "https://gemini.google.com/app", "Ge", [0x4A, 0x63, 0xD9]),
+    web("web-copilot", "Microsoft Copilot", "https://copilot.microsoft.com/", "Co", [0x8A, 0x3F, 0xA8]),
+    web("web-mistral", "Mistral", "https://chat.mistral.ai/", "Mi", [0xC2, 0x4A, 0x12]),
+    web("web-qwen", "Qwen", "https://chat.qwen.ai/", "Qw", [0x5B, 0x3F, 0xC4]),
+    web("web-meta-ai", "Meta AI", "https://www.meta.ai/", "Me", [0x0A, 0x5F, 0xC2]),
+    web("web-manus", "Manus", "https://manus.im/app", "Ma", [0x4A, 0x45, 0x40]),
+    web("web-zai", "Z.ai", "https://chat.z.ai/", "Z", [0x2B, 0x54, 0x6B]),
+    web("web-gemini-notebook", "Gemini Notebook", "https://notebooklm.google.com/", "GN", [0x2A, 0x6B, 0x4A]),
+    web("web-genspark", "Genspark", "https://www.genspark.ai/", "GS", [0xA8, 0x32, 0x5A]),
 ];
 
 pub(crate) const fn web(
@@ -476,7 +481,7 @@ pub fn of_link(link: &str) -> Option<&'static Adapter> {
 }
 
 pub fn get(id: &str) -> Option<&'static Adapter> {
-    ADAPTERS.iter().find(|a| a.id == id).or_else(|| crate::added::get(id))
+    ADAPTERS.iter().chain(OLD_SITES).find(|a| a.id == id).or_else(|| crate::added::get(id))
 }
 
 /// Exactly what will be started.
@@ -760,8 +765,8 @@ mod tests {
 
     #[test]
     fn ids_are_unique_and_every_app_has_its_words() {
-        let ids: std::collections::HashSet<_> = ADAPTERS.iter().map(|a| a.id).collect();
-        assert_eq!(ids.len(), ADAPTERS.len());
+        let ids: std::collections::HashSet<_> = ADAPTERS.iter().chain(OLD_SITES).map(|a| a.id).collect();
+        assert_eq!(ids.len(), ADAPTERS.len() + OLD_SITES.len());
         assert!(ADAPTERS.iter().all(|a| !a.sign_in.is_empty() && !a.shared.is_empty() && !a.proof.is_empty()));
     }
 
@@ -796,7 +801,8 @@ mod tests {
     #[test]
     fn a_service_opens_in_a_browser_window_with_its_own_folder() {
         let dir = std::env::temp_dir().join("p");
-        for adapter in ADAPTERS.iter().filter(|a| a.web.is_some()) {
+        assert!(ADAPTERS.iter().all(|a| a.web.is_none()), "RunApart is for desktop apps");
+        for adapter in OLD_SITES {
             let plan = adapter.plan(&app(Packaging::MacBundle, "com.google.Chrome", None), &dir).unwrap();
             let address = adapter.web.unwrap().address;
             assert!(address.starts_with("https://") && address.is_ascii());

@@ -76,8 +76,8 @@ impl App {
 
     // ---- Apps ----------------------------------------------------------------------------------
 
-    /// Every app that copies can be made of: those that are here, services on the web, and those to
-    /// get. `words` leaves only the ones with that name. At the end one card more to add another.
+    /// Every app that copies can be made of: those that are here, and those to get. Websites from
+    /// before only where somebody has copies of them. `words` leaves only the ones with that name. At the end one card more to add another.
     pub(crate) fn app_cards(&mut self, ui: &mut Ui, words: &str) {
         let mut apps = self.all_entries();
         apps.retain(|e| e.name.to_lowercase().contains(words));
@@ -89,7 +89,7 @@ impl App {
         let last = words.is_empty();
         for (group, title) in [
             (Group::Desktop, "On this computer"),
-            (Group::Web, "On the web, each copy in a browser window of its own"),
+            (Group::Web, "Websites from before. Your copies still open, there are no new ones"),
             (Group::Missing, "Not installed yet"),
         ] {
             let these: Vec<&Entry> = apps.iter().filter(|e| e.group == group).collect();
@@ -215,6 +215,15 @@ impl App {
             ui.spacing_mut().item_spacing.x = 6.0;
             let height = ui.available_height();
             let Some(known) = known else { return };
+            if entry.works && known.web.is_some() {
+                let show = parts::stepping(ui, true, "Show copies", vec2(0.0, height), 0.0);
+                parts::name(&show, Role::Button, &format!("Show the copies of {}", known.name));
+                parts::tag(&show, format!("card.show.{}", entry.id));
+                if show.clicked() {
+                    self.actions.push_back(Action::ShowApp(Some(entry.id.clone())));
+                }
+                return;
+            }
             if !entry.works {
                 let here = self.installed(&entry.id).is_some();
                 let label = match entry.group {

@@ -340,6 +340,9 @@ impl Engine {
 
     /// Answers which one it is, also when it was there already.
     pub fn add_app(&self, new: Added) -> Result<&'static Adapter> {
+        if matches!(new.what, What::Site { .. }) {
+            return Err(Error::invalid("Only desktop apps can be added."));
+        }
         if added::is_supported(&new.what) {
             return Err(Error::invalid(format!("RunApart has {} already.", new.name)));
         }
@@ -401,6 +404,12 @@ impl Engine {
     }
 
     fn add(&self, m: &mut Metadata, adapter: &Adapter, draft: &Draft, made: &mut Option<String>) -> Result<Profile> {
+        if adapter.web.is_some() {
+            return Err(Error::blocked(format!(
+                "{} is a website. RunApart makes copies of desktop apps.",
+                adapter.name
+            )));
+        }
         let label = clean_label(&draft.label)?;
         if m.profiles.iter().any(|p| p.app == adapter.id && same_label(&p.label, &label)) {
             return Err(Error::invalid(format!("{} already has a copy called {label}.", adapter.name)));
@@ -1124,10 +1133,6 @@ impl Engine {
         for app in self.installed() {
             let accounts = metadata.profiles.iter().filter(|p| p.app == app.adapter.id).count();
             let version = if app.adapter.web.is_some() { "in a browser" } else { &app.build.version };
-            // Services that nobody uses would only make it long.
-            if app.adapter.web.is_some() && accounts == 0 {
-                continue;
-            }
             let state = app.problem.unwrap_or_else(|| format!("version {version}, {accounts} copies"));
             // What somebody added is nobody else's business.
             let name = if app.adapter.is_added() { "An added app" } else { app.adapter.name };
@@ -1137,10 +1142,9 @@ impl Engine {
     }
 }
 
-/// The same app or website, whatever it is called.
+/// The same app, whatever it is called.
 fn same(a: &What, b: &What) -> bool {
     match (a, b) {
-        (What::Site { address: a }, What::Site { address: b }) => a == b,
         (What::MacApp { bundle: a, .. }, What::MacApp { bundle: b, .. }) => a == b,
         (What::WindowsApp { program: a, .. }, What::WindowsApp { program: b, .. }) => {
             a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())

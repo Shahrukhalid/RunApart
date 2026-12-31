@@ -653,7 +653,8 @@ fn unusual_content_still_fits() {
     assert!(has(&h, "not signed by its maker"));
     assert!(h.query_by_label("Open new copy of Cursor (Grok Build)").is_none());
     act(&mut h, Action::AskApps);
-    let long = |n: u32| Added::site(&format!("a{n}.example.com"), &"A long name of an app ".repeat(3));
+    let what = |n: u32| What::MacApp { bundle: format!("a.b{n}"), team: "T".into(), editor: false };
+    let long = |n: u32| Added::new(&"A long name of an app ".repeat(3), what(n));
     tell(&mut h, Event::Others((0..30).map(|n| long(n).unwrap()).collect()));
     picture(&mut h, "unusual-apps");
 }
@@ -803,27 +804,31 @@ fn the_menus_have_everything_and_do_it() {
     }
 }
 
-/// Services without an app of their own: in sight when they are used, and always on offer.
+/// Websites from before 0.8: who has copies keeps them, and nobody is offered new ones.
 #[test]
-fn a_service_opens_in_a_window_of_a_browser() {
+fn copies_of_websites_stay_and_there_are_no_new_ones() {
     let mut list = accounts();
     list.push(account(6, "web-grok", "Grok 2", ProfileColor::Pink, ProfileIcon::Letter));
     let mut snap = snapshot(list);
-    for app in ADAPTERS.iter().filter(|a| a.web.is_some()) {
-        snap.installed.push(Installed::example(app.id, None));
-    }
-    let mut h = harness(App::preview(snap, states(&[1], 6), &[]), NORMAL);
-    assert!(by_id(&h, "app.web-grok").is_some() && by_id(&h, "app.web-deepseek").is_none());
-    act(&mut h, Action::ShowApp(Some("web-grok".into())));
-    h.get_by_label("Open new copy of Grok");
-    assert!(by_id(&h, "strip.normal").is_none(), "it has no normal app");
+    snap.installed.push(Installed::example("web-grok", None));
+    let mut h = harness(App::preview(snap, states(&[1], 6), &[]), TALL);
+    act(&mut h, Action::ShowSection(Section::Home));
+    assert!(by_id(&h, "app.web-grok").is_some() && by_id(&h, "card.web-grok").is_some());
+    assert!(by_id(&h, "card.web-deepseek").is_none() && by_id(&h, "new.web-grok").is_none());
+    picture(&mut h, "old-website");
+    click_id(&mut h, "card.show.web-grok");
+    assert!(has(&h, "Grok 2") && by_id(&h, "new.web-grok").is_none() && by_id(&h, "strip.normal").is_none());
     picture(&mut h, "service");
     act(&mut h, Action::AskNew);
     h.run_steps(3);
     picture(&mut h, "new-all");
-    click_id(&mut h, "new.app.web-deepseek");
-    click_id(&mut h, "new.go");
-    assert_eq!(sent(&h, "create"), 1);
+    assert!(by_id(&h, "new.app.web-grok").is_none() && by_id(&h, "new.go").is_some(), "another app is chosen");
+    act(&mut h, Action::Open(vec![id(6)]));
+    assert_eq!(sent(&h, "open"), 1);
+
+    // Without copies nothing of them is left.
+    let h = harness(App::preview(snapshot(accounts()), states(&[], 5), &[]), TALL);
+    assert!(adapter::OLD_SITES.iter().all(|a| by_id(&h, &format!("card.{}", a.id)).is_none()));
 }
 
 #[test]
@@ -833,7 +838,7 @@ fn says_what_to_do_when_nothing_is_installed_or_readable() {
     let mut h = harness(App::preview(snap, HashMap::new(), &[]), NORMAL);
     // The official app has to be there first, and only its maker has it.
     act(&mut h, Action::ShowSection(Section::Home));
-    assert!(has(&h, "Get the official app: Claude") && has(&h, "Needs Chrome or Edge"));
+    assert!(has(&h, "Get the official app: Claude") && has(&h, "Get the official app: Kimi"));
     assert!(by_id(&h, "new.claude-desktop").is_none());
     picture(&mut h, "none");
     act(&mut h, Action::ShowApp(Some("claude-desktop".into())));
@@ -1788,7 +1793,7 @@ fn a_notice_goes_with_its_x() {
     assert!(has(&h, words), "opened again, it is about a new window");
 }
 
-/// A website or an app that is not among the supported ones.
+/// An app that is not among the supported ones.
 #[test]
 fn another_app_can_be_added() {
     let mut h = harness(App::preview(snapshot(accounts()), states(&[], 5), &[]), TALL);
@@ -1800,17 +1805,13 @@ fn another_app_can_be_added() {
     };
     tell(&mut h, Event::Others(vec![app("Some Assistant", "a.b"), app("Studio", "c.d")]));
     picture(&mut h, "add-app");
-    click(&mut h, "Address of the website");
-    h.get_by_label("Address of the website").type_text("http://chat.example.com");
-    h.run_steps(4);
-    click_id(&mut h, "site.add");
-    assert!(has(&h, "Only addresses with https:// can be added.") && sent(&h, "add") == 0);
+    assert!(!has(&h, "Address of the website"), "only desktop apps");
     click(&mut h, "Add Some Assistant");
     assert_eq!(sent(&h, "add"), 1);
-    let added = Added::site("chat.example.com", "Example").unwrap();
+    let added = app("Some Assistant", "a.b");
     let mut snap = snapshot(accounts());
     snap.metadata.added = vec![added.clone()];
-    snap.installed.push(Installed { adapter: added.adapter(), ..Installed::example("web-grok", None) });
+    snap.installed.push(Installed { adapter: added.adapter(), ..Installed::example("vs-code", None) });
     tell(&mut h, Event::Loaded(Ok(Box::new(snap))));
     tell(&mut h, Event::AppAdded(Ok(added.adapter())));
     assert!(!has(&h, "Add another app") && has(&h, "Open new copy") && has(&h, "Take it off the list"));

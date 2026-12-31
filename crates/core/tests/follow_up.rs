@@ -615,16 +615,20 @@ fn parallel_backup_fallback_requires_review_before_batch() {
     assert_ne!(sound(&e).profile(a.id).unwrap().sign_in, SignIn::Confirmed);
 }
 
-/// An added website is in the list of apps, can have copies, and stays as long as it has some.
+/// An added app is in the list of apps, can have copies, and stays as long as it has some.
 #[test]
 fn an_added_app_stays_as_long_as_it_has_copies() {
+    use runapart_core::added::{Added, What};
     let tmp = tempfile::tempdir().unwrap();
     let engine = Engine::new(DataRoot::open(tmp.path().join("data")).unwrap());
-    let new = runapart_core::added::Added::site("chat.example.com", "Example").unwrap();
-    let app = engine.add_app(new.clone()).unwrap();
-    let again = runapart_core::added::Added::site("https://chat.example.com/", "Other name").unwrap();
-    assert_eq!(engine.add_app(again).unwrap().id, app.id, "the same address is there once");
-    assert!(engine.add_app(runapart_core::added::Added::site("www.genspark.ai", "G").unwrap()).is_err());
+    let mac = |name: &str, bundle: &str| {
+        Added::new(name, What::MacApp { bundle: bundle.into(), team: "T".into(), editor: false }).unwrap()
+    };
+    let app = engine.add_app(mac("Example", "org.example.app")).unwrap();
+    assert_eq!(engine.add_app(mac("Other name", "org.example.app")).unwrap().id, app.id, "the same app is there once");
+    assert!(engine.add_app(mac("Poe", "com.quora.poe.electron")).is_err(), "it is supported");
+    let site = What::Site { address: "https://chat.example.com/".into() };
+    assert!(engine.add_app(Added::new("Site", site).unwrap()).is_err(), "only desktop apps");
     let copy = engine.create_next(app.id).unwrap();
     assert_eq!(copy.label, "Example 2");
     assert!(engine.take_app_away(app.id).is_err());

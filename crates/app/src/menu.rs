@@ -92,7 +92,7 @@ impl App {
     fn file(&self) -> Vec<Item> {
         let usable = self.snap.iter().flat_map(|s| &s.installed).filter(|i| i.problem.is_none());
         let new: Vec<Item> = usable
-            .filter(|i| i.adapter.web.is_none() || !self.accounts_of(i.adapter.id).is_empty())
+            .filter(|i| i.adapter.web.is_none())
             .map(|i| i.adapter)
             .map(|a| Step::new(format!("bar.new.{}", a.id), a.short_name(), Action::NewOne(a.id)).item())
             .collect();
@@ -226,7 +226,7 @@ impl App {
         }
         let missing: Vec<Item> = adapter::ADAPTERS
             .iter()
-            .filter(|a| a.web.is_none() && self.installed(a.id).is_none())
+            .filter(|a| self.installed(a.id).is_none())
             .map(|a| Step::new(format!("bar.get.{}", a.id), a.short_name(), Action::OpenLink(a.get_it())).item())
             .collect();
         items.push(Item::Line);

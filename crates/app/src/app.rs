@@ -222,9 +222,8 @@ pub enum Action {
     Dismiss(Uuid),
     /// Takes a notice off the screen, by what it is about.
     Hide(String),
-    /// An app or a website beside the supported ones.
+    /// An app beside the supported ones.
     AddApp(Added),
-    AddSite,
     TakeAppAway(&'static str),
     StartAfresh(Uuid),
     AskReset(Uuid),
@@ -295,8 +294,6 @@ pub struct App {
     pub(crate) apps_open: bool,
     /// Apps on this computer that could be added. `None` until they were looked for.
     pub(crate) others: Option<Vec<Added>>,
-    /// What is typed for a website: its address, its name, and what is wrong with it.
-    pub(crate) site: (String, String, Option<String>),
     /// Notices that were taken off the screen.
     hidden: HashSet<String>,
     /// Closed because they should go for good.
@@ -802,11 +799,10 @@ impl App {
             }
             Event::Others(found) => self.others = Some(found),
             Event::AppAdded(Ok(app)) => {
-                (self.apps_open, self.site) = (false, Default::default());
+                self.apps_open = false;
                 self.say(Tone::Good, format!("{} is on your home screen now.", app.name));
                 self.actions.push_back(Action::ShowApp(Some(app.id.to_owned())));
             }
-            Event::AppAdded(Err(e)) if self.apps_open => self.site.2 = Some(e.to_string()),
             Event::AppAdded(Err(e)) => self.say(Tone::Bad, e.to_string()),
             Event::Size(id, bytes) => {
                 self.remove.iter_mut().filter(|d| d.id == id).for_each(|d| d.bytes = Some(bytes));
@@ -880,8 +876,10 @@ impl App {
 
     /// The app that is chosen, or the first one that works, and one copy.
     pub(crate) fn first_choice(&self) -> Option<NewDialog> {
-        let first = self.snap.as_ref()?.installed.iter().find(|i| i.problem.is_none());
-        let app = self.app.clone().or(first.map(|i| i.adapter.id.to_owned()));
+        let first = self.snap.as_ref()?.installed.iter().find(|i| i.problem.is_none() && i.adapter.web.is_none());
+        // Not of a website from before: there are no new copies of those.
+        let here = self.app.clone().filter(|a| adapter::get(a).is_some_and(|a| a.web.is_none()));
+        let app = here.or(first.map(|i| i.adapter.id.to_owned()));
         self.choice_of(app.as_deref().unwrap_or(ADAPTERS[0].id))
     }
 
@@ -1075,17 +1073,10 @@ impl App {
             Action::OpenLink(url) => self.link = Some(url),
             Action::AskNew => self.new = self.first_choice(),
             Action::AskApps => {
-                (self.apps_open, self.site) = (true, Default::default());
+                self.apps_open = true;
                 self.job("others", Jobs::others);
             }
             Action::AddApp(app) => drop(self.job("add", |j, op| j.add_app(op, app))),
-            Action::AddSite => match Added::site(&self.site.0, &self.site.1) {
-                Ok(site) => {
-                    self.site.2 = None;
-                    self.job("add", |j, op| j.add_app(op, site));
-                }
-                Err(e) => self.site.2 = Some(e.to_string()),
-            },
             Action::TakeAppAway(id) => {
                 self.actions.push_back(Action::ShowSection(Section::Home));
                 self.job("take away", |j, op| {
