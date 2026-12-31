@@ -21,7 +21,7 @@
 
 - Tested on Windows Server 2025. Windows 10 and 11 should work the same, but that was not seen.
 - Windows does not always let a program bring another window forward. RunApart then says so, and the taskbar button blinks.
-- An app that keeps running in the notification area has to be quit there, or ended in RunApart.
+- An app that you close by its own X may keep running in the notification area. Quit it there, or use the X in RunApart, which ends it.
 
 ## macOS
 

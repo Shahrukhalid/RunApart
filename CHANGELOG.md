@@ -8,7 +8,7 @@
 
 **Running now**, at the top of the home screen: every open window with one click to show it and an X to close it. **Close all** is on the page Running. A profile that is closed has a bin beside **Open**, and **Close and remove** does both in one go.
 
-**Closing keeps the login**, in RunApart or in the app itself, like you are used to. RunApart notices at once when you come back to it.
+**Closing keeps the login**, in RunApart or in the app itself, like you are used to. The X in RunApart also ends apps that would otherwise go on in the notification area of Windows. RunApart notices at once when you come back to it.
 
 Also:
 

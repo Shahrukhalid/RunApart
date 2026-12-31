@@ -729,6 +729,16 @@ impl Engine {
         })
     }
 
+    /// Closes a copy for good, as its own Quit does. On Windows some apps only put their window away and
+    /// go on in the notification area. Without a window nothing in there is waiting for an answer, so
+    /// what is left is ended. The login is in the folder and stays.
+    pub fn quit(&self, id: Uuid) -> Result<Closed> {
+        match self.close(id)? {
+            Closed::Background => self.end(id).map(|()| Closed::Gone),
+            other => Ok(other),
+        }
+    }
+
     /// Ends a copy whatever it is doing. Only after the person confirmed that.
     pub fn end(&self, id: Uuid) -> Result<()> {
         let Some((proc, profile)) = self.running(id)? else { return Ok(()) };

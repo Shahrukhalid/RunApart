@@ -384,7 +384,7 @@ impl Jobs {
 
     pub fn close(&self, op: u64, id: Uuid) {
         self.run(op, move |engine, reply| {
-            let result = engine.close(id);
+            let result = engine.quit(id);
             reply.look(engine);
             reply.tell(Event::Closed(id, result));
         });
