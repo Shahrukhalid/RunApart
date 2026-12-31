@@ -14,36 +14,63 @@ use crate::parts::{self, Tone};
 use crate::queue::{Line, Pause};
 use crate::theme::{self, colors, space};
 
+/// Where an app stands on the home screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Group {
+    Desktop,
+    Web,
+    Missing,
+}
+
 /// An app as the bar and the cards show it.
 pub(crate) struct Entry {
     pub id: String,
     pub name: String,
     pub works: bool,
     pub count: usize,
+    pub group: Group,
 }
 
 impl App {
-    /// Every installed app, and those that are gone but still have profiles.
-    pub(crate) fn entries(&self) -> Vec<Entry> {
+    /// Every app that copies can be made of, and those whose app is unknown but that still have some.
+    pub(crate) fn all_entries(&self) -> Vec<Entry> {
         let Some(snap) = &self.snap else { return Vec::new() };
         let count = |id: &str| snap.metadata.profiles.iter().filter(|p| p.app == id).count();
         let mut entries: Vec<Entry> = Vec::new();
-        // Every browser could show all of the services, so only those in use are listed.
-        for i in snap.installed.iter().filter(|i| i.adapter.web.is_none() || count(i.adapter.id) > 0) {
+        for a in self.adapters() {
+            let (here, count) = (self.installed(a.id), count(a.id));
             entries.push(Entry {
-                id: i.adapter.id.to_owned(),
-                name: i.adapter.short_name().to_owned(),
-                works: i.problem.is_none(),
-                count: count(i.adapter.id),
+                id: a.id.to_owned(),
+                name: a.short_name().to_owned(),
+                works: here.is_some_and(|i| i.problem.is_none()),
+                count,
+                group: match here {
+                    _ if a.web.is_some() => Group::Web,
+                    None if count == 0 && !a.is_added() => Group::Missing,
+                    _ => Group::Desktop,
+                },
             });
         }
         for p in &snap.metadata.profiles {
             if !entries.iter().any(|e| e.id == p.app) {
-                let name = short_name(p).to_owned();
-                entries.push(Entry { id: p.app.clone(), name, works: false, count: count(&p.app) });
+                let (name, count) = (short_name(p).to_owned(), count(&p.app));
+                entries.push(Entry { id: p.app.clone(), name, works: false, count, group: Group::Desktop });
             }
         }
         entries
+    }
+
+    /// Only what is here or in use, for the bar.
+    pub(crate) fn entries(&self) -> Vec<Entry> {
+        let mut entries = self.all_entries();
+        entries.retain(|e| e.group == Group::Desktop || e.count > 0 || runapart_core::added::is_added(&e.id));
+        entries
+    }
+
+    /// Copies that are open, in the order of the list.
+    pub(crate) fn running(&self) -> Vec<uuid::Uuid> {
+        let all = self.snap.iter().flat_map(|s| &s.metadata.profiles);
+        all.map(|p| p.id).filter(|id| self.is_open(*id)).collect()
     }
 
     /// The apps as the person always uses them. On a Mac their own icons only bring forward whatever
@@ -105,9 +132,6 @@ impl App {
             return self.away_list(ui);
         }
         let searching = !self.search.trim().is_empty();
-        if total == 0 && self.app.is_none() && self.entries().is_empty() {
-            return self.first_steps(ui);
-        }
         if self.app.is_some() && !searching {
             self.app_strip(ui);
         }
@@ -121,8 +145,20 @@ impl App {
                 ui.add_space(space::S);
             } else {
                 self.summary(ui, total);
+                self.running_now(ui);
             }
-            return self.app_cards(ui);
+            return self.app_cards(ui, "");
+        }
+        // Apps are found by their name too, not only copies.
+        if self.section == Section::Home && self.app.is_none() {
+            let words = self.search.trim().to_lowercase();
+            if self.all_entries().iter().any(|e| e.name.to_lowercase().contains(&words)) {
+                self.app_cards(ui, &words);
+                if !self.snap.iter().flat_map(|s| &s.metadata.profiles).any(|p| self.wanted(p)) {
+                    return;
+                }
+                ui.add_space(space::S);
+            }
         }
         if total > 0 {
             self.summary(ui, total);
@@ -137,6 +173,22 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.section != Section::Home || self.app.is_some() {
                     self.order_menu(ui);
+                }
+                if self.section == Section::Home && self.app.is_none() {
+                    let add = parts::quiet(ui, format!("{}  Add app", ph::PLUS));
+                    parts::name(&add, Role::Button, "Add another app");
+                    parts::tag(&add, "home.add");
+                    if add.clicked() {
+                        self.actions.push_back(Action::AskApps);
+                    }
+                }
+                let running = self.running();
+                if self.section == Section::Running && running.len() > 1 {
+                    let button = parts::secondary(ui, true, "Close all");
+                    parts::tag(&button, "close-all");
+                    if button.on_hover_text("Closes every window here. The logins are kept.").clicked() {
+                        self.actions.push_back(Action::CloseAll(running));
+                    }
                 }
                 let ready =
                     if matches!(self.section, Section::Home | Section::All) { self.ready_here() } else { Vec::new() };
@@ -197,29 +249,6 @@ impl App {
         ready
     }
 
-    /// With nothing set up yet, the first step is right here.
-    fn first_steps(&mut self, ui: &mut Ui) {
-        ui.add_space(space::S);
-        ui.vertical_centered(|ui| {
-            ui.set_max_width(560.0);
-            ui.add(Label::new(theme::text("Several accounts, side by side", theme::section())).wrap());
-            let words = "Choose an app and how many copies you want. Each has its own window and its own login.";
-            parts::muted(ui, words);
-            ui.add_space(space::M);
-            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                let mut new = self.first.take().or_else(|| self.first_choice());
-                if let Some(form) = &mut new
-                    && self.new_form(ui, form, 360.0)
-                    && let Some(id) = self.installed(&form.app).map(|i| i.adapter.id)
-                {
-                    self.counts.insert(id, form.count.clone());
-                    self.actions.push_back(Action::New(id));
-                }
-                self.first = new;
-            });
-        });
-    }
-
     /// For one app: how many new copies, and the normal app.
     fn app_strip(&mut self, ui: &mut Ui) {
         let Some(chosen) = self.app.as_deref().and_then(adapter::get) else { return };
@@ -232,6 +261,17 @@ impl App {
             return;
         };
         let (id, name) = (app.adapter.id, app.adapter.name);
+        if app.adapter.is_added() && self.accounts_of(id).is_empty() {
+            ui.horizontal(|ui| {
+                parts::muted(ui, "You added this app.");
+                let away = parts::quiet(ui, "Take it off the list");
+                parts::tag(&away, "take-away");
+                if away.clicked() {
+                    self.actions.push_back(Action::TakeAppAway(id));
+                }
+            });
+            ui.add_space(space::XS);
+        }
         if let Some(problem) = &app.problem {
             parts::note(ui, Tone::Warn, problem);
             ui.add_space(space::S);
@@ -301,19 +341,23 @@ impl App {
             }
             let (id, name, count) = (app.id, app.short_name(), self.to_review(app.id).len());
             // One alone says it in its own row.
-            if count < 2 || self.queue.line(id).is_some() {
+            let notice = format!("review {id}");
+            if count < 2 || self.queue.line(id).is_some() || self.is_hidden(&notice) {
                 continue;
             }
             let words = format!(
                 "{name} or your system changed. Look at your {count} {name} profiles once more: they open one after another, and you say whether the account is right. After that they can open together again."
             );
-            parts::note_with(ui, Tone::Warn, &words, |ui| {
+            let hide = parts::note_closable(ui, Tone::Warn, &words, "review.close", |ui| {
                 let button = parts::secondary(ui, true, "Look at them now");
                 parts::tag(&button, format!("review.{id}"));
                 if button.clicked() {
                     self.actions.push_back(Action::Review(id));
                 }
             });
+            if hide {
+                self.actions.push_back(Action::Hide(notice));
+            }
             ui.add_space(space::S);
         }
     }
@@ -325,16 +369,16 @@ impl App {
                 human_size(free),
                 parts::count_copies(ids.len())
             );
-            parts::note_with(ui, Tone::Warn, &words, |ui| {
+            let hide = parts::note_closable(ui, Tone::Warn, &words, "held.close", |ui| {
                 let anyway = parts::secondary(ui, true, "Open them anyway");
                 parts::tag(&anyway, "held.open");
                 if anyway.clicked() {
                     self.actions.push_back(Action::OpenHeld);
                 }
-                if parts::quiet(ui, "Leave them closed").clicked() {
-                    self.actions.push_back(Action::ForgetHeld);
-                }
             });
+            if hide {
+                self.actions.push_back(Action::ForgetHeld);
+            }
             ui.add_space(space::S);
         }
         let mut news = Vec::new();
@@ -364,14 +408,14 @@ impl App {
                 ui.add_space(space::S);
                 continue;
             }
-            parts::note_with(ui, Tone::Warn, words, |ui| {
-                if parts::secondary(ui, true, "Got it").clicked() {
-                    self.actions.push_back(Action::NoticesSeen);
-                }
+            let hide = parts::note_closable(ui, Tone::Warn, words, "notices.close", |ui| {
                 if archived + mixed > 0 && self.section != Section::Away && parts::quiet(ui, "Show them").clicked() {
                     self.actions.push_back(Action::ShowSection(Section::Away));
                 }
             });
+            if hide {
+                self.actions.push_back(Action::NoticesSeen);
+            }
             ui.add_space(space::S);
         }
     }
@@ -413,10 +457,15 @@ impl App {
             (None, Some(_)) if again => (format!("Look at {label}, then the next one opens. {wait} waiting."), false),
             (None, Some(_)) => (format!("Sign in to {label}, then the next one opens. {wait} waiting."), false),
         };
-        parts::note_with(
+        let notice = format!("line {app} {}", line.waiting.len());
+        if self.is_hidden(&notice) {
+            return;
+        }
+        let hide = parts::note_closable(
             ui,
             if stuck { Tone::Warn } else { Tone::Info },
             &if words.contains(name) { words } else { format!("{name}: {words}") },
+            "line.close",
             |ui| {
                 if stuck {
                     let next = parts::secondary(ui, true, "Open the next one");
@@ -434,6 +483,9 @@ impl App {
                 }
             },
         );
+        if hide {
+            self.actions.push_back(Action::Hide(notice));
+        }
     }
 
     /// The copy that keeps the others waiting.

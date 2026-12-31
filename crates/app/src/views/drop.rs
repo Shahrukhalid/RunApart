@@ -48,9 +48,10 @@ impl App {
             return;
         }
         let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let words = match known(&name) {
-            Some(app) => app.missing(),
-            None => format!("RunApart does not support {name} yet. You can ask for it under Add app."),
+        let words = match (known(&name), runapart_core::platform::other_at(&full)) {
+            (Some(app), _) => app.missing(),
+            (None, Some(other)) => return self.actions.push_back(Action::AddApp(other)),
+            _ => format!("{name} cannot keep its data in another folder, so copies of it would share one login."),
         };
         self.say(Tone::Info, words);
     }

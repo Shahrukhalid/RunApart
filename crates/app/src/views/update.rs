@@ -26,7 +26,7 @@ impl App {
             Step::Ready(offer) => format!("RunApart {} is downloaded and checked.", offer.version),
             _ => return,
         };
-        parts::note_with(ui, Tone::Info, &words, |ui| {
+        let hide = parts::note_closable(ui, Tone::Info, &words, "update.close", |ui| {
             let look = parts::secondary(ui, true, "See what is new");
             parts::tag(&look, "update.show");
             if look.clicked() {
@@ -36,6 +36,9 @@ impl App {
                 self.wish(Wish::Later);
             }
         });
+        if hide {
+            self.wish(Wish::Later);
+        }
         ui.add_space(space::S);
     }
 

@@ -22,6 +22,8 @@ pub enum Place {
     ProgramFiles(&'static str),
     /// Where Edge is, also on a 64-bit Windows.
     ProgramFilesX86(&'static str),
+    /// Where an app was that the person added.
+    Exact(&'static str),
     /// Installed from the Microsoft Store. The family name contains a code made from the maker's
     /// certificate, so another maker cannot use it.
     Package {
@@ -38,16 +40,23 @@ pub struct WindowsMatch {
     pub places: &'static [Place],
 }
 
+impl Place {
+    /// How its program is called, where that says something.
+    pub fn file_name(&self) -> Option<&'static str> {
+        match self {
+            Self::LocalAppData(rest) | Self::ProgramFiles(rest) | Self::ProgramFilesX86(rest) | Self::Exact(rest) => {
+                rest.rsplit('\\').next()
+            }
+            Self::Package { .. } => None,
+        }
+    }
+}
+
 impl WindowsMatch {
     /// Whether a program has the name that this maker gives it.
     fn is_at(&self, program: &Path) -> bool {
         let name = program.file_name().unwrap_or_default().to_string_lossy();
-        self.places.iter().any(|place| match place {
-            Place::LocalAppData(rest) | Place::ProgramFiles(rest) | Place::ProgramFilesX86(rest) => {
-                rest.rsplit('\\').next().is_some_and(|n| n.eq_ignore_ascii_case(&name))
-            }
-            Place::Package { .. } => false,
-        })
+        self.places.iter().any(|place| place.file_name().is_some_and(|n| n.eq_ignore_ascii_case(&name)))
     }
 }
 
@@ -417,7 +426,7 @@ const BROWSERS_WINDOWS: &[WindowsMatch] = &[
     },
 ];
 
-const fn web(
+pub(crate) const fn web(
     id: &'static str,
     name: &'static str,
     address: &'static str,
@@ -467,7 +476,7 @@ pub fn of_link(link: &str) -> Option<&'static Adapter> {
 }
 
 pub fn get(id: &str) -> Option<&'static Adapter> {
-    ADAPTERS.iter().find(|a| a.id == id)
+    ADAPTERS.iter().find(|a| a.id == id).or_else(|| crate::added::get(id))
 }
 
 /// Exactly what will be started.
@@ -544,12 +553,19 @@ impl Adapter {
                 "{} opens in a browser window of its own. You need Google Chrome, Microsoft Edge or Brave first.",
                 self.name
             )
+        } else if self.is_added() {
+            format!("{} is not where it was when you added it. Install it again, or add it once more.", self.name)
         } else {
             format!(
                 "You need to download the official {} desktop app first. Install it, and it is ready here.",
                 self.short_name()
             )
         }
+    }
+
+    /// By the person, and not one that RunApart brings.
+    pub fn is_added(&self) -> bool {
+        crate::added::is_added(self.id)
     }
 
     /// Where to get that.

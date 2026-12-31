@@ -1,7 +1,7 @@
 use crate::symbols as ph;
 use eframe::egui::text::CCursorRange;
 use eframe::egui::{self, Context, Key, Margin, Role, TextEdit, vec2};
-use runapart_core::adapter::{self, ADAPTERS, Adapter};
+use runapart_core::adapter::{self, Adapter};
 use runapart_core::engine::{Goes, Installed, human_size};
 use runapart_core::links;
 use runapart_core::model::Profile;
@@ -16,9 +16,6 @@ use crate::theme::{self, colors, space};
 fn width(ctx: &Context) -> f32 {
     390.0_f32.min(ctx.content_rect().width() - 80.0)
 }
-
-/// What is known about nearly every app so far.
-const IN_TESTING: &str = "Separate copies start, and each was seen using its own folder. Nobody has tried it with two real accounts for us yet, so look at the account in each window.";
 
 impl App {
     pub(crate) fn dialogs(&mut self, ctx: &Context) {
@@ -123,7 +120,7 @@ impl App {
 
     /// Every supported app: those that are here first, and services without an app of their own apart.
     fn all_apps(&self) -> [(&'static str, Vec<&'static Adapter>); 2] {
-        let (mut own, web): (Vec<&Adapter>, Vec<&Adapter>) = ADAPTERS.iter().partition(|a| a.web.is_none());
+        let (mut own, web): (Vec<&Adapter>, Vec<&Adapter>) = self.adapters().into_iter().partition(|a| a.web.is_none());
         own.sort_by_key(|a| self.installed(a.id).is_none());
         [("Desktop apps", own), ("In a browser window of their own", web)]
     }
@@ -148,80 +145,104 @@ impl App {
         }
     }
 
-    /// What works with RunApart, and what of it is here.
+    /// What is not among the supported ones: a website, or another app on this computer.
     fn apps_dialog(&mut self, ctx: &Context) {
         if !self.apps_open {
             return;
         }
         let mut close = false;
-        let mut chosen = None;
         let modal = dialog(ctx, "apps").show(ctx, |ui| {
             ui.set_width(width(ctx));
-            ui.label(theme::text("Add app", theme::section()));
-            parts::muted(ui, "Choose an app for a new profile. RunApart opens the official app that you installed.");
-            ui.add_space(space::S);
-            let most = (ctx.content_rect().height() - 190.0).clamp(100.0, 420.0);
-            egui::ScrollArea::vertical().id_salt("all apps").max_height(most).show(ui, |ui| {
-                for (title, apps) in self.all_apps() {
-                    parts::small(ui, title);
-                    for app in apps {
-                        let art = self.art_of(app.id);
-                        let (state, why) = self.state_of_app(app);
-                        ui.horizontal(|ui| {
-                            ui.set_height(34.0);
-                            parts::app_icon(ui, art, app.name, 22.0);
-                            ui.add_space(space::XS);
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.add_space(12.0);
-                                let add = parts::secondary(ui, true, "Add");
-                                parts::name(&add, Role::Button, &format!("Add {}. {state}", app.name));
-                                parts::tag(&add, format!("add.{}", app.id));
-                                if add.clicked() {
-                                    chosen = Some(app.id);
-                                }
-                                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                    ui.vertical(|ui| {
-                                        ui.spacing_mut().item_spacing.y = 1.0;
-                                        ui.add_space(4.0);
-                                        ui.add(egui::Label::new(app.name).truncate());
-                                        let small = egui::RichText::new(state).small().color(colors().muted);
-                                        ui.add(egui::Label::new(small).truncate()).on_hover_text(why);
-                                    });
-                                });
-                            });
-                        });
-                    }
-                    ui.add_space(space::S);
-                }
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    close = parts::icon_button(ui, ph::X, "Close").clicked();
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.label(theme::text("Add another app", theme::section()));
+                    });
+                });
             });
+            ui.add_space(space::XS);
+            ui.label(theme::text("A website", theme::strong()));
+            parts::small(ui, "Any service with a login. Each copy opens in a browser window of its own.");
+            ui.add_space(space::XS);
+            self.site_form(ui);
+            ui.add_space(space::M);
+            ui.label(theme::text("An app on this computer", theme::strong()));
+            parts::small(ui, "Only apps that can keep their data in another folder are listed. You can also drag one onto the window.");
+            ui.add_space(space::XS);
+            let most = (ctx.content_rect().height() - 330.0).clamp(80.0, 280.0);
+            egui::ScrollArea::vertical().id_salt("other apps").max_height(most).show(ui, |ui| self.other_apps(ui));
             dialog_buttons(ui, |ui| {
-                close = parts::primary(ui, true, "Done").clicked();
-                if parts::sized(ui, true, "Look again", vec2(0.0, 26.0)).clicked() {
-                    self.actions.push_back(Action::LookAgain);
-                }
                 if parts::quiet(ui, "Request an app").clicked() {
                     self.actions.push_back(Action::OpenLink(links::REQUEST_APP));
                 }
             });
         });
-        if let Some(app) = chosen {
-            (self.apps_open, self.new) = (false, self.choice_of(app));
-        } else if close || modal.should_close() {
+        if close || modal.should_close() {
             self.apps_open = false;
         }
     }
 
-    /// In a few words, and in full.
-    fn state_of_app(&self, app: &Adapter) -> (&'static str, String) {
-        match self.installed(app.id) {
-            Some(Installed { problem: Some(why), .. }) => ("Needs review", why.clone()),
-            None if app.web.is_some() => ("Needs Chrome, Edge or Brave", app.missing()),
-            None => ("Not installed", app.missing()),
-            Some(_) if app.web.is_some() => ("Opens in a browser window", app.shared.to_owned()),
-            Some(_) => match app.accounts_tried {
-                Some(date) => ("Works with several accounts", format!("Tried with several accounts on {date}.")),
-                None => ("Installed", IN_TESTING.to_owned()),
-            },
+    fn site_form(&mut self, ui: &mut egui::Ui) {
+        let mut go = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let free = ui.available_width() - 58.0;
+            let mut field = |ui: &mut egui::Ui, text: &mut String, hint: &str, name: &str, tag: &str, wide: f32| {
+                let edit = TextEdit::singleline(text)
+                    .font(theme::font(12.5, egui::FontFamily::Proportional))
+                    .hint_text(hint)
+                    .char_limit(500)
+                    .desired_width(wide)
+                    .margin(Margin::symmetric(9, 6))
+                    .show(ui);
+                let field = edit.response.response.clone();
+                parts::name(&field, Role::TextInput, name);
+                parts::tag(&field, tag);
+                go |= field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            };
+            let (address, name, _) = &mut self.site;
+            field(ui, address, "chat.example.com", "Address of the website", "site.address", free * 0.6);
+            field(ui, name, "Name", "Name of the website, if you like", "site.name", free * 0.4 - 6.0);
+            let add = parts::primary(ui, !self.site.0.trim().is_empty(), "Add");
+            parts::tag(&add, "site.add");
+            go |= add.clicked();
+        });
+        if let Some(problem) = &self.site.2 {
+            ui.add(egui::Label::new(egui::RichText::new(problem).small().color(colors().warning)).wrap());
+        }
+        if go {
+            self.actions.push_back(Action::AddSite);
+        }
+    }
+
+    fn other_apps(&mut self, ui: &mut egui::Ui) {
+        let Some(others) = self.others.clone() else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                parts::muted(ui, "Looking for apps");
+            });
+            return;
+        };
+        if others.is_empty() {
+            parts::muted(ui, "No other app here can be used that way.");
+        }
+        for (n, app) in others.into_iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.set_height(30.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(12.0);
+                    let add = parts::secondary(ui, true, "Add");
+                    parts::name(&add, Role::Button, &format!("Add {}", app.name));
+                    parts::tag(&add, format!("other.{n}"));
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(egui::Label::new(&app.name).truncate());
+                    });
+                    if add.clicked() {
+                        self.actions.push_back(Action::AddApp(app));
+                    }
+                });
+            });
         }
     }
 

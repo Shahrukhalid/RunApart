@@ -8,5 +8,4 @@ pub const REQUEST_APP: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new
 pub const PROBLEM: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new?template=problem.yml");
 pub const LICENCE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/LICENSE");
 pub const COMPANY: &str = "https://nexonictechnologies.com";
-pub const DEVELOPER: &str = "https://shahrukhalid.com";
 pub const ORGANISATION: &str = "https://github.com/nexonic-technologies";

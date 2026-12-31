@@ -43,6 +43,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, PWSTR};
 
 use crate::adapter::{Adapter, LaunchPlan, Place};
+use crate::added::{Added, What};
 use crate::error::{Error, Result};
 use crate::model::{AppIdentity, Packaging};
 
@@ -93,6 +94,11 @@ fn find(places: &[Place]) -> Option<AppIdentity> {
             Place::LocalAppData(rest) => file(&FOLDERID_LocalAppData, rest),
             Place::ProgramFiles(rest) => file(&FOLDERID_ProgramFiles, rest),
             Place::ProgramFilesX86(rest) => file(&FOLDERID_ProgramFilesX86, rest),
+            Place::Exact(path) => {
+                let usual = PathBuf::from(path);
+                let program = newest_version(&usual).unwrap_or(usual);
+                program.is_file().then(|| (program.clone(), program, Packaging::WindowsExe, None))
+            }
             Place::Package { family, program, alias } => {
                 let (folder, version) = package(family)?;
                 // Started through its alias, the copy stays a full Store app.
@@ -116,6 +122,59 @@ fn find(places: &[Place]) -> Option<AppIdentity> {
         starter,
         packaging,
     })
+}
+
+/// Every app here that a person could add: those built on Electron, in the places where installers
+/// put them.
+pub fn others() -> Vec<Added> {
+    let local = known_folder(&FOLDERID_LocalAppData);
+    let mut roots = vec![known_folder(&FOLDERID_ProgramFiles), local.as_ref().map(|l| l.join("Programs")), local];
+    let folders = roots.drain(..).flatten().flat_map(|r| std::fs::read_dir(r).into_iter().flatten().flatten());
+    folders.filter_map(|f| other_in(&f.path())).collect()
+}
+
+/// The same for one app, from its program.
+pub fn other_at(program: &Path) -> Option<Added> {
+    let folder = program.parent()?;
+    let version = folder.file_name().is_some_and(|n| n.to_string_lossy().starts_with("app-"));
+    other_in(if version { folder.parent()? } else { folder })
+}
+
+/// The program is the large one. Beside it are only helpers and what uninstalls it.
+fn other_in(folder: &Path) -> Option<Added> {
+    let is_app = |f: &Path| {
+        let resources = f.join("resources");
+        resources.join("app.asar").is_file() || resources.join("app").join("package.json").is_file()
+    };
+    let inside = || {
+        let all = std::fs::read_dir(folder).ok()?.flatten().map(|e| e.path());
+        all.filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("app-")) && is_app(p)).max()
+    };
+    let at = if is_app(folder) { folder.to_owned() } else { inside()? };
+    let programs = std::fs::read_dir(&at).ok()?.flatten().filter(|e| {
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        name.ends_with(".exe") && !name.contains("uninstall") && !name.contains("update")
+    });
+    let (size, found) = programs.filter_map(|e| Some((e.metadata().ok()?.len(), e.path()))).max()?;
+    if size < 40_000_000 {
+        return None;
+    }
+    let info = VersionInfo::read(&found);
+    let name = info.as_ref().and_then(|v| v.text("ProductName")).filter(|n| !n.trim().is_empty());
+    let name = name.unwrap_or_else(|| found.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+    // Beside the folders of its versions, where it stays after an update.
+    let program = folder.join(found.file_name()?);
+    let identity = AppIdentity {
+        version: String::new(),
+        identifier: String::new(),
+        signer: None,
+        path: found.clone(),
+        executable: found.clone(),
+        starter: found.clone(),
+        packaging: Packaging::WindowsExe,
+    };
+    let editor = at.join("resources").join("app").join("product.json").is_file();
+    Added::new(&name, What::WindowsApp { program, signer: signer(&identity), editor }).ok()
 }
 
 /// Folder and version of an installed Store app.

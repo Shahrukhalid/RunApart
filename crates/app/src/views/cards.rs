@@ -9,13 +9,13 @@ use eframe::egui::{
 use runapart_core::adapter;
 use runapart_core::model::Profile;
 
-use super::home::Entry;
+use super::home::{Entry, Group};
 use super::list::state_dot;
 use super::{look, short_name, title_of};
 use crate::app::{Action, App, MOST_COPIES, Order, Shown};
 use crate::glass;
 use crate::parts;
-use crate::theme::{self, colors};
+use crate::theme::{self, colors, space};
 
 /// How many cards fit beside each other, and how wide each is then.
 fn columns(width: f32) -> (usize, f32) {
@@ -76,18 +76,85 @@ impl App {
 
     // ---- Apps ----------------------------------------------------------------------------------
 
-    /// Every app that is here, and one card more to add another.
-    pub(crate) fn app_cards(&mut self, ui: &mut Ui) {
-        let mut apps = self.entries();
+    /// Every app that copies can be made of: those that are here, services on the web, and those to
+    /// get. `words` leaves only the ones with that name. At the end one card more to add another.
+    pub(crate) fn app_cards(&mut self, ui: &mut Ui, words: &str) {
+        let mut apps = self.all_entries();
+        apps.retain(|e| e.name.to_lowercase().contains(words));
         if self.order == Order::Recent {
             let last = |e: &Entry| self.accounts_of(&e.id).iter().filter_map(|p| p.last_opened).max();
             apps.sort_by_key(|e| std::cmp::Reverse(last(e)));
         }
         let above = theme::SHEETS - ui.spacing().item_spacing.y;
-        self.grid(ui, apps.len() + 1, theme::APP_CARD, above, |app, ui, n, rect| match apps.get(n) {
-            Some(entry) => app.app_card(ui, rect, entry),
-            None => app.add_card(ui, rect),
+        let last = words.is_empty();
+        for (group, title) in [
+            (Group::Desktop, "On this computer"),
+            (Group::Web, "On the web, each copy in a browser window of its own"),
+            (Group::Missing, "Not installed yet"),
+        ] {
+            let these: Vec<&Entry> = apps.iter().filter(|e| e.group == group).collect();
+            let more = usize::from(last && group == Group::Desktop);
+            if these.len() + more == 0 {
+                continue;
+            }
+            if words.is_empty() {
+                parts::small(ui, title);
+            }
+            self.grid(ui, these.len() + more, theme::APP_CARD, above, |app, ui, n, rect| match these.get(n) {
+                Some(entry) => app.app_card(ui, rect, entry),
+                None => app.add_card(ui, rect),
+            });
+            ui.add_space(space::S);
+        }
+    }
+
+    /// What is open right now. One click shows a window, the X closes it.
+    pub(crate) fn running_now(&mut self, ui: &mut Ui) {
+        const HEIGHT: f32 = 28.0;
+        let running = self.running();
+        if running.is_empty() {
+            return;
+        }
+        let p = colors();
+        parts::small(ui, "Running now");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for id in &running {
+                let Some(copy) = self.profile(*id).cloned() else { continue };
+                let (title, closing) = (title_of(&copy), self.closing.contains_key(id));
+                let font = theme::font(12.0, theme::semibold());
+                let words = if closing { "Closing…".to_owned() } else { title.clone() };
+                let mut job = egui::text::LayoutJob::simple_singleline(words, font, p.ink);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(150.0);
+                let words = ui.painter().layout_job(job);
+                let size = vec2(30.0 + words.size().x + 30.0, HEIGHT);
+                let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                glass::card(ui.painter(), rect, glass::warmth(ui, &response));
+                let art = self.art_of(&copy.app);
+                let icon = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), vec2(18.0, 18.0));
+                parts::paint_app_icon(ui, icon, art, short_name(&copy));
+                ui.painter().circle(icon.right_bottom() - vec2(1.0, 1.0), 3.5, p.success, Stroke::new(1.5, p.card));
+                ui.painter().galley(pos2(rect.left() + 30.0, rect.center().y - words.size().y / 2.0), words, p.ink);
+                parts::ring(ui, &response, theme::PANEL_RADIUS);
+                let does = if closing { "Closing…" } else { "Show the window of" };
+                parts::name(&response, Role::Button, &format!("{does} {title}"));
+                parts::tag(&response, format!("show.{id}"));
+                if response.on_hover_text(format!("Show {title}")).clicked() {
+                    self.actions.push_back(Action::Open(vec![*id]));
+                }
+                let place = Rect::from_center_size(pos2(rect.right() - 15.0, rect.center().y), vec2(24.0, 24.0));
+                parts::inside(ui, place, Layout::top_down(Align::Min), |ui| self.close_button(ui, *id, &title));
+            }
         });
+        ui.add_space(space::S);
+    }
+
+    fn close_button(&mut self, ui: &mut Ui, id: uuid::Uuid, title: &str) {
+        let close = parts::icon_button(ui, ph::X, &format!("Close {title}. Its login is kept"));
+        parts::tag(&close, format!("close.{id}"));
+        if close.clicked() {
+            self.actions.push_back(Action::Close(id));
+        }
     }
 
     fn app_card(&mut self, ui: &mut Ui, rect: Rect, entry: &Entry) {
@@ -107,6 +174,7 @@ impl App {
         let running = copies.iter().filter(|c| self.is_open(c.id)).count();
         let state = match (entry.works, copies.len(), running) {
             (false, ..) if self.installed(&entry.id).is_some() => "Needs review".to_owned(),
+            (false, ..) if entry.group == Group::Web => "Needs Chrome or Edge".to_owned(),
             (false, ..) => "Not installed".to_owned(),
             // Not apps of their own: they come inside, one in each copy.
             (_, 0, _) if entry.id == "claude-desktop" => "With Claude Code".to_owned(),
@@ -149,13 +217,22 @@ impl App {
             let Some(known) = known else { return };
             if !entry.works {
                 let here = self.installed(&entry.id).is_some();
-                let label = if here { "What is wrong?" } else { "Get the official app" };
+                let label = match entry.group {
+                    _ if here => "What is wrong?",
+                    Group::Web => "Get a browser",
+                    _ if known.is_added() => "Look again",
+                    _ => "Get the official app",
+                };
                 let get = parts::stepping(ui, true, label, vec2(0.0, height), 0.0);
                 parts::name(&get, Role::Button, &format!("{label}: {}", entry.name));
                 parts::tag(&get, format!("card.fix.{}", entry.id));
                 if get.clicked() {
                     let show = Action::ShowApp(Some(entry.id.clone()));
-                    self.actions.push_back(if here { show } else { Action::OpenLink(known.get_it()) });
+                    self.actions.push_back(match label {
+                        _ if here => show,
+                        "Look again" => Action::LookAgain,
+                        _ => Action::OpenLink(known.get_it()),
+                    });
                 }
                 return;
             }
@@ -310,7 +387,19 @@ impl App {
         let line = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 24.0), inner.max);
         parts::inside(ui, line, Layout::right_to_left(Align::Center), |ui| {
             if known {
+                ui.spacing_mut().item_spacing.x = 2.0;
                 self.open_button(ui, profile, &shown, &title, vec2(0.0, 24.0), 0.0);
+                match shown {
+                    Shown::Open => self.close_button(ui, profile.id, &title),
+                    Shown::Closed => {
+                        let remove = parts::icon_button(ui, ph::TRASH, &format!("Remove {title}"));
+                        parts::tag(&remove, format!("remove.{}", profile.id));
+                        if remove.clicked() {
+                            self.actions.push_back(Action::AskRemove(profile.id));
+                        }
+                    }
+                    _ => {}
+                }
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;

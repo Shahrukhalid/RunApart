@@ -100,7 +100,9 @@ DeepSeek, Grok, Perplexity, Gemini, Microsoft Copilot, Mistral, Qwen, Meta AI, M
 
 **RunApart brings no apps along.** Install the official app first; RunApart finds it by itself. If it is missing, RunApart says so and shows the way to its maker's website.
 
-Google has not approved several Antigravity accounts side by side. [What that means](docs/COMPATIBILITY.md#antigravity-and-antigravity-ide). Others were looked at too: [what happened](docs/COMPATIBILITY.md#looked-at-and-not-offered). An app is missing? [Ask for it](https://github.com/nexonic-technologies/RunApart/issues/new?template=app-request.yml).
+Google has not approved several Antigravity accounts side by side. [What that means](docs/COMPATIBILITY.md#antigravity-and-antigravity-ide). Others were looked at too: [what happened](docs/COMPATIBILITY.md#looked-at-and-not-offered).
+
+**Any other app or service:** choose **Add app** and type the address of a website, or pick another app from your computer. RunApart lists those that can keep their data in another folder and checks each copy, but nobody has tried them with several accounts. Something does not work? [Ask for it](https://github.com/nexonic-technologies/RunApart/issues/new?template=app-request.yml).
 
 <details>
 <summary><b>What was tested, and what not</b></summary>
@@ -210,4 +212,4 @@ Downloads are not signed yet. The [code signing policy](docs/CODE-SIGNING-POLICY
 
 Product names belong to their owners. RunApart is not connected to or endorsed by them.
 
-Made by Shahrukh Khalid, [Nexonic Technologies](https://nexonictechnologies.com). If RunApart helps you, a star helps others find it.
+Developed by [Nexonic Technologies](https://nexonictechnologies.com). If RunApart helps you, a star helps others find it.

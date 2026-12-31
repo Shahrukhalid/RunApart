@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::adapter::{self, ADAPTERS, Adapter, LaunchPlan};
+use crate::added::{self, Added, What};
 use crate::error::{Error, Recovery, Result};
 use crate::model::{
     AppIdentity, Build, Check, Metadata, Packaging, Profile, ProfileColor, ProfileIcon, Removal, Separation, SetAside,
@@ -319,7 +320,51 @@ impl Engine {
             let app = good.or(apps.first())?;
             Some(Installed { adapter, build: adapter.build(app), path: app.path.clone(), problem })
         };
-        ADAPTERS.iter().filter_map(look).collect()
+        self.apps().into_iter().filter_map(look).collect()
+    }
+
+    fn apps(&self) -> Vec<&'static Adapter> {
+        self.metadata().map_or_else(|_| ADAPTERS.iter().collect(), |m| m.apps())
+    }
+
+    // ---- What the person adds -----------------------------------------------------------------
+
+    /// Apps on this computer that are built like the supported ones and take a folder of their own.
+    pub fn others(&self) -> Vec<Added> {
+        let there = self.metadata().map(|m| m.added).unwrap_or_default();
+        let mut found = platform::others();
+        found.retain(|a| !added::is_supported(&a.what) && !there.iter().any(|t| same(&t.what, &a.what)));
+        found.sort_by_key(|a| a.name.to_lowercase());
+        found
+    }
+
+    /// Answers which one it is, also when it was there already.
+    pub fn add_app(&self, new: Added) -> Result<&'static Adapter> {
+        if added::is_supported(&new.what) {
+            return Err(Error::invalid(format!("RunApart has {} already.", new.name)));
+        }
+        self.store.update(|m| {
+            if let Some(there) = m.added.iter().find(|t| same(&t.what, &new.what)) {
+                return Ok(there.adapter());
+            }
+            if m.added.len() >= added::MOST {
+                return Err(Error::blocked("There are too many added apps. Take one away first."));
+            }
+            m.added.push(new.clone());
+            Ok(new.adapter())
+        })
+    }
+
+    /// Takes an added app off the list. With copies it stays, so none of them is ever without its app.
+    pub fn take_app_away(&self, id: &str) -> Result<()> {
+        self.store.update(|m| {
+            let used = m.profiles.iter().chain(m.set_aside.iter().map(|a| &a.profile));
+            if used.chain(m.removing.iter().map(|r| &r.profile)).any(|p| p.app == id) {
+                return Err(Error::blocked("Remove its copies first, also those that are put away."));
+            }
+            m.added.retain(|a| a.id != id);
+            Ok(())
+        })
     }
 
     // ---- Accounts -----------------------------------------------------------------------------
@@ -416,7 +461,7 @@ impl Engine {
             let app = self.places(adapter).into_iter().next().filter(|_| adapter.web.is_none())?;
             Some((adapter.id, table.original(&app.executable, |dir| self.data().holds(dir))))
         };
-        Ok(Look { copies, originals: ADAPTERS.iter().filter_map(original).collect() })
+        Ok(Look { copies, originals: metadata.apps().into_iter().filter_map(original).collect() })
     }
 
     pub fn states(&self) -> Result<HashMap<Uuid, RunState>> {
@@ -1074,9 +1119,23 @@ impl Engine {
                 continue;
             }
             let state = app.problem.unwrap_or_else(|| format!("version {version}, {accounts} copies"));
-            lines.push((app.adapter.name.to_owned(), state));
+            // What somebody added is nobody else's business.
+            let name = if app.adapter.is_added() { "An added app" } else { app.adapter.name };
+            lines.push((name.to_owned(), state));
         }
         Ok(lines)
+    }
+}
+
+/// The same app or website, whatever it is called.
+fn same(a: &What, b: &What) -> bool {
+    match (a, b) {
+        (What::Site { address: a }, What::Site { address: b }) => a == b,
+        (What::MacApp { bundle: a, .. }, What::MacApp { bundle: b, .. }) => a == b,
+        (What::WindowsApp { program: a, .. }, What::WindowsApp { program: b, .. }) => {
+            a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
+        }
+        _ => false,
     }
 }
 

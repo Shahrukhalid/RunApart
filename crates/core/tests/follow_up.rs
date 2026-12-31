@@ -614,3 +614,23 @@ fn parallel_backup_fallback_requires_review_before_batch() {
     e.recover_as_asked(true, &question).unwrap();
     assert_ne!(sound(&e).profile(a.id).unwrap().sign_in, SignIn::Confirmed);
 }
+
+/// An added website is in the list of apps, can have copies, and stays as long as it has some.
+#[test]
+fn an_added_app_stays_as_long_as_it_has_copies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let engine = Engine::new(DataRoot::open(tmp.path().join("data")).unwrap());
+    let new = runapart_core::added::Added::site("chat.example.com", "Example").unwrap();
+    let app = engine.add_app(new.clone()).unwrap();
+    let again = runapart_core::added::Added::site("https://chat.example.com/", "Other name").unwrap();
+    assert_eq!(engine.add_app(again).unwrap().id, app.id, "the same address is there once");
+    assert!(engine.add_app(runapart_core::added::Added::site("www.genspark.ai", "G").unwrap()).is_err());
+    let copy = engine.create_next(app.id).unwrap();
+    assert_eq!(copy.label, "Example 2");
+    assert!(engine.take_app_away(app.id).is_err());
+    engine.put_away(copy.id).unwrap();
+    assert!(engine.take_app_away(app.id).is_err(), "it could not come back");
+    engine.remove(copy.id, true).unwrap();
+    engine.take_app_away(app.id).unwrap();
+    assert!(engine.metadata().unwrap().added.is_empty());
+}

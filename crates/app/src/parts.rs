@@ -686,14 +686,19 @@ impl Tone {
 
 /// A message that stays in place, with an icon and words.
 pub fn note(ui: &mut Ui, tone: Tone, message: &str) {
-    notice(ui, tone, message, None::<fn(&mut Ui)>);
+    notice(ui, tone, message, None::<fn(&mut Ui)>, None);
 }
 
 pub fn note_with(ui: &mut Ui, tone: Tone, message: &str, actions: impl FnOnce(&mut Ui)) {
-    notice(ui, tone, message, Some(actions));
+    notice(ui, tone, message, Some(actions), None);
 }
 
-fn notice(ui: &mut Ui, tone: Tone, message: &str, actions: Option<impl FnOnce(&mut Ui)>) {
+/// The same with a small X in its corner. Answers whether somebody clicked that.
+pub fn note_closable(ui: &mut Ui, tone: Tone, message: &str, tag: &str, actions: impl FnOnce(&mut Ui)) -> bool {
+    notice(ui, tone, message, Some(actions), Some(tag))
+}
+
+fn notice(ui: &mut Ui, tone: Tone, message: &str, actions: Option<impl FnOnce(&mut Ui)>, close: Option<&str>) -> bool {
     let p = colors();
     let (glyph, tint) = tone.look(p);
     Frame::new()
@@ -703,9 +708,13 @@ fn notice(ui: &mut Ui, tone: Tone, message: &str, actions: Option<impl FnOnce(&m
         .inner_margin(Margin::symmetric(10, 7))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let corner = ui.max_rect().right_top() + vec2(3.0, -3.0);
             ui.horizontal_top(|ui| {
                 ui.label(RichText::new(glyph).size(14.0).color(tint));
                 ui.vertical(|ui| {
+                    if close.is_some() {
+                        ui.set_max_width(ui.available_width() - 26.0);
+                    }
                     ui.add(egui::Label::new(RichText::new(message).color(p.ink)).wrap());
                     if let Some(actions) = actions {
                         ui.add_space(space::XS);
@@ -713,7 +722,17 @@ fn notice(ui: &mut Ui, tone: Tone, message: &str, actions: Option<impl FnOnce(&m
                     }
                 });
             });
-        });
+            let Some(tag_name) = close else { return false };
+            let place = Rect::from_min_size(corner - vec2(24.0, 0.0), vec2(24.0, 24.0));
+            let mut clicked = false;
+            inside(ui, place, egui::Layout::top_down(egui::Align::Min), |ui| {
+                let button = icon_button(ui, ph::X, "Dismiss");
+                tag(&button, tag_name);
+                clicked = button.clicked();
+            });
+            clicked
+        })
+        .inner
 }
 
 pub fn dialog(ctx: &Context, id: &'static str) -> Modal {

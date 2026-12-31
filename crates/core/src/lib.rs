@@ -1,6 +1,7 @@
 //! RunApart core: several copies of one desktop app, each with its own folder and login.
 
 pub mod adapter;
+pub mod added;
 pub mod bundle;
 pub mod engine;
 pub mod error;

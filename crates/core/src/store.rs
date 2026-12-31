@@ -211,6 +211,8 @@ impl Store {
             }
         };
         metadata.sort_out();
+        // Known from now on, for whoever asks for the app of a copy.
+        let _ = metadata.apps();
         Ok(Some(metadata))
     }
 }
