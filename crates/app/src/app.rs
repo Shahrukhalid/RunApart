@@ -796,7 +796,10 @@ impl App {
         let Some(snap) = &self.snap else { return };
         if !std::mem::replace(&mut self.queued, true) {
             let fresh = |p: &&Profile| p.last_opened.is_none() && p.sign_in == SignIn::Pending;
-            for p in snap.metadata.profiles.iter().filter(fresh) {
+            // One alone needs no turn, and its own row says what is to do.
+            let several =
+                |p: &&Profile| snap.metadata.profiles.iter().filter(fresh).filter(|o| o.app == p.app).count() > 1;
+            for p in snap.metadata.profiles.iter().filter(fresh).filter(several) {
                 self.queue.join(&p.app, [p.id]);
                 self.queue.pause_line(&p.app, Pause::Restart);
             }

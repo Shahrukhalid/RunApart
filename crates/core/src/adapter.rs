@@ -337,7 +337,7 @@ pub const ADAPTERS: &[Adapter] = &[
         own_home: true,
         links: &["kimi", "kimi-work"],
         before_link: &["--"],
-        hands_over: false,
+        hands_over: true,
         env: &[],
         proof: &["d"],
         website: "https://www.kimi.com/products/download",
