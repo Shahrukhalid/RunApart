@@ -1,53 +1,34 @@
-//! The RunApart mark: an R whose two parts stand apart, like two copies of one app. The hole in it
-//! is the sign for "run". One drawing for the window, the tray and the packaged app icon.
+//! The RunApart mark: windows of one app standing side by side, in parallel. The one in front has the
+//! three dots of a window. One drawing for the window, the tray and the packaged app icon.
 
 use eframe::egui::{self, Color32, Rect, Sense, Ui, Vec2, pos2, vec2};
 use runapart_core::icon_file::Picture;
 
-/// The ground, from the upper left to the lower right.
-const GROUND: [[f32; 3]; 2] = [[47.0, 124.0, 255.0], [10.0, 84.0, 240.0]];
-/// The part that stands apart, and the part with the sign.
-const FAR: [f32; 3] = [176.0, 208.0, 255.0];
-const NEAR: [f32; 3] = [255.0; 3];
+type Colour = [f32; 3];
+
+/// The ground, from the top to the bottom, and how much light falls on its upper edge.
+const GROUND: [Colour; 2] = [[43.0, 48.0, 60.0], [10.0, 11.0, 16.0]];
+const LIGHT: f32 = 0.12;
+/// The windows from the front to the back, each from its top to its bottom.
+const WINDOWS: [[Colour; 2]; 3] = [
+    [[255.0, 255.0, 255.0], [211.0, 221.0, 242.0]],
+    [[127.0, 178.0, 255.0], [47.0, 108.0, 246.0]],
+    [[63.0, 107.0, 224.0], [31.0, 59.0, 156.0]],
+];
+const DOTS: Colour = [154.0, 166.0, 192.0];
 
 /// Everything is measured in hundredths of the tile.
 const TILE_RADIUS: f32 = 23.0;
-const STEM: ([f32; 4], f32) = ([21.0, 18.5, 35.0, 81.5], 5.0);
-const PLAY: ([[f32; 2]; 3], f32) = ([[52.0, 33.0], [52.0, 48.0], [64.0, 40.5]], 1.8);
-/// The edge of the second part is this much further out than its outline, which rounds its corners.
-const BOWL_ROUND: f32 = 1.5;
-
-fn bowl() -> Vec<[f32; 2]> {
-    let mut points = vec![[44.0, 20.0]];
-    let arc = |points: &mut Vec<[f32; 2]>, [x, y]: [f32; 2], r: f32, from: f32, to: f32| {
-        for n in 0..=24 {
-            let a = (from + (to - from) * n as f32 / 24.0).to_radians();
-            points.push([x + r * a.cos(), y + r * a.sin()]);
-        }
-    };
-    arc(&mut points, [57.0, 40.5], 20.5, -90.0, 62.0);
-    arc(&mut points, [72.0, 75.8], 4.2, -34.0, 90.0);
-    arc(&mut points, [63.0, 74.0], 6.0, 90.0, 147.0);
-    points.extend([[47.5, 61.0], [44.0, 61.0]]);
-    points
-}
-
-/// How far a point is outside a shape. Inside it is negative.
-fn outside(points: &[[f32; 2]], x: f32, y: f32) -> f32 {
-    let (mut near, mut inside) = (f32::MAX, false);
-    let mut last = points[points.len() - 1];
-    for &now in points {
-        let ([ax, ay], [bx, by]) = (last, now);
-        let (dx, dy) = (bx - ax, by - ay);
-        let along = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
-        near = near.min((x - ax - along * dx).hypot(y - ay - along * dy));
-        if (ay > y) != (by > y) && x < dx * (y - ay) / dy + ax {
-            inside = !inside;
-        }
-        last = now;
-    }
-    if inside { -near } else { near }
-}
+/// The middle of the first window, how far it is to the next, and what each of them measures.
+const FIRST: f32 = 31.0;
+const STEP: f32 = 19.0;
+const WIDE: f32 = 30.0;
+const HIGH: f32 = 60.0;
+const ROUND: f32 = 8.5;
+/// How much they lean: this much down for each step to the left.
+const LEAN: f32 = 0.46;
+/// The free edge around a window that stands before another one.
+const GAP: f32 = 2.4;
 
 fn outside_box(x: f32, y: f32, [x0, y0, x1, y1]: [f32; 4], radius: f32) -> f32 {
     let dx = (x - (x0 + x1) / 2.0).abs() - (x1 - x0) / 2.0 + radius;
@@ -55,12 +36,65 @@ fn outside_box(x: f32, y: f32, [x0, y0, x1, y1]: [f32; 4], radius: f32) -> f32 {
     dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius
 }
 
-/// How much of a dot each part covers: the one that stands apart, and the one with the sign.
-/// `dot` is the size of a dot in hundredths.
-fn cover(bowl: &[[f32; 2]], x: f32, y: f32, dot: f32) -> [f32; 2] {
-    let edge = |distance: f32| (0.5 - distance / dot).clamp(0.0, 1.0);
-    let hole = edge(outside(&PLAY.0, x, y) - PLAY.1);
-    [edge(outside_box(x, y, STEM.0, STEM.1)), edge(outside(bowl, x, y) - BOWL_ROUND) * (1.0 - hole)]
+/// How far a point is outside window `n`, and how far down it is on it, from 0 to 1.
+fn window(n: usize, x: f32, y: f32) -> (f32, f32) {
+    let middle = FIRST + STEP * n as f32;
+    let y = y + LEAN * (x - middle);
+    let shape = [middle - WIDE / 2.0, 50.0 - HIGH / 2.0, middle + WIDE / 2.0, 50.0 + HIGH / 2.0];
+    // Leaning brings the edges closer to each other than they are measured.
+    let away = outside_box(x, y, shape, ROUND) / (1.0 + 0.55 * LEAN * LEAN).sqrt();
+    (away, ((y - 50.0) / HIGH + 0.5).clamp(0.0, 1.0))
+}
+
+fn edge(away: f32, dot: f32) -> f32 {
+    (0.5 - away / dot).clamp(0.0, 1.0)
+}
+
+/// How much of a dot window `n` covers, with the gap to the one before it.
+fn cover(n: usize, x: f32, y: f32, dot: f32) -> f32 {
+    let before = if n == 0 { 0.0 } else { edge(window(n - 1, x, y).0 - GAP, dot) };
+    edge(window(n, x, y).0, dot) * (1.0 - before)
+}
+
+fn mix(a: Colour, b: Colour, t: f32) -> Colour {
+    std::array::from_fn(|n| a[n] + (b[n] - a[n]) * t)
+}
+
+const WHITE: Colour = [255.0; 3];
+
+/// The colour of the tile at a point. `dot` is the size of a dot in hundredths.
+fn colour(x: f32, y: f32, dot: f32) -> Colour {
+    let glow = (-((x - 50.0).powi(2) / 2600.0 + (y + 4.0).powi(2) / 700.0)).exp();
+    let mut now = mix(GROUND[0], GROUND[1], (x * 0.35 + y * 0.65) / 100.0);
+    now = now.map(|v| (v + 255.0 * LIGHT * glow).min(255.0));
+    // A thin light edge, as on glass.
+    let rim = outside_box(x, y, [0.0, 0.0, 100.0, 100.0], TILE_RADIUS);
+    let line = (1.0 - (rim + 0.4).abs() / (0.4 + dot)).clamp(0.0, 1.0);
+    now = mix(now, WHITE, 0.25 * line * ((55.0 - y) / 60.0 + 0.35).clamp(0.0, 1.0));
+    for n in (0..WINDOWS.len()).rev() {
+        let part = cover(n, x, y, dot);
+        if part <= 0.0 {
+            continue;
+        }
+        let (away, down) = window(n, x, y);
+        let mut own = mix(WINDOWS[n][0], WINDOWS[n][1], down);
+        if n > 0 {
+            // The window before it keeps the light away.
+            let shade = (1.0 - (window(n - 1, x, y).0 - GAP) / 11.0).clamp(0.0, 1.0).powf(1.6);
+            own = own.map(|v| v * (1.0 - 0.45 * shade));
+        }
+        let top = (1.0 - (away + 0.75).abs() / (0.75 + dot)).clamp(0.0, 1.0) * (1.0 - down * 1.5).clamp(0.0, 1.0);
+        now = mix(now, mix(own, WHITE, 0.75 * top), part);
+    }
+    // In the smallest icons they would only be dust.
+    if dot < 2.6 {
+        for n in 0..3 {
+            let from = -WIDE / 2.0 + 6.6 + 5.0 * n as f32;
+            let (cx, cy) = (FIRST + from, 50.0 - HIGH / 2.0 + 7.6 - LEAN * from);
+            now = mix(now, DOTS, edge((x - cx).hypot(y - cy) - 1.45, dot));
+        }
+    }
+    now
 }
 
 /// The mark of Nexonic Technologies: a hexagon with an N, in the measures of the original.
@@ -136,19 +170,14 @@ pub fn pixels(size: u32) -> Vec<u8> {
 
 /// The tile with the mark. `inset` is the free edge around it, in hundredths of the picture.
 fn picture(size: u32, inset: f32) -> Vec<u8> {
-    let (bowl, dot) = (bowl(), 100.0 / (size as f32 * (1.0 - inset / 50.0)));
+    let dot = 100.0 / (size as f32 * (1.0 - inset / 50.0));
     let mut out = Vec::with_capacity((size * size * 4) as usize);
     for py in 0..size {
         for px in 0..size {
             let at = |p: u32| (p as f32 + 0.5) * dot - inset / (1.0 - inset / 50.0);
             let (x, y) = (at(px), at(py));
-            let along = ((x + y) / 200.0).clamp(0.0, 1.0);
-            let mut color: [f32; 3] = std::array::from_fn(|n| GROUND[0][n] + (GROUND[1][n] - GROUND[0][n]) * along);
-            for (part, tint) in cover(&bowl, x, y, dot).into_iter().zip([FAR, NEAR]) {
-                color.iter_mut().zip(tint).for_each(|(value, c)| *value += (c - *value) * part);
-            }
-            let tile = (0.5 - outside_box(x, y, [0.0, 0.0, 100.0, 100.0], TILE_RADIUS) / dot).clamp(0.0, 1.0);
-            out.extend(color.map(|v| v.round() as u8));
+            let tile = edge(outside_box(x, y, [0.0, 0.0, 100.0, 100.0], TILE_RADIUS), dot);
+            out.extend(colour(x, y, dot).map(|v| v.round() as u8));
             out.push((tile * 255.0).round() as u8);
         }
     }
@@ -156,15 +185,16 @@ fn picture(size: u32, inset: f32) -> Vec<u8> {
 }
 
 /// A single-colour version for the macOS menu bar, which tints it for light and dark. Without the
-/// tile the two parts fill the place.
+/// tile the windows fill the place, and those further back are fainter.
 pub fn template_pixels(size: u32) -> Vec<u8> {
-    let (bowl, dot) = (bowl(), 100.0 / (size as f32 * 1.45));
+    let dot = 100.0 / (size as f32 * 1.32);
     let mut out = Vec::with_capacity((size * size * 4) as usize);
     for py in 0..size {
         for px in 0..size {
             let at = |p: u32| (p as f32 + 0.5 - size as f32 / 2.0) * dot + 50.0;
-            let [stem, rest] = cover(&bowl, at(px), at(py), dot);
-            out.extend([0, 0, 0, (stem.max(rest) * 255.0).round() as u8]);
+            let ink: f32 =
+                [1.0, 0.7, 0.42].iter().enumerate().map(|(n, ink)| ink * cover(n, at(px), at(py), dot)).sum();
+            out.extend([0, 0, 0, (ink.min(1.0) * 255.0).round() as u8]);
         }
     }
     out
@@ -209,20 +239,31 @@ pub fn window_icon() -> egui::IconData {
 mod tests {
     use super::*;
 
-    /// The parts never touch, also in the smallest icon: that is what the mark says.
+    /// The windows never touch, also in the smallest icon: that is what the mark says.
     #[test]
-    fn the_two_parts_stand_apart() {
+    fn the_windows_stand_apart() {
         for size in [16, 24, 32, 256] {
             let rgba = pixels(size);
-            let white = |x: u32| {
-                let at = ((size * 3 / 10 * size + x) * 4) as usize;
-                u32::from(rgba[at]) + u32::from(rgba[at + 1])
+            let light = |x: u32| {
+                let at = ((size / 2 * size + x) * 4) as usize;
+                rgba[at..at + 3].iter().map(|v| u32::from(*v)).sum::<u32>()
             };
-            let row: Vec<u32> = (size / 5..size * 3 / 5).map(white).collect();
-            let gap = (size as usize / 8..size as usize / 4).map(|n| row[n.min(row.len() - 1)]).min().unwrap();
-            assert!(row.iter().max().unwrap() > &380 && gap < 330, "{size}: {row:?}");
+            let row: Vec<u32> = (size / 6..size * 5 / 6).map(light).collect();
+            // Darker between two windows than on either of them, twice.
+            let mut turns = 0;
+            let mut last = (row[0], true);
+            for now in row {
+                if (now > last.0 + 24) != last.1 && now.abs_diff(last.0) > 24 {
+                    turns += usize::from(last.1);
+                    last.1 = !last.1;
+                }
+                last.0 = now;
+            }
+            assert!(turns >= 2, "{size}: {turns}");
         }
         assert_eq!(pixels(64)[3], 0, "round corners");
+        let bar = template_pixels(36);
+        assert!(bar.chunks(4).any(|p| p[3] > 240) && bar.chunks(4).any(|p| p[3] == 0));
     }
 
     #[test]

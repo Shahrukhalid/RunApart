@@ -342,7 +342,7 @@ fn own_window(
 ) -> (String, Point, Point) {
     use egui_phosphor::regular as ph;
     let rim = Some((look.rim, 1.5));
-    art.defs.push(MARK_GROUND.to_owned());
+    art.defs.push(mark_colours());
     art.defs.push(format!(r#"<clipPath id="win">{}</clipPath>"#, rect(x, y, w, h, 26.0, WHITE, None)));
     let mut all = format!(
         r##"<g filter="url(#drop)">{}</g><g clip-path="url(#win)"><use href="#scene" filter="url(#soft)"/></g>"##,
@@ -470,27 +470,62 @@ fn own_window(
 
 /// The mark of RunApart, the same drawing as in the app's `icon.rs`.
 fn mark((x, y): Point, size: f64) -> String {
-    format!(
-        concat!(
-            r#"<g transform="translate({} {}) scale({})"><rect width="100" height="100" rx="23" fill="url(#mark)"/>"#,
-            r##"<rect x="21" y="18.5" width="14" height="63" rx="5" fill="#C6D4FF"/><path d="{}" fill="#FFF" "##,
-            r##"stroke="#FFF" stroke-width="3" stroke-linejoin="round"/><path d="M52 33V48L64 40.5Z" fill="#4F52F0" "##,
-            r##"stroke="#4F52F0" stroke-width="3.6" stroke-linejoin="round"/></g>"##
-        ),
+    let window = |n: usize, more: &str| {
+        format!(
+            r#"<rect x="-15" y="-30" width="30" height="60" rx="8.5" transform="translate({} 50) skewY(-24.7)" {more}/>"#,
+            31 + 19 * n
+        )
+    };
+    let mut all = format!(
+        r##"<g transform="translate({} {}) scale({})"><rect width="100" height="100" rx="23" fill="url(#mark)"/>"##,
         G(x),
         G(y),
-        size / 100.0,
-        BOWL
-    )
+        size / 100.0
+    );
+    for n in [2, 1] {
+        all += &format!(
+            "<g mask=\"url(#gap{n})\">{}{}</g>",
+            window(n, &format!(r##"fill="url(#win{n})""##)),
+            window(n, r##"fill="url(#winshade)""##)
+        );
+    }
+    all += &window(0, r##"fill="url(#win0)""##);
+    for (cx, cy) in [(22.6, 31.5), (27.6, 29.2), (32.6, 26.9)] {
+        all += &format!(r##"<circle cx="{cx}" cy="{cy}" r="1.45" fill="#9AA6C0"/>"##);
+    }
+    all + "</g>"
 }
 
-const BOWL: &str = "M44 20H57A20.5 20.5 0 0 1 66.6 58.6L75.5 73.4A4.2 4.2 0 0 1 72 80H63A6 6 0 0 1 58 77.3L47.5 61H44Z";
-const MARK_GROUND: &str = r##"<linearGradient id="mark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2F7CFF"/><stop offset="1" stop-color="#0A54F0"/></linearGradient>"##;
+/// The colours of the mark, and what keeps its windows apart.
+fn mark_colours() -> String {
+    let down = |id: &str, from: &str, to: &str| {
+        format!(
+            r#"<linearGradient id="{id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{from}"/><stop offset="1" stop-color="{to}"/></linearGradient>"#
+        )
+    };
+    let gap = |n: usize| {
+        format!(
+            r##"<mask id="gap{n}" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#FFF"/><rect x="-15" y="-30" width="30" height="60" rx="8.5" transform="translate({} 50) skewY(-24.7)" fill="#000" stroke="#000" stroke-width="5"/></mask>"##,
+            31 + 19 * (n - 1)
+        )
+    };
+    [
+        r##"<linearGradient id="mark" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#424752"/><stop offset=".45" stop-color="#1E222C"/><stop offset="1" stop-color="#0A0B10"/></linearGradient>"##.to_owned(),
+        down("win0", "#FFF", "#D3DDF2"),
+        down("win1", "#7FB2FF", "#2F6CF6"),
+        down("win2", "#3F6BE0", "#1F3B9C"),
+        r##"<linearGradient id="winshade"><stop offset=".3" stop-color="#050812" stop-opacity=".5"/><stop offset=".85" stop-color="#050812" stop-opacity="0"/></linearGradient>"##.to_owned(),
+        gap(1),
+        gap(2),
+    ]
+    .concat()
+}
 
 /// The mark alone, for the head of the README.
 fn logo(folder: &Path) -> Result<()> {
     let drawing = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="RunApart"><defs>{MARK_GROUND}</defs>{}</svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="RunApart"><defs>{}</defs>{}</svg>"#,
+        mark_colours(),
         mark((0.0, 0.0), 100.0)
     );
     Ok(std::fs::write(folder.join("logo.svg"), drawing + "\n")?)
