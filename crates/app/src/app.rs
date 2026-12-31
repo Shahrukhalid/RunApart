@@ -146,7 +146,9 @@ pub enum Problem {
 pub(crate) struct Toast {
     pub tone: Tone,
     pub words: String,
-    pub since: Instant,
+    /// When it was drawn first, on the clock of the window. A machine that stands still for a moment
+    /// takes nothing away before anybody could read it.
+    pub since: Option<f64>,
     /// A copy that was just put away and can come back.
     pub undo: Option<Uuid>,
 }
@@ -1022,7 +1024,7 @@ impl App {
     }
 
     pub(crate) fn say(&mut self, tone: Tone, words: impl Into<String>) {
-        self.toast = Some(Toast { tone, words: words.into(), since: Instant::now(), undo: None });
+        self.toast = Some(Toast { tone, words: words.into(), since: None, undo: None });
     }
 
     fn refresh_tray(&mut self) {
@@ -1504,13 +1506,14 @@ impl App {
     }
 
     fn show_toast(&mut self, ctx: &Context) {
-        let Some(Toast { tone, words, since, undo }) = &self.toast else { return };
-        let left = Duration::from_secs(if undo.is_some() { 10 } else { 6 }).saturating_sub(since.elapsed());
-        if left.is_zero() {
+        let Some(Toast { tone, words, since, undo }) = &mut self.toast else { return };
+        let now = ctx.input(|i| i.time);
+        let left = if undo.is_some() { 10.0 } else { 6.0 } - (now - *since.get_or_insert(now));
+        if left <= 0.0 {
             self.toast = None;
             return;
         }
-        ctx.request_repaint_after(left);
+        ctx.request_repaint_after(Duration::from_secs_f64(left));
         let p = colors();
         let (glyph, tint) = tone.look(p);
         egui::Area::new(Id::unique("toast"))
@@ -1526,7 +1529,7 @@ impl App {
                         ui.set_max_width(520.0_f32.min(ctx.content_rect().width() - 64.0));
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new(glyph).size(15.0).color(tint));
-                            ui.add(egui::Label::new(words).wrap());
+                            ui.add(egui::Label::new(words.as_str()).wrap());
                             if let Some(id) = undo
                                 && crate::parts::secondary(ui, true, "Undo").clicked()
                             {
