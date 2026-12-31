@@ -141,13 +141,10 @@ impl Setup {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         let whole = ui.max_rect();
-        crate::glass::ground(ui.painter(), whole, self.ground);
-        let rail = Rect::from_min_size(whole.min, vec2(172.0, whole.height())).shrink(theme::INSET);
-        let page = Rect::from_min_max(pos2(rail.right() + theme::INSET, rail.top()), whole.max - vec2(10.0, 10.0));
-        crate::glass::sheet(ui.painter(), rail, theme::PANEL_RADIUS, colors().panel);
-        crate::glass::sheet(ui.painter(), page, theme::PANEL_RADIUS, colors().panel);
-        parts::inside(ui, rail.shrink2(vec2(14.0, 16.0)), Layout::top_down(Align::Min), |ui| self.rail(ui));
-        let page = page.shrink2(vec2(22.0, 18.0));
+        let (rail, page) = whole.split_left_right_at_x(whole.left() + 176.0);
+        crate::glass::ground(ui.painter(), whole, page, self.ground);
+        parts::inside(ui, rail.shrink2(vec2(20.0, 22.0)), Layout::top_down(Align::Min), |ui| self.rail(ui));
+        let page = page.shrink2(vec2(26.0, 22.0));
         let foot = Rect::from_min_max(pos2(page.left(), page.bottom() - 32.0), page.max);
         let body = Rect::from_min_max(page.min, pos2(page.right(), foot.top() - space::M));
         parts::inside(ui, body, Layout::top_down(Align::Min), |ui| match self.step {

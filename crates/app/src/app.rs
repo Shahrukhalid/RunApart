@@ -37,7 +37,10 @@ pub enum Page {
 /// Which profiles the workspace shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
+    /// A card for each app.
     #[default]
+    Home,
+    /// Every copy by itself.
     All,
     Running,
     Attention,
@@ -47,7 +50,8 @@ pub enum Section {
 impl Section {
     pub fn name(self) -> &'static str {
         match self {
-            Self::All => "All profiles",
+            Self::Home => "Profiles",
+            Self::All => "All copies",
             Self::Running => "Running",
             Self::Attention => "Needs attention",
             Self::Away => "Put away",
@@ -55,6 +59,7 @@ impl Section {
     }
     pub fn tag(self) -> &'static str {
         match self {
+            Self::Home => "section.home",
             Self::All => "section.all",
             Self::Running => "section.running",
             Self::Attention => "section.attention",
@@ -63,7 +68,8 @@ impl Section {
     }
     pub fn glyph(self) -> &'static str {
         match self {
-            Self::All => ph::SQUARES_FOUR,
+            Self::Home => ph::SQUARES_FOUR,
+            Self::All => ph::STACK,
             Self::Running => ph::PLAY_CIRCLE,
             Self::Attention => ph::WARNING,
             Self::Away => ph::ARCHIVE,
@@ -364,7 +370,8 @@ impl App {
         let running = |id: &&'static str| (*id, RunState::Running(1));
         let mut all: HashMap<_, _> = snap.installed.iter().map(|i| (i.adapter.id, RunState::Stopped)).collect();
         all.extend(originals.iter().map(running));
-        Self { snap: Some(snap), states, originals: all, was_focused: true, queued: true, ..Self::default() }
+        let section = Section::All;
+        Self { snap: Some(snap), states, originals: all, was_focused: true, queued: true, section, ..Self::default() }
     }
     /// The same before its first list, as right after a start.
     #[doc(hidden)]
@@ -942,7 +949,8 @@ impl App {
                 self.search.clear();
             }
             Action::ShowApp(app) => {
-                (self.page, self.section, self.app) = (Page::Accounts, Section::All, app);
+                let section = if app.is_some() { Section::All } else { Section::Home };
+                (self.page, self.section, self.app) = (Page::Accounts, section, app);
                 self.search.clear();
             }
             Action::PassOn(to) => self.pass_on(to),

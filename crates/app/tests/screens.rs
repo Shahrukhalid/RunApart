@@ -174,7 +174,23 @@ fn harness(app: App, size: egui::Vec2) -> Harness<'static, App> {
     let builder = Harness::builder().with_size(size).with_pixels_per_point(sharp).with_theme(THEME.get());
     let mut harness = builder.renderer(OneAtATime::default()).build_ui_state(draw, app);
     harness.run_steps(6);
+    icons(&mut harness);
     harness
+}
+
+/// For pictures as they are on a computer with the apps: `RUNAPART_ICONS` names a folder with a
+/// picture for each, such as `cursor.png`. There is none in this repository.
+fn icons(h: &mut Harness<'static, App>) {
+    let Some(folder) = std::env::var_os("RUNAPART_ICONS").map(std::path::PathBuf::from) else { return };
+    let ctx = h.ctx.clone();
+    for app in ADAPTERS {
+        let Ok(picture) = image::open(folder.join(format!("{}.png", app.id))) else { continue };
+        let picture = picture.to_rgba8();
+        let (width, height) = (picture.width() as usize, picture.height() as usize);
+        let picture = runapart_core::icon_file::Picture { width, height, rgba: picture.into_raw() };
+        h.state_mut().handle(&ctx, 0, Event::Icon(Installed::example(app.id, None).path, Some(picture)));
+    }
+    h.run_steps(2);
 }
 
 fn act(h: &mut Harness<'static, App>, action: Action) {
@@ -264,6 +280,7 @@ fn picture(h: &mut Harness<'static, App>, name: &str) {
 #[test]
 fn one_click_on_an_app_opens_a_new_copy() {
     let mut h = harness(App::preview(snapshot(vec![]), HashMap::new(), &[]), TALL);
+    act(&mut h, Action::ShowSection(Section::Home));
     assert!(has(&h, "Choose an app and how many copies you want."));
     // What is not here yet can be had from its maker, and from nobody else.
     click_id(&mut h, "add-app");
@@ -324,6 +341,8 @@ fn one_click_on_an_app_opens_a_new_copy() {
     // The first of them opens, and each next one when the one before it is signed in.
     assert_eq!(sent(&h, "open"), 2);
     started(&mut h, 2);
+    picture(&mut h, "three-cards");
+    act(&mut h, Action::ShowSection(Section::All));
     assert_eq!(h.query_all_by_label_contains("Waits for its turn to sign in").count(), 2);
     assert_eq!(h.query_all_by_label_contains("Sign in to the new").count(), 1);
     assert!(has(&h, "Sign in to Claude 3, then the next one opens. 2 more copies waiting."));
@@ -387,7 +406,7 @@ fn open_all_opens_what_is_closed_and_nothing_twice() {
         click_id(&mut h, &format!("app.{app}"));
         assert!(by_id(&h, "open-ready").is_none(), "{app}");
     }
-    click_id(&mut h, "app.all");
+    click_id(&mut h, "section.all");
     h.get_by_label("Open 2 ready profiles");
     click_id(&mut h, "open-ready");
     act(&mut h, Action::Open(vec![id(3), id(4)]));
@@ -412,7 +431,7 @@ fn many_accounts_of_many_apps_open_with_one_button() {
     // One app only, and then the rest of them.
     click_id(&mut h, "app.cursor");
     h.get_by_label("Open 5 ready profiles");
-    click_id(&mut h, "app.all");
+    click_id(&mut h, "section.all");
     h.get_by_label("Open 14 ready profiles");
     click_id(&mut h, "open-ready");
     assert_eq!(sent(&h, "open"), 1, "one request for all of them");
@@ -450,7 +469,7 @@ fn the_normal_app_has_its_own_button_and_accounts_can_be_closed() {
     // It is in reach where the app is chosen too.
     act(&mut h, Action::ShowApp(Some("chatgpt-desktop".into())));
     h.get_by_label("Show your normal ChatGPT");
-    act(&mut h, Action::ShowApp(None));
+    act(&mut h, Action::ShowSection(Section::All));
 
     click(&mut h, "More for Claude, Work");
     picture(&mut h, "more-open");
@@ -554,15 +573,19 @@ fn every_screen_in_all_sizes() {
     h.get_by_label("Save");
 }
 
-/// The panel of apps is gone in a narrow window. Its choices are in the menu above the list.
+/// The bar has only symbols in a narrow window. Everything in it is still there, and still has a name.
 #[test]
 fn a_narrow_window_has_the_same_ways() {
     let mut h = harness(sample(), SMALL);
-    click_id(&mut h, "view");
-    picture(&mut h, "menu-small");
-    for tag in ["view.section.running", "view.section.away", "app.cursor", "sort.recent"] {
+    for tag in ["section.home", "section.running", "section.away", "app.cursor", "add-app"] {
         assert!(by_id(&h, tag).is_some(), "{tag}");
     }
+    click_id(&mut h, "view");
+    picture(&mut h, "menu-small");
+    for tag in ["sort.app", "sort.recent"] {
+        assert!(by_id(&h, tag).is_some(), "{tag}");
+    }
+    press(&mut h, Key::Escape);
     click_id(&mut h, "app.cursor");
     assert!(has(&h, "Details of Cursor, Work") && !has(&h, "Details of Claude"));
 }
@@ -674,6 +697,46 @@ fn asks_which_copy_a_link_is_for() {
     click(&mut h, "Don't pass it on");
     assert_eq!(sent(&h, "pass on"), 3);
     assert!(!has(&h, "Which Claude is this for?"));
+}
+
+/// The page one sees first: a card for each app, with its copies behind it and on it.
+#[test]
+fn a_card_for_each_app() {
+    for theme in [Theme::Light, Theme::Dark] {
+        THEME.set(theme);
+        let mut list = accounts();
+        list.push(account(6, "web-deepseek", "Client", ProfileColor::Slate, ProfileIcon::Letter));
+        list.push(account(7, "kimi-desktop", "Studio", ProfileColor::Violet, ProfileIcon::Star));
+        let mut snap = snapshot(list);
+        for id in ["google-antigravity-app", "vs-code", "web-deepseek"] {
+            snap.installed.push(Installed::example(id, None));
+        }
+        let mut h = harness(App::preview(snap, states(&[1, 3], 7), &[]), egui::vec2(980.0, 640.0));
+        act(&mut h, Action::ShowSection(Section::Home));
+        for app in ["claude-desktop", "chatgpt-desktop", "cursor", "google-antigravity-app", "vs-code", "web-deepseek"]
+        {
+            assert!(by_id(&h, &format!("card.{app}")).is_some(), "{app}");
+        }
+        assert!(has(&h, "Profiles of Claude. 2 copies, 1 running"));
+        assert!(has(&h, "Profiles of Kimi. Not installed") && by_id(&h, "card.fix.kimi-desktop").is_some());
+        click(&mut h, "One more: Copies of ChatGPT");
+        click(&mut h, "One more: Copies of ChatGPT");
+        h.get_by_label("Open 3 new copies of ChatGPT");
+        let end = if theme == Theme::Dark { "dark" } else { "light" };
+        let over = by_id(&h, "card.claude-desktop").unwrap().rect().center();
+        h.hover_at(over);
+        h.run_steps(12);
+        picture(&mut h, &format!("cards-{end}"));
+        // The marks on a card are the copies themselves.
+        click(&mut h, "Open Claude, Work now");
+        assert_eq!(sent(&h, "open"), 1);
+        click_id(&mut h, "card.cursor");
+        assert!(has(&h, "Details of Cursor, Work"));
+        picture(&mut h, &format!("cards-app-{end}"));
+        act(&mut h, Action::ShowSection(Section::All));
+        picture(&mut h, &format!("cards-all-{end}"));
+    }
+    THEME.set(Theme::Light);
 }
 
 /// Services without an app of their own: in sight when they are used, and always on offer.
@@ -1005,6 +1068,7 @@ fn a_missing_or_damaged_list_is_a_question_not_an_empty_window() {
     click(&mut h, "Start with an empty list");
     assert_eq!(sent(&h, "recover"), 2);
     tell(&mut h, Event::Loaded(Ok(Box::new(snapshot(vec![])))));
+    act(&mut h, Action::ShowSection(Section::Home));
     assert!(has(&h, "Choose an app and how many copies you want."));
 }
 
@@ -1290,12 +1354,13 @@ fn every_state_that_matters() {
         };
 
         let mut h = start(vec![], &[]);
+        act(&mut h, Action::ShowSection(Section::Home));
         assert!(has(&h, "Several accounts, side by side"));
         save(&mut h, "first");
 
         let three = vec![claude(1, "Personal"), claude(2, "Work"), claude(3, "Client North")];
         let mut h = start(three.clone(), &[1, 2, 3]);
-        assert!(has(&h, "3 profiles · 3 running"));
+        assert!(has(&h, "3 profiles, 3 running"));
         save(&mut h, "three");
 
         let mut h = start(accounts(), &[1, 2, 3]);
@@ -1319,7 +1384,7 @@ fn every_state_that_matters() {
             account(n, app, &format!("Client {n}"), ProfileColor::ALL[n as usize % 8], ProfileIcon::Letter)
         }));
         let mut h = start(many, &[1, 2, 14, 20]);
-        assert!(has(&h, "100 profiles · 4 running") && has(&h, "Open 96 ready profiles"));
+        assert!(has(&h, "100 profiles, 4 running") && has(&h, "Open 96 ready profiles"));
         save(&mut h, "hundred");
 
         let mut line = three.clone();

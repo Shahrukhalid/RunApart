@@ -30,7 +30,7 @@ impl App {
             let middle = rect.center();
             let big = theme::font(46.0, egui::FontFamily::Proportional);
             painter.text(middle - vec2(0.0, 26.0), Align2::CENTER_CENTER, ph::DOWNLOAD_SIMPLE, big, p.accent_ink);
-            let words = theme::font(17.0, theme::display());
+            let words = theme::font(17.0, theme::semibold());
             painter.text(middle + vec2(0.0, 26.0), Align2::CENTER_CENTER, "Drop the app here", words, p.ink);
         }
     }

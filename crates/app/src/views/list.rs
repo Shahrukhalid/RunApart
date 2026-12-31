@@ -1,16 +1,13 @@
-//! The profiles, as rows or as cards, each with its state, its problems and what can be done.
+//! The profiles: which ones are shown, their state, their problems and what can be done.
 
 use crate::symbols as ph;
-use eframe::egui::{
-    self, Align, Align2, Color32, Frame, Label, Layout, Margin, Rect, RichText, Role, Sense, Stroke, Ui, pos2, vec2,
-};
+use eframe::egui::{self, Align, Align2, Color32, Label, Layout, Rect, RichText, Role, Sense, Stroke, Ui, vec2};
 use runapart_core::adapter::{self, ADAPTERS};
 use runapart_core::engine::Installed;
 use runapart_core::model::{Profile, Separation, SetAside, SignIn, Why};
 use uuid::Uuid;
 
-use super::shell::chosen_ground;
-use super::{app_name, look, short_name, title_of};
+use super::{app_name, look, title_of};
 use crate::app::{Action, App, Order, Problem, Section, Shown};
 use crate::glass;
 use crate::parts::{self, Tone};
@@ -72,7 +69,7 @@ impl App {
             ui.add_space(space::S);
             parts::muted(ui, nothing);
         }
-        self.rows(ui, &works);
+        self.profile_cards(ui, &works);
         let mut apps: Vec<String> = Vec::new();
         for p in &gone {
             if !apps.contains(&p.app) {
@@ -97,84 +94,17 @@ impl App {
                 }
             });
             let these: Vec<Profile> = gone.iter().filter(|p| p.app == app).cloned().collect();
-            self.rows(ui, &these);
-        }
-    }
-
-    fn rows(&mut self, ui: &mut Ui, list: &[Profile]) {
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for (n, p) in list.iter().enumerate() {
-                self.row(ui, p, n == 0);
-            }
-        });
-    }
-
-    // ---- One profile ---------------------------------------------------------------------------
-
-    fn row(&mut self, ui: &mut Ui, profile: &Profile, first: bool) {
-        let (id, title) = (profile.id, title_of(profile));
-        let shown = self.shown(id);
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::click());
-        if !first {
-            let across = egui::Rangef::new(rect.left() + 4.0, rect.right() - 4.0);
-            ui.painter().hline(across, rect.top(), Stroke::new(1.0, colors().divider));
-        }
-        chosen_ground(ui, rect.expand2(vec2(5.0, -2.0)), self.is_chosen(id), glass::warmth(ui, &response));
-        self.choose(ui, rect.expand2(vec2(3.0, -4.0)), &response, profile, &title);
-
-        let inner = Rect::from_min_max(rect.min + vec2(6.0, 0.0), rect.max);
-        let press = if rect.width() < 420.0 { 58.0 } else { 66.0 };
-        let buttons = Rect::from_min_max(pos2(inner.right() - press - 40.0, inner.top()), inner.max);
-        parts::inside(ui, buttons, Layout::right_to_left(Align::Center), |ui| {
-            if adapter::get(&profile.app).is_some() {
-                self.more_button(ui, &title, profile, &shown);
-                self.open_button(ui, profile, &shown, &title, vec2(press, 28.0));
-            }
-        });
-        // The state has a column of its own where there is room for one.
-        let wide = rect.width() > 400.0;
-        let state = if wide { 104.0 } else { 0.0 };
-        let name = Rect::from_min_max(inner.min, pos2(buttons.left() - 10.0 - state, inner.bottom()));
-        parts::inside(ui, name, Layout::left_to_right(Align::Center), |ui| {
-            parts::mark(ui, &look(profile), 32.0);
             ui.add_space(space::S);
-            two_lines(ui, 34.0, |ui| {
-                let words = theme::text(&profile.label, theme::identity());
-                ui.add(Label::new(words).truncate()).on_hover_text(&profile.label);
-                let remark = self.remark(profile, &shown);
-                let muted = |words: String| Label::new(RichText::new(words).small().color(colors().muted)).truncate();
-                if wide {
-                    let app = short_name(profile);
-                    ui.add(muted(remark.map_or_else(|| app.to_owned(), |r| format!("{app}. {r}"))));
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 5.0;
-                        state_dot(ui, &shown);
-                        let word = remark.unwrap_or_else(|| {
-                            format!("{}, {}", self.state_word(profile, &shown), short_name(profile))
-                        });
-                        ui.add(muted(word));
-                    });
-                }
-            });
-        });
-        if wide {
-            let place = Rect::from_min_size(name.right_top(), vec2(state, name.height()));
-            parts::inside(ui, place, Layout::left_to_right(Align::Center), |ui| {
-                state_dot(ui, &shown);
-                ui.add(Label::new(self.state_word(profile, &shown)).truncate());
-            });
+            self.profile_cards(ui, &these);
         }
-        self.under(ui, profile, 46);
     }
 
-    fn is_chosen(&self, id: Uuid) -> bool {
+    pub(crate) fn is_chosen(&self, id: Uuid) -> bool {
         self.details.as_ref().is_some_and(|d| d.id == id)
     }
 
     /// A click anywhere on a profile shows its details.
-    fn choose(&mut self, ui: &Ui, rect: Rect, response: &egui::Response, profile: &Profile, title: &str) {
+    pub(crate) fn choose(&mut self, ui: &Ui, rect: Rect, response: &egui::Response, profile: &Profile, title: &str) {
         let on = self.is_chosen(profile.id);
         parts::ring(ui, &egui::Response { rect, ..response.clone() }, 12);
         response.widget_info(|| egui::WidgetInfo::selected(Role::Button, true, on, format!("Details of {title}")));
@@ -185,7 +115,7 @@ impl App {
     }
 
     /// The one thing about a profile that matters most besides its state.
-    fn remark(&self, profile: &Profile, shown: &Shown) -> Option<String> {
+    pub(crate) fn remark(&self, profile: &Profile, shown: &Shown) -> Option<String> {
         match shown {
             Shown::Unknown(why) => return Some(why.clone()),
             Shown::Opening | Shown::Checking => return None,
@@ -209,14 +139,22 @@ impl App {
         Some(words.to_owned())
     }
 
-    pub(crate) fn open_button(&mut self, ui: &mut Ui, profile: &Profile, shown: &Shown, title: &str, size: egui::Vec2) {
+    pub(crate) fn open_button(
+        &mut self,
+        ui: &mut Ui,
+        profile: &Profile,
+        shown: &Shown,
+        title: &str,
+        size: egui::Vec2,
+        lit: f32,
+    ) {
         let works = self.installed(&profile.app).is_some_and(|i| i.problem.is_none());
         let (label, button) = match shown {
             Shown::Opening => ("Opening…", parts::sized(ui, false, "Opening…", size)),
-            Shown::Open => ("Show", parts::sized(ui, works, "Show", size)),
+            Shown::Open => ("Show", parts::stepping(ui, works, "Show", size, lit)),
             _ if !works => ("Open", parts::sized(ui, false, "Open", size)),
             // Asked while it is not known, the engine looks again before it does anything.
-            _ => ("Open", parts::sized(ui, true, "Open", size)),
+            _ => ("Open", parts::stepping(ui, true, "Open", size, lit)),
         };
         parts::name(&button, Role::Button, &format!("{label} {title}"));
         parts::tag(&button, format!("open.{}", profile.id));
@@ -310,16 +248,24 @@ impl App {
         self.accounts_of(app).iter().find(open).map(|p| p.id)
     }
 
-    fn under(&mut self, ui: &mut Ui, profile: &Profile, left: i8) {
-        let id = profile.id;
-        let margin = Margin { left, right: 0, top: 0, bottom: 10 };
-        if let Some(problem) = self.problems.get(&id).cloned() {
-            Frame::new().inner_margin(margin).show(ui, |ui| self.problem_note(ui, id, &problem));
-        } else if let Some(adapter) = adapter::get(&profile.app)
-            && self.is_open(id)
-            && self.next_to_sign_in(&profile.app) == Some(id)
-        {
-            Frame::new().inner_margin(margin).show(ui, |ui| self.sign_in_note(ui, profile, adapter));
+    /// What has to be answered before anything else, for every copy in sight. It stands above the
+    /// cards, so nothing jumps between them.
+    pub(crate) fn under_all(&mut self, ui: &mut Ui) {
+        let here: Vec<Profile> =
+            self.snap.iter().flat_map(|s| &s.metadata.profiles).filter(|p| self.wanted(p)).cloned().collect();
+        for profile in here {
+            let id = profile.id;
+            if let Some(problem) = self.problems.get(&id).cloned() {
+                self.problem_note(ui, &profile, &problem);
+            } else if let Some(adapter) = adapter::get(&profile.app)
+                && self.is_open(id)
+                && self.next_to_sign_in(&profile.app) == Some(id)
+            {
+                self.sign_in_note(ui, &profile, adapter);
+            } else {
+                continue;
+            }
+            ui.add_space(space::S);
         }
     }
 
@@ -387,7 +333,8 @@ impl App {
         });
     }
 
-    fn problem_note(&mut self, ui: &mut Ui, id: Uuid, problem: &Problem) {
+    fn problem_note(&mut self, ui: &mut Ui, profile: &Profile, problem: &Problem) {
+        let (id, title) = (profile.id, title_of(profile));
         let (tone, words) = match problem {
             Problem::Failed(words) | Problem::NotSaved(_, words) | Problem::Missing(words) => (Tone::Bad, words.clone()),
             Problem::Skipped(why) => (Tone::Warn, format!("Not opened with the others. {why}")),
@@ -404,7 +351,7 @@ impl App {
                 "Its window is closed, but it goes on working in the background. Quit it from its icon in the notification area, or end it here.".into(),
             ),
         };
-        parts::note_with(ui, tone, &words, |ui| {
+        parts::note_with(ui, tone, &format!("{title}: {words}"), |ui| {
             let way = match problem {
                 Problem::Failed(_) => Some(("Try again", Action::Open(vec![id]))),
                 Problem::NotSaved(answer, _) => Some(("Save again", Action::SignedIn(id, *answer))),
@@ -491,8 +438,7 @@ impl App {
     fn away_row(&mut self, ui: &mut Ui, profile: &Profile, why: &str, buttons: impl FnOnce(&mut Self, &mut Ui, &str)) {
         let (p, title) = (colors(), title_of(profile));
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover());
-        ui.painter().rect_filled(rect, 16, p.note);
-        glass::edge(ui.painter(), rect, 16);
+        glass::sheet(ui.painter(), rect, theme::PANEL_RADIUS, p.card);
         let inner = Rect::from_min_max(rect.min + vec2(14.0, 0.0), rect.max - vec2(10.0, 0.0));
         parts::inside(ui, inner, Layout::right_to_left(Align::Center), |ui| {
             buttons(self, ui, &title);
