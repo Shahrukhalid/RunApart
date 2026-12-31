@@ -1,26 +1,16 @@
 name: Sign with SignPath
-description: Sends files to SignPath, waits for the approval there, and puts the signed ones back. See docs/SIGNING.md.
+description: Sends the collected files to SignPath and brings them back signed
+# A part of its own, because GitHub refuses a whole workflow that names an action which is not
+# allowed in the repository, even if its step is skipped. It is allowed once signing is set up.
 inputs:
-  folder: { description: Folder of the files, required: true }
-  files: { description: File name or pattern, required: true }
-  name: { description: Name of the upload, required: true }
-  configuration: { description: Artifact configuration in SignPath, required: true }
-  policy: { description: Signing policy in SignPath, required: true }
-  organization: { description: Organization ID in SignPath, required: true }
-  token: { description: API token of the SignPath CI user, required: true }
+  name: { description: "What is signed: program or installer", required: true }
+  api-token: { description: Token of SignPath, required: true }
+  organization-id: { description: Organization in SignPath, required: true }
+  policy: { description: Signing policy, required: true }
 runs:
   using: composite
   steps:
-    - shell: pwsh
-      env: { FOLDER: "${{ inputs.folder }}", FILES: "${{ inputs.files }}" }
-      run: |
-        $ErrorActionPreference = 'Stop'
-        $to = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'unsigned')
-        Get-ChildItem $to | Remove-Item
-        $found = @(Get-ChildItem $env:FOLDER -Filter $env:FILES -File)
-        if ($found.Count -eq 0) { throw "Nothing to sign: $env:FILES in $env:FOLDER" }
-        $found | Copy-Item -Destination $to
-    - id: upload
+    - id: unsigned
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: unsigned-${{ inputs.name }}
@@ -29,27 +19,12 @@ runs:
         retention-days: 1
     - uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
       with:
-        api-token: ${{ inputs.token }}
-        organization-id: ${{ inputs.organization }}
+        api-token: ${{ inputs.api-token }}
+        organization-id: ${{ inputs.organization-id }}
         project-slug: runapart
         signing-policy-slug: ${{ inputs.policy }}
-        artifact-configuration-slug: ${{ inputs.configuration }}
-        github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+        artifact-configuration-slug: ${{ inputs.name }}
+        github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
         wait-for-completion: true
         wait-for-completion-timeout-in-seconds: 3000
         output-artifact-directory: ${{ runner.temp }}/signed-${{ inputs.name }}
-    - shell: pwsh
-      env: { FOLDER: "${{ inputs.folder }}", NAME: "${{ inputs.name }}", POLICY: "${{ inputs.policy }}" }
-      run: |
-        $ErrorActionPreference = 'Stop'
-        foreach ($file in Get-ChildItem (Join-Path $env:RUNNER_TEMP 'unsigned') -File) {
-          $signed = Join-Path $env:RUNNER_TEMP "signed-$env:NAME\$($file.Name)"
-          if (-not (Test-Path $signed)) { throw "SignPath sent no signed $($file.Name)" }
-          $signature = Get-AuthenticodeSignature $signed
-          # Windows does not trust the test certificate, so only the real one has to be valid.
-          if (-not $signature.SignerCertificate -or ($env:POLICY -notlike 'test*' -and $signature.Status -ne 'Valid')) {
-            throw "$($file.Name) is not signed properly: $($signature.StatusMessage)"
-          }
-          Copy-Item $signed (Join-Path $env:FOLDER $file.Name) -Force
-          "Signed: $($file.Name) by $($signature.SignerCertificate.Subject)"
-        }

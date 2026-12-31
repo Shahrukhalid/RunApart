@@ -14,9 +14,25 @@ name = "tools"
 path = "src/main.rs"
 
 [dependencies]
+runapart-core.workspace = true
+runapart-update.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+egui-phosphor = { version = "0.15", features = ["regular"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "fast", "zeroize"] }
+getrandom = "0.4"
 harfrust = "0.15"
+png = "0.18"
+sha2 = "0.11"
 skrifa = "0.49"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+font-subset = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+runapart-setup = { path = "../setup" }
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

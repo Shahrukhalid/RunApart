@@ -1,9 +1,52 @@
 # Changes
 
-## Not released yet
+## 0.4.0
 
-- RunApart is open source now, under the MIT licence. The text is in every download
-- Everything is prepared for signed downloads
+A new window:
+
+- **Glass.** Your desktop shines through, with the glass of macOS and of Windows 11. A rail, your apps on the left, the profiles beside them
+- **Letters of its own.** Wide titles, and a clear typeface with equal digits for everything you read
+- **Light, dark, or System**, which follows your computer and is the default. The small button at the top right changes it. Less transparency and less motion are switches in Settings, and what you set in the system counts too
+- **New profile** at the top asks which app and how many. You can also drag an app onto the window. Search is always there
+- **About RunApart**: the version, who makes it, and where to get help
+- It fits small windows, can be used with the keyboard alone, and draws nothing while nothing changes
+
+Two more apps: **Devin Desktop**, which was called Windsurf, and **Poe**. Nineteen others were looked at; [what happened](https://github.com/nexonic-technologies/RunApart/blob/main/docs/COMPATIBILITY.md#looked-at-and-not-offered).
+
+One plain word for each profile: Running, Ready, Not signed in, Needs review, App missing. Its menu can also show its folder, and **Start empty** gives it a new folder and moves the old one to the bin.
+
+RunApart can update itself, on a Mac and on Windows. It accepts only what is signed, goes back by itself if a new version does not start, and never closes the apps you opened. Install 0.4.0 over the version you have once more by hand; the ones after it can come by themselves.
+
+You do not need to keep RunApart open:
+
+- **Close it as soon as your copies are open. They stay.** If some are still starting, RunApart finishes that first and then ends
+
+Safer. Two more outside reviews found fourteen cases. Each has a test:
+
+- A copy that once shared a folder with another never gets that folder back, in whatever order the two are removed and brought back
+- If two entries named one folder, the one that stays has to be confirmed again before it opens with others
+- **Start with an empty folder** happens completely or not at all
+- An incomplete list never takes the place of a good backup, and an old answer never overwrites a newer list
+- Removing is written down first. Cut short anywhere, it is finished or taken back at the next start
+- One broken entry in a very old list no longer stops RunApart
+- A copy you reported as **Wrong account** never opens with the others, also when the rest of a group is resumed
+- A start from the menu bar and one from the window no longer lose each other's answer
+- If RunApart has to go on with an older list, it asks you to confirm each account again
+- If your answer about an account cannot be saved, you can save it again, and nothing else opens until then
+- After an app was updated or installed anew, each of its profiles is opened by itself once, and you say whether the account is still right. **Look at them now** does it one after another
+- One line for signing in per app, however many times you click. **Check account again** takes a confirmation back
+
+Under the hood:
+
+- Everything is Rust now, also the Windows installer, the packages and the shortcuts. Shortcuts on a Mac made by earlier versions are replaced by themselves
+- A smaller download, by about a third: only the letters, symbols and parts that are used. RunApart is in English; the extra typeface for Arabic script is gone, and such names now use the typeface of your system
+- The project moved to [nexonic-technologies](https://github.com/nexonic-technologies/RunApart). Old links lead there
+- RunApart is open source, under the MIT licence. The text is in every download
+- Everything is prepared for downloads signed with a certificate from Apple and for Windows. They are not signed yet, so both systems ask at the first start
+
+The list is saved in a new format. Version 0.3.1 cannot open it; the old list is kept as `profiles-before-0.4.json`.
+
+**Not confirmed by a test:** signing in with real accounts, and RunApart on an ordinary Windows 11 desktop. The checks used the real apps without signing in, on macOS 15, macOS 26 and Windows Server 2025. So look at the account in each window before you use it.
 
 ## 0.3.1
 

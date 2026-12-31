@@ -49,7 +49,7 @@ fn install(home: &Path, mode: &str) -> AppIdentity {
 fn desk(mode: &str) -> Desk {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("Apps with space");
-    let (app, other) = (install(&home, mode), install(&home.join("other"), mode));
+    let (app, other) = (install(&home, mode), install(&home.join("other"), &format!("{mode}-claude")));
     let data = DataRoot::open(tmp.path().join("RunApart data ü")).unwrap();
     let engine = Engine::new(data).with_stand_in(APP, app.clone()).with_stand_in(OTHER, other.clone());
     Desk { engine, app, other, normal: home.join("normal"), _tmp: tmp }
@@ -215,7 +215,7 @@ fn a_copy_that_ignores_its_folder_is_closed_again() {
         assert!(matches!(answer, Err(Error::NotSeparate(_))), "{mode}: {answer:?}");
         assert_eq!(desk.starts(), 1, "{mode} did run");
         let revision = runapart_core::adapter::get(APP).unwrap().revision;
-        assert_eq!(desk.saved(&account).separation(revision, Some("1.0")), Separation::Failed);
+        assert_eq!(desk.saved(&account).separation(revision, Some(&desk.app.build())), Separation::Failed);
         assert!(!desk.saved(&account).may_open_with_others());
         assert!(Table::scan().unwrap().of_app(&desk.app.executable).is_empty(), "{mode} must not stay open");
         assert_eq!(desk.engine.metadata().unwrap().profiles[0].last_opened, None);
@@ -239,12 +239,13 @@ fn old_files_do_not_count_as_a_check() {
     let desk = desk("quiet");
     let account = desk.add();
     let revision = runapart_core::adapter::get(APP).unwrap().revision;
-    let seen = |version| desk.saved(&account).separation(revision, Some(version));
+    let build = |version: &str| AppIdentity { version: version.into(), ..desk.app.clone() }.build();
+    let seen = |version| desk.saved(&account).separation(revision, Some(&build(version)));
     assert_eq!(seen("1.0"), Separation::Unverified);
     assert!(matches!(desk.engine.open(account.id).unwrap(), Opened::Started(_)));
     assert_eq!(seen("1.0"), Separation::Verified);
     assert_eq!(seen("1.1"), Separation::NeedsReview, "after an update it has to be seen again");
-    assert_eq!(desk.saved(&account).separation(revision + 1, Some("1.0")), Separation::NeedsReview);
+    assert_eq!(desk.saved(&account).separation(revision + 1, Some(&build("1.0"))), Separation::NeedsReview);
     assert!(!desk.saved(&account).may_open_with_others(), "nobody has confirmed the account");
     desk.engine.set_sign_in(account.id, SignIn::Confirmed).unwrap();
     assert!(desk.saved(&account).may_open_with_others());
@@ -431,15 +432,17 @@ fn paused_and_unknown_apps_get_no_copies() {
     }
 }
 
-/// Writes into the real Desktop or Applications folder, so only on the build machines.
+/// The build machines ask for it by name.
 #[cfg(any(target_os = "macos", windows))]
 #[test]
+#[ignore = "writes into the real Desktop or Applications folder"]
 fn a_shortcut_follows_the_name_and_goes_with_the_copy() {
-    if std::env::var_os("CI").is_none() {
-        return;
-    }
     let desk = desk("honest");
-    let program = std::env::current_exe().unwrap();
+    // On a Mac a shortcut is made from the small program that lies next to RunApart's own.
+    let [program, small] = ["runapart", "open-profile"].map(|name| desk.normal.with_file_name(name));
+    for path in [&program, &small] {
+        std::fs::copy(env!("CARGO_BIN_EXE_fake-app"), path).unwrap();
+    }
     let account = desk.add();
     let draft = |label: &str| Draft { label: label.into(), color: account.color, icon: account.icon };
     desk.engine.edit(account.id, &draft("Shortcut trial A")).unwrap();
@@ -467,4 +470,209 @@ fn names_are_checked() {
     assert!(desk.engine.edit(second.id, &draft("ChatGPT 2")).is_err());
     desk.engine.edit(second.id, &draft("Acme")).unwrap();
     assert_eq!(desk.engine.metadata().unwrap().profile(second.id).unwrap().label, "Acme");
+}
+
+/// The login of a copy: written by the stand-in at its first start, and only there.
+fn login(dir: &Path, app: &str) -> PathBuf {
+    dir.join(if app == OTHER { "d" } else { "h" }).join("auth.json")
+}
+
+/// Two apps that are told where to keep things in different ways, their normal ones beside them,
+/// and what is asked of logins: apart, still there after a restart, and signing out of one is
+/// signing out of one.
+#[test]
+fn logins_of_different_apps_and_copies_never_meet() {
+    let desk = desk("honest");
+    let read = |path: PathBuf| std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    for app in [APP, OTHER] {
+        desk.engine.open_normal(app).unwrap();
+    }
+    let normal = [desk.normal.join("auth.json"), desk.other.executable.with_file_name("normal/auth.json")];
+    let normal = if cfg!(target_os = "macos") {
+        [normal[0].clone(), desk.other.path.with_file_name("normal/auth.json")]
+    } else {
+        normal
+    };
+    let copies: Vec<(Profile, &str)> = [APP, OTHER, APP, OTHER, OTHER].map(|app| (desk.add_to(app), app)).to_vec();
+    for (copy, _) in &copies {
+        assert!(matches!(desk.engine.open(copy.id).unwrap(), Opened::Started(_)));
+    }
+    let own = |n: usize| login(&desk.dir(&copies[n].0), copies[n].1);
+    let all = || (0..copies.len()).map(own).chain(normal.clone()).map(read).collect::<Vec<_>>();
+    let before = all();
+    assert_eq!(before.iter().collect::<std::collections::HashSet<_>>().len(), 7, "seven logins: {before:?}");
+    // The tool inside one of them has a folder of its own in each copy too.
+    for (copy, _) in copies.iter().filter(|(_, app)| *app == OTHER) {
+        assert!(desk.dir(copy).join("h/settings").exists());
+        assert!(!desk.dir(copy).join("h/auth.json").exists());
+    }
+
+    // One is closed and opened again, and is still signed in.
+    let (first, _) = &copies[0];
+    desk.close(first);
+    desk.engine.open(first.id).unwrap();
+    assert_eq!(all(), before);
+    // Signing out of one changes no other, and not the normal app.
+    std::fs::remove_file(own(1)).unwrap();
+    for n in [0, 2, 3, 4] {
+        assert_eq!(read(own(n)), before[n]);
+    }
+    assert_eq!(normal.map(read), before[5..]);
+}
+
+/// An app that keeps its windows apart and its login not. A folder that is in use says nothing about
+/// the account, so RunApart never says it does.
+#[test]
+fn a_shared_login_is_never_called_separate() {
+    let desk = desk("sharing");
+    // This one keeps its login where RunApart looks for it, so it is found out and closed.
+    let watched = desk.add();
+    assert!(matches!(desk.engine.open(watched.id), Err(Error::NotSeparate(_))));
+    // This one keeps it with its windows. Those are in the right place, and the login is not.
+    let copies = [desk.add_to(OTHER), desk.add_to(OTHER)];
+    for copy in &copies {
+        assert!(matches!(desk.engine.open(copy.id).unwrap(), Opened::Started(_)));
+        assert!(!login(&desk.dir(copy), OTHER).exists(), "it is somewhere else");
+        let saved = desk.saved(copy);
+        assert_eq!(saved.sign_in, SignIn::Pending, "only the person can say which account it is");
+        assert!(!saved.may_open_with_others());
+    }
+}
+
+/// From the review of 0.3.0: files of an earlier session, and a program that writes nothing.
+#[test]
+fn audit_stale_files_cannot_certify_a_launch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let identity = install(&tmp.path().join("app"), "inert");
+    let root = runapart_core::paths::canonical(tmp.path()).unwrap();
+    let plan = runapart_core::adapter::get(APP).unwrap().plan(&identity, &root).unwrap();
+    assert_eq!(plan.proof.len(), 2);
+    for path in &plan.proof {
+        std::fs::create_dir_all(path).unwrap();
+        std::fs::write(path.join("previous-session"), "unchanged").unwrap();
+    }
+    let observed = process::start(&plan, Duration::from_secs(3));
+    let starts = std::fs::read_to_string(tmp.path().join("app/starts")).unwrap();
+    assert_eq!(starts.lines().count(), 1, "it really ran");
+    assert!(observed.is_err(), "old files alone passed the launch check: {observed:?}");
+}
+
+/// Again and again, because what goes wrong here only goes wrong sometimes.
+#[test]
+fn quick_clicks_never_start_a_second_program() {
+    let desk = desk("honest");
+    let copy = desk.add();
+    for round in 0..20 {
+        let gate = std::sync::Barrier::new(4);
+        let answers: Vec<_> = std::thread::scope(|s| {
+            let jobs: Vec<_> = (0..4)
+                .map(|_| {
+                    let (engine, gate) =
+                        (Engine::new(desk.engine.data().clone()).with_stand_in(APP, desk.app.clone()), &gate);
+                    s.spawn(move || {
+                        gate.wait();
+                        engine.open(copy.id)
+                    })
+                })
+                .collect();
+            jobs.into_iter().map(|j| j.join().unwrap()).collect()
+        });
+        let started = answers.iter().filter(|a| matches!(a, Ok(Opened::Started(_)))).count();
+        assert_eq!((started, desk.running()), (1, 1), "round {round}: {answers:?}");
+        desk.close(&copy);
+    }
+}
+
+/// Asked to open together with others, a copy is looked at once more, right before it starts.
+#[test]
+fn what_changed_since_the_click_counts() {
+    use runapart_core::engine::Way;
+    let desk = desk("honest");
+    let copy = desk.add();
+    let skipped = |why: &str| match desk.engine.open_as(copy.id, Way::Together) {
+        Err(Error::Skipped(words)) => assert!(words.contains(why), "{words}"),
+        other => panic!("{why}: {other:?}"),
+    };
+    skipped("not confirmed");
+    desk.engine.set_sign_in(copy.id, SignIn::Confirmed).unwrap();
+    skipped("never seen");
+    desk.engine.open(copy.id).unwrap();
+    desk.close(&copy);
+    assert!(matches!(desk.engine.open_as(copy.id, Way::Together).unwrap(), Opened::Started(_)));
+    desk.close(&copy);
+    desk.engine.set_sign_in(copy.id, SignIn::WrongWindow).unwrap();
+    skipped("wrong account");
+    desk.engine.set_sign_in(copy.id, SignIn::Confirmed).unwrap();
+    // The app was updated in between, or replaced by one from somebody else or at another place.
+    for other in [
+        AppIdentity { signer: Some("Somebody else".into()), ..desk.app.clone() },
+        AppIdentity { path: desk.app.path.with_file_name("elsewhere"), ..desk.app.clone() },
+    ] {
+        let engine = Engine::new(desk.engine.data().clone()).with_stand_in(APP, other);
+        assert!(matches!(engine.open_as(copy.id, Way::Together), Err(Error::Skipped(_))));
+    }
+    let newer = AppIdentity { version: "2.0".into(), ..desk.app.clone() };
+    let engine = Engine::new(desk.engine.data().clone()).with_stand_in(APP, newer);
+    assert!(matches!(engine.open_as(copy.id, Way::Together), Err(Error::Skipped(_))));
+    assert_eq!(desk.running(), 0);
+    // Another copy that was looked at says nothing about this one.
+    let second = desk.add();
+    engine.open(second.id).unwrap();
+    desk.close(&second);
+    engine.set_sign_in(second.id, SignIn::Confirmed).unwrap();
+    assert!(matches!(engine.open_as(copy.id, Way::Together), Err(Error::Skipped(_))));
+    // By itself it opens. Its account may be another one now, so the person looks at it once more.
+    engine.open(copy.id).unwrap();
+    desk.close(&copy);
+    assert_eq!(desk.saved(&copy).sign_in, SignIn::LookAgain);
+    assert!(matches!(engine.open_as(copy.id, Way::Together), Err(Error::Skipped(_))));
+    engine.set_sign_in(copy.id, SignIn::Confirmed).unwrap();
+    engine.open_as(copy.id, Way::Together).unwrap();
+    engine.put_away(copy.id).unwrap_err();
+    desk.close(&copy);
+    engine.put_away(copy.id).unwrap();
+    assert!(engine.open_as(copy.id, Way::Together).is_err(), "it is put away now");
+}
+
+/// RunApart in a process of its own: opens the copies of a list and ends. Started by the test below.
+#[test]
+#[ignore = "a part of copies_go_on_without_runapart"]
+fn opens_everything_and_ends() {
+    let from = |name: &str| std::env::var_os(name).map(PathBuf::from).expect(name);
+    let app = install(&from("RUNAPART_TRIAL_APP"), "honest");
+    let engine = Engine::new(DataRoot::open(from("RUNAPART_TRIAL_DATA")).unwrap()).with_stand_in(APP, app);
+    for profile in engine.metadata().unwrap().profiles {
+        assert!(matches!(engine.open(profile.id).unwrap(), Opened::Started(_)));
+    }
+}
+
+/// Nobody has to keep RunApart open for the copies it opened.
+#[test]
+fn copies_go_on_without_runapart() {
+    let desk = desk("honest");
+    let copies = [desk.add(), desk.add(), desk.add()];
+    let home = desk.normal.parent().unwrap();
+    // Into a file. The end of a pipe would only be seen once the copies that inherited it are gone.
+    let words = home.join("words");
+    let ended = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "--ignored", "opens_everything_and_ends"])
+        .env("RUNAPART_TRIAL_APP", home)
+        .env("RUNAPART_TRIAL_DATA", home.with_file_name("RunApart data ü"))
+        .stdout(std::fs::File::create(&words).unwrap())
+        .status()
+        .unwrap();
+    let words = std::fs::read_to_string(&words).unwrap();
+    assert!(ended.success() && words.contains("1 passed"), "{words}");
+
+    // The process that opened them is gone. They are not, and are still the same a while later.
+    let pids = || copies.each_ref().map(|copy| desk.pid(copy).expect("it is still open"));
+    let before = pids();
+    std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(pids(), before);
+    assert_eq!(desk.running(), 3);
+    // Opened again, RunApart knows them, does not start them twice, and can close one.
+    for copy in &copies {
+        assert!(!matches!(desk.engine.open(copy.id).unwrap(), Opened::Started(_)));
+    }
+    assert_eq!(pids(), before);
 }

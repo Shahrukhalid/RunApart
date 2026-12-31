@@ -62,6 +62,10 @@ pub fn signer(_app: &AppIdentity) -> Option<String> {
     None
 }
 
+pub fn signed_by(_app: &Path, _identifier: &str) -> Option<String> {
+    None
+}
+
 pub fn focus(_pid: u32) -> super::Focus {
     super::Focus::NoWindow
 }
@@ -82,6 +86,10 @@ pub fn has_window(_pid: u32) -> bool {
 
 pub fn reduce_motion() -> bool {
     false
+}
+
+pub fn reduce_transparency() -> bool {
+    true
 }
 
 pub fn create_shortcut(_name: &str, _program: &Path, _profile: Uuid) -> Result<PathBuf> {

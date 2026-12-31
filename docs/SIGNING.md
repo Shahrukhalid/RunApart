@@ -1,6 +1,6 @@
 # Signing, step by step
 
-For the owner. The build does everything below by itself as soon as the values are in GitHub. Until then it makes unsigned downloads, as before. Only a new version is signed, not every change.
+For the owner. The build does everything below by itself as soon as the values are in GitHub. Until then it releases unsigned downloads, which update themselves too. The first signed version reaches everyone as an ordinary update. Only a new version is signed, not every change.
 
 Put values only into **Settings, Secrets and variables, Actions** of the repository. Never into a file, an issue or a chat.
 
@@ -38,7 +38,7 @@ Keep the `.p12` and `.p8` files in a safe place and delete them from Downloads. 
 [SignPath Foundation](https://signpath.org) signs open source projects for free. It decides itself whom it accepts.
 
 1. [Apply](https://signpath.org/apply) with this repository. The [code signing policy](CODE-SIGNING-POLICY.md) they ask for is ready.
-2. When accepted, make a project with the slug `runapart` and two artifact configurations, both of the kind "zip with one program": `program` for `RunApart.exe` and `installer` for `RunApart-*-setup.exe`. Set the product name to `RunApart` in both.
+2. When accepted, make a project with the slug `runapart` and two artifact configurations, both for a zip with programs in it: `program` for `RunApart.exe` and `Uninstall.exe`, and `installer` for `RunApart-*-setup.exe`. Set the product name to `RunApart` in both.
 3. In GitHub, **Settings, Actions, General**, add `signpath/github-action-submit-signing-request@*` to the allowed actions.
 4. Set in GitHub:
 
@@ -48,7 +48,7 @@ Keep the `.p12` and `.p8` files in a safe place and delete them from Downloads. 
 | Variable | `SIGNPATH_ORGANIZATION_ID` | From the address in SignPath |
 | Variable | `SIGNPATH_SIGNING_POLICY` | `release-signing` |
 
-With every new version, SignPath asks twice for your approval, for the program and for the installer. The build waits 50 minutes each time. The small uninstall program that the installer writes is not signed.
+With every new version, SignPath asks twice for your approval, for the program and for the installer. The build waits 50 minutes each time. The uninstaller is signed together with the program.
 
 `test-signing` would publish files with a certificate that Windows does not trust. Try it on a branch, not with a release.
 

@@ -1,0 +1,56 @@
+{
+ "schema": 1,
+ "apps": [
+  {
+   "key": "claude",
+   "name": "Claude"
+  }
+ ],
+ "profiles": [
+  {
+   "id": "00000000-0000-0000-0000-000000000001",
+   "app": "claude",
+   "label": "Work",
+   "color": "green",
+   "icon": "briefcase",
+   "dir": "smoketest1",
+   "created_at": 1700000001,
+   "sign_in": "confirmed",
+   "route": {
+    "kind": "desktop",
+    "adapter": "claude-desktop"
+   }
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000002",
+   "app": "claude",
+   "label": "Personal",
+   "color": "green",
+   "icon": "briefcase",
+   "dir": "smoketest2",
+   "created_at": 1700000002,
+   "sign_in": "not-confirmed",
+   "route": {
+    "kind": "desktop",
+    "adapter": "claude-desktop"
+   }
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000003",
+   "app": "claude",
+   "label": "A website",
+   "route": {
+    "kind": "browser"
+   },
+   "dir": "smoketest3",
+   "created_at": 1700000003
+  }
+ ],
+ "workspaces": [],
+ "settings": {
+  "theme": "light",
+  "text_scale": 1.0,
+  "reduce_motion": false,
+  "preferred_browser": null
+ }
+}

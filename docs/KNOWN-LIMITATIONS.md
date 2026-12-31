@@ -2,7 +2,7 @@
 
 ## Accounts
 
-- **Not tested with real accounts.** Each copy is seen using its own folder. That the logins stay apart follows from it for most apps, but nobody has tried it for a day with two accounts.
+- **Not tested with real accounts.** [This list](TRIAL.md) says what is still to be tried. Each copy is seen using its own folder. That the logins stay apart follows from it for most apps, but nobody has tried it for a day with two accounts.
 - **RunApart cannot see the account.** The check mark means: seen in its own folder, and you said the account is right.
 - **Sign-in links** open in whichever window the system or browser picks. Codes are safer. RunApart does not intercept them.
 - **Antigravity** copies are paused. [Why](COMPATIBILITY.md#antigravity-and-antigravity-ide-paused).
@@ -21,9 +21,20 @@
 
 ## macOS
 
-- Tested on macOS 15 with Apple silicon. Intel Macs are not built.
+- Tested on macOS 15 and 26 with Apple silicon. Intel Macs are not built.
 - The Dock shows several equal icons. Which is which shows only in RunApart.
 - A copy whose last window was closed keeps running. **Show** brings it forward, but some apps open a new window only when you click their Dock icon.
+
+## Glass
+
+- Only the ground of the window is real glass. Menus, dialogs and the panel of details are nearly solid, because the system blurs what is behind a window, not what is inside it.
+- Acrylic on Windows becomes a plain colour while another window is in front, with energy saving on, and in most remote sessions. That is how Windows does it.
+- On Windows the title bar is the ordinary one of the system.
+
+## New versions
+
+- Versions before 0.4 have no updater. Install the new version over them; profiles stay.
+- Somebody who controls your connection can keep the answer from you, so that you hear of a new version later. He cannot give you a false one.
 
 ## Everything else
 

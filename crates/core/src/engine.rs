@@ -10,13 +10,14 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::adapter::{self, ADAPTERS, Adapter, LaunchPlan};
-use crate::error::{Error, Result};
+use crate::error::{Error, Recovery, Result};
 use crate::model::{
-    AppIdentity, Check, Metadata, Profile, ProfileColor, ProfileIcon, SetAside, Settings, SignIn, Why, free_label, now,
+    AppIdentity, Build, Check, Metadata, Profile, ProfileColor, ProfileIcon, Removal, Separation, SetAside, Settings,
+    SignIn, Why, free_label, now,
 };
 use crate::paths::{self, DataRoot};
 use crate::platform::{self, Focus};
-use crate::process::{self, RunRecord, RunState, Table};
+use crate::process::{self, Asked, RunRecord, RunState, Table};
 use crate::store::{Store, open_lock};
 use crate::text::{clean_label, same_label};
 
@@ -32,6 +33,28 @@ pub struct Engine {
     stand_ins: HashMap<String, AppIdentity>,
     /// What was found out about each app, so its signature is only read again when it changed.
     known: Arc<Mutex<HashMap<&'static str, Known>>>,
+    trial: Trial,
+}
+
+/// For tests only: a bin that is just a folder, and a place where everything stops as if the
+/// computer had been switched off there.
+#[doc(hidden)]
+#[derive(Clone, Debug, Default)]
+pub struct Trial {
+    pub bin: Option<PathBuf>,
+    pub stop_at: Option<Step>,
+}
+
+/// The points of a removal between which it can be cut short.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Planned,
+    Moved,
+    Begun,
+    Emptied,
+    /// Not a power cut: the bin says no.
+    BinRefuses,
 }
 
 #[derive(Clone, Debug)]
@@ -89,7 +112,7 @@ impl Draft {
 #[derive(Clone, Debug)]
 pub struct Installed {
     pub adapter: &'static Adapter,
-    pub version: String,
+    pub build: Build,
     pub path: PathBuf,
     /// Why it cannot be used, for example a missing signature.
     pub problem: Option<String>,
@@ -105,6 +128,9 @@ pub enum Opened {
     AlreadyOpen,
     /// It is open, but its window could not be brought forward.
     NotShown,
+    /// Asked for its window, a second program appeared, and it is not certain that RunApart started
+    /// it. So it was left alone.
+    PerhapsTwice,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +140,23 @@ pub enum Closed {
     Waiting,
     /// No window, but it goes on working, for example in the notification area.
     Background,
+}
+
+/// How a copy is opened. It is checked again right before the start, under the copy's lock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// The person asked for exactly this one, for example to sign in or to put something right.
+    ByItself,
+    /// Together with others. Only copies without any open question start this way.
+    Together,
+}
+
+/// What goes when a copy is removed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Goes {
+    Folder,
+    /// Only its line in the list. The folder belongs to another entry, or to nobody for certain.
+    LineOnly,
 }
 
 /// Below this much free memory, nothing more is opened together with others.
@@ -128,8 +171,9 @@ impl Installed {
     #[doc(hidden)]
     pub fn example(id: &str, problem: Option<&str>) -> Self {
         let adapter = adapter::get(id).expect("a supported app");
-        let (version, path) = ("1.0".into(), PathBuf::from(format!("/Applications/{}.app", adapter.name)));
-        Self { adapter, version, path, problem: problem.map(str::to_owned) }
+        let build = Build { version: "1.0".into(), mark: "example".into() };
+        let path = PathBuf::from(format!("/Applications/{}.app", adapter.name));
+        Self { adapter, build, path, problem: problem.map(str::to_owned) }
     }
 }
 
@@ -139,13 +183,23 @@ impl Engine {
     }
 
     pub fn new(data: DataRoot) -> Self {
-        Self { store: Store::new(data), stand_ins: HashMap::new(), known: Arc::default() }
+        Self { store: Store::new(data), stand_ins: HashMap::new(), known: Arc::default(), trial: Trial::default() }
     }
 
     #[doc(hidden)]
     pub fn with_stand_in(mut self, id: &str, app: AppIdentity) -> Self {
         self.stand_ins.insert(id.to_owned(), app);
         self
+    }
+
+    #[doc(hidden)]
+    pub fn with_trial(mut self, trial: Trial) -> Self {
+        self.trial = trial;
+        self
+    }
+
+    fn passed(&self, step: Step) -> Result<()> {
+        if self.trial.stop_at == Some(step) { Err(Error::blocked(format!("Stopped at {step:?}."))) } else { Ok(()) }
     }
 
     pub fn data(&self) -> &DataRoot {
@@ -219,7 +273,7 @@ impl Engine {
                 problem
             });
             let problem = adapter.paused.map(str::to_owned).or(problem);
-            Some(Installed { adapter, version: app.version, path: app.path, problem })
+            Some(Installed { adapter, build: app.build(), path: app.path, problem })
         };
         ADAPTERS.iter().filter_map(look).collect()
     }
@@ -230,20 +284,34 @@ impl Engine {
     /// chosen under the lock, so two requests at once get two names.
     pub fn create_next(&self, app: &str) -> Result<Profile> {
         let adapter = usable(app)?;
-        self.store.update(|m| {
+        self.with_new_folder(|m, folder| {
             let existing: Vec<_> = m.profiles.iter().filter(|p| p.app == app).collect();
             let draft = Draft::suggestion(adapter, &existing);
-            self.add(m, adapter, &draft)
+            self.add(m, adapter, &draft, folder)
         })
     }
 
     /// Adds an account with an empty folder. Nothing is opened and the normal app is not touched.
     pub fn create(&self, app: &str, draft: &Draft) -> Result<Profile> {
         let adapter = usable(app)?;
-        self.store.update(|m| self.add(m, adapter, draft))
+        self.with_new_folder(|m, folder| self.add(m, adapter, draft, folder))
     }
 
-    fn add(&self, m: &mut Metadata, adapter: &Adapter, draft: &Draft) -> Result<Profile> {
+    /// A change that may need an empty folder. If the list cannot be saved, the folder goes again,
+    /// so nothing half made stays behind.
+    fn with_new_folder<T>(&self, change: impl FnOnce(&mut Metadata, &mut Option<String>) -> Result<T>) -> Result<T> {
+        let mut made = None;
+        let result = self.store.update(|m| change(m, &mut made));
+        if let (Err(_), Some(token)) = (&result, &made)
+            && let Ok(dir) = self.data().profile_dir(token)
+        {
+            // Only an empty one can go this way.
+            let _ = std::fs::remove_dir(dir);
+        }
+        result
+    }
+
+    fn add(&self, m: &mut Metadata, adapter: &Adapter, draft: &Draft, made: &mut Option<String>) -> Result<Profile> {
         let label = clean_label(&draft.label)?;
         if m.profiles.iter().any(|p| p.app == adapter.id && same_label(&p.label, &label)) {
             return Err(Error::invalid(format!("{} already has a copy called {label}.", adapter.name)));
@@ -255,7 +323,7 @@ impl Engine {
             label,
             color: draft.color,
             icon: draft.icon,
-            dir: self.new_folder(m, id)?,
+            dir: self.new_folder(m, id, made)?,
             created_at: now(),
             last_opened: None,
             shortcut: None,
@@ -267,11 +335,12 @@ impl Engine {
     }
 
     /// An empty folder that no entry names, not even one that is no longer used.
-    fn new_folder(&self, m: &Metadata, id: Uuid) -> Result<String> {
+    fn new_folder(&self, m: &Metadata, id: Uuid, made: &mut Option<String>) -> Result<String> {
         loop {
             let dir = paths::new_token();
             if !m.folder_shared(&dir, id) && !self.data().profile_dir(&dir)?.exists() {
                 self.data().create_profile_dir(&dir)?;
+                *made = Some(dir.clone());
                 return Ok(dir);
             }
         }
@@ -352,14 +421,7 @@ impl Engine {
     /// meantime, such as removing it, is known from then on.
     fn hold(&self, id: Uuid) -> Result<(File, Metadata, Profile)> {
         let first = self.metadata()?.any(id).ok_or_else(missing)?.clone();
-        let named = if paths::valid_token(&first.dir) { first.dir.clone() } else { id.to_string() };
-        let path = self.data().lock_file(&named);
-        let file = open_lock(&path)?;
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => return Err(Error::Busy(first.label)),
-            Err(std::fs::TryLockError::Error(e)) => return Err(Error::io(path)(e)),
-        }
+        let file = self.lock_folder(&first)?;
         let metadata = self.metadata()?;
         let profile = metadata.any(id).ok_or_else(missing)?.clone();
         if profile.dir != first.dir {
@@ -368,10 +430,21 @@ impl Engine {
         Ok((file, metadata, profile))
     }
 
+    fn lock_folder(&self, profile: &Profile) -> Result<File> {
+        let named = if paths::valid_token(&profile.dir) { profile.dir.clone() } else { profile.id.to_string() };
+        let path = self.data().lock_file(&named);
+        let file = open_lock(&path)?;
+        match file.try_lock() {
+            Ok(()) => Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) => Err(Error::Busy(profile.label.clone())),
+            Err(std::fs::TryLockError::Error(e)) => Err(Error::io(path)(e)),
+        }
+    }
+
     /// Like `hold`, and only if nothing uses the copy.
     fn hold_closed(&self, id: Uuid) -> Result<(File, Metadata, Profile)> {
         let (lock, metadata, profile) = self.hold(id)?;
-        if !owns_folder(&metadata, &profile) {
+        if !metadata.owns_folder(id) {
             // Whatever runs there belongs to another entry.
             return Ok((lock, metadata, profile));
         }
@@ -410,17 +483,24 @@ impl Engine {
     /// Brings an open app forward. It is only started once more where that is known to show the
     /// window it hid, never because the system refused to bring one forward.
     fn show(&self, adapter: &Adapter, plan: &LaunchPlan, pid: u32) -> Result<Opened> {
-        let shown = match platform::focus(pid) {
-            Focus::Shown => true,
-            Focus::NoWindow if adapter.hands_over => process::ask_again(plan)?,
-            Focus::NoWindow | Focus::Refused => false,
-        };
-        Ok(if shown { Opened::AlreadyOpen } else { Opened::NotShown })
+        Ok(match platform::focus(pid) {
+            Focus::Shown => Opened::AlreadyOpen,
+            Focus::NoWindow if adapter.hands_over => match process::ask_again(plan)? {
+                Asked::HandedOver => Opened::AlreadyOpen,
+                Asked::ClosedAgain => Opened::NotShown,
+                Asked::Unclear => Opened::PerhapsTwice,
+            },
+            Focus::NoWindow | Focus::Refused => Opened::NotShown,
+        })
     }
 
     /// Opens an account in its own copy of the app, or brings it forward when it is already open.
     /// Never starts a second copy on the same folder.
     pub fn open(&self, id: Uuid) -> Result<Opened> {
+        self.open_as(id, Way::ByItself)
+    }
+
+    pub fn open_as(&self, id: Uuid, way: Way) -> Result<Opened> {
         let (_lock, metadata, profile) = self.hold(id)?;
         if metadata.profile(id).is_none() {
             return Err(Error::blocked(format!("{} is put away. Restore it first.", profile.label)));
@@ -431,6 +511,13 @@ impl Engine {
             return Err(Error::blocked(why));
         }
         let app = self.find(adapter)?;
+        // The list may have changed since the button was pressed, in this window or another one.
+        if way == Way::Together
+            && state == RunState::Stopped
+            && let Some(why) = metadata.not_together(id, adapter.revision, &app.build())
+        {
+            return Err(Error::Skipped(why.to_owned()));
+        }
         // A login that disappeared is not quietly replaced by an empty folder.
         let folder = self.data().profile_dir(&profile.dir)?;
         if profile.last_opened.is_some() && !folder.exists() {
@@ -447,8 +534,11 @@ impl Engine {
             app_version: app.version.clone(),
             revision: adapter.revision,
             os: platform::os_version().to_owned(),
+            mark: Some(app.build().mark),
             at: now(),
         };
+        // A changed app may bring back another account, which no folder can show.
+        let changed = profile.separation(adapter.revision, Some(&app.build())) == Separation::NeedsReview;
         let started = match started {
             Ok(started) => started,
             Err(e) => {
@@ -465,6 +555,9 @@ impl Engine {
             with(m, id, |p| {
                 p.last_opened = Some(now());
                 p.check = Some(check(started.kept));
+                if changed && p.sign_in == SignIn::Confirmed {
+                    p.sign_in = SignIn::LookAgain;
+                }
             })
         })?;
         Ok(if started.kept { Opened::Started(started.pid) } else { Opened::Unconfirmed(started.pid) })
@@ -517,27 +610,38 @@ impl Engine {
         self.store.update(|m| {
             let at = m.profiles.iter().position(|p| p.id == id).ok_or_else(missing)?;
             let profile = m.profiles.remove(at);
-            m.set_aside.push(SetAside { profile, since: now(), why: Why::Archived, seen: true });
+            m.set_aside.push(SetAside { profile, since: now(), why: Why::Archived, seen: true, contested: false });
             Ok(())
         })
     }
 
-    /// Back into the list. One whose folder belongs to another entry gets a new, empty one, and has
-    /// to be signed in again.
+    /// Back into the list. One whose folder another entry ever claimed gets a new, empty one and has
+    /// to be signed in again: whose files are in the old one cannot be known. They stay in sight as
+    /// an entry of their own.
     pub fn restore(&self, id: Uuid) -> Result<Profile> {
         let _held = self.hold(id)?;
-        self.store.update(|m| {
+        let mut gone = None;
+        let profile = self.with_new_folder(|m, made| {
+            let own = m.owns_folder(id);
             let at = m.set_aside.iter().position(|a| a.profile.id == id).ok_or_else(missing)?;
-            let SetAside { mut profile, .. } = m.set_aside.remove(at);
-            if !owns_folder(m, &profile) {
-                profile.dir = self.new_folder(m, id)?;
+            let SetAside { mut profile, why, since, .. } = m.set_aside.remove(at);
+            if !own {
+                m.keep_left_behind(&profile, since);
+                gone = profile.shortcut.take();
+                profile.dir = self.new_folder(m, id, made)?;
                 (profile.sign_in, profile.check, profile.last_opened) = (SignIn::Pending, None, None);
+            } else if why == Why::LeftBehind {
+                (profile.sign_in, profile.check) = (SignIn::Pending, None);
             }
             let taken = |l: &str| m.profiles.iter().any(|p| p.app == profile.app && same_label(&p.label, l));
             profile.label = free_label(&profile.label, taken);
             m.profiles.push(profile.clone());
             Ok(profile)
-        })
+        })?;
+        if let Some(shortcut) = gone {
+            remove_shortcut(&shortcut, id);
+        }
+        Ok(profile)
     }
 
     /// The person has read what RunApart did to the list by itself.
@@ -550,17 +654,57 @@ impl Engine {
     }
 
     pub fn recover(&self, use_backup: bool) -> Result<()> {
-        self.store.recover(use_backup)
+        self.store.recover(use_backup, None)
     }
 
-    /// An empty folder for a copy whose own is gone. Its login has to be done again.
+    /// The answer to a question that was shown. It only counts if nothing changed since.
+    pub fn recover_as_asked(&self, use_backup: bool, asked: &Recovery) -> Result<()> {
+        self.store.recover(use_backup, Some(asked))
+    }
+
+    /// An empty folder for a copy whose own is gone. Its login has to be done again. The folder gets
+    /// a new name, so it is never mistaken for the old one if saving the list fails.
     pub fn start_afresh(&self, id: Uuid) -> Result<()> {
-        let (_lock, _, profile) = self.hold_closed(id)?;
-        if self.data().profile_dir(&profile.dir)?.exists() {
-            return Err(Error::blocked("Its folder is there again. Open it as usual."));
+        let (_lock, _, before) = self.hold_closed(id)?;
+        self.with_new_folder(|m, made| {
+            if self.data().profile_dir(&before.dir)?.exists() {
+                return Err(Error::blocked("Its folder is there again. Open it as usual."));
+            }
+            let dir = self.new_folder(m, id, made)?;
+            with(m, id, |p| {
+                p.dir = dir;
+                (p.sign_in, p.check, p.last_opened) = (SignIn::Pending, None, None);
+            })
+        })?;
+        let _ = std::fs::remove_file(self.data().run_file(&before.dir));
+        Ok(())
+    }
+
+    /// The same copy with a new, empty folder. The folder from before goes to the bin like that of a
+    /// removed copy. If the bin refuses it, it comes back into the list as a copy of its own, so
+    /// nothing is ever lost.
+    pub fn reset(&self, id: Uuid) -> Result<()> {
+        let (_lock, metadata, before) = self.hold_closed(id)?;
+        if !metadata.owns_folder(id) || metadata.profile(id).is_none() {
+            return Err(Error::blocked("Its folder belongs to another entry as well, so it is not emptied."));
         }
-        self.data().create_profile_dir(&profile.dir)?;
-        self.store.update(|m| with(m, id, |p| (p.sign_in, p.check, p.last_opened) = (SignIn::Pending, None, None)))
+        let old = Profile {
+            id: Uuid::new_v4(),
+            label: format!("{} before the reset", before.label),
+            shortcut: None,
+            ..before.clone()
+        };
+        let old_id = old.id;
+        self.with_new_folder(|m, made| {
+            let dir = self.new_folder(m, id, made)?;
+            m.removing.push(Removal { profile: old, aside: None, permanently: false, begun: false });
+            with(m, id, |p| {
+                p.dir = dir;
+                (p.sign_in, p.check, p.last_opened) = (SignIn::Pending, None, None);
+            })
+        })?;
+        self.passed(Step::Planned)?;
+        self.carry_out_removal(old_id)
     }
 
     pub fn folder_of(&self, id: Uuid) -> Result<PathBuf> {
@@ -568,60 +712,169 @@ impl Engine {
     }
 
     pub fn size_of(&self, id: Uuid) -> Result<u64> {
+        let metadata = self.metadata()?;
+        if let Some(removal) = metadata.removing.iter().find(|r| r.profile.id == id) {
+            return Ok(paths::tree_size(&self.data().holding_place(&removal.profile.dir)));
+        }
         Ok(paths::tree_size(&self.folder_of(id)?))
     }
 
-    /// Removes an account with its folder: to the system bin, or for good when asked to. A folder
-    /// that another entry names stays where it is.
+    /// Removes a copy with its folder: to the system bin, or for good when asked to. A folder that
+    /// another entry ever claimed stays where it is.
+    ///
+    /// The plan is saved before anything is touched, and forgotten when all is done. If something
+    /// fails on the way, the copy is either whole and back in the list, or shown as half removed.
     pub fn remove(&self, id: Uuid, permanently: bool) -> Result<()> {
         let (_lock, metadata, profile) = self.hold_closed(id)?;
-        if owns_folder(&metadata, &profile) {
-            self.remove_folder(&profile, permanently)?;
-            let _ = std::fs::remove_file(self.data().run_file(&profile.dir));
+        if !metadata.owns_folder(id) {
+            self.store.update(|m| {
+                let since = m.aside(id).map_or_else(now, |a| a.since);
+                m.profiles.retain(|p| p.id != id);
+                m.set_aside.retain(|a| a.profile.id != id);
+                m.keep_left_behind(&profile, since);
+                Ok(())
+            })?;
+            profile.shortcut.iter().for_each(|s| remove_shortcut(s, id));
+            return Ok(());
         }
-        if let Some(shortcut) = &profile.shortcut {
-            remove_shortcut(shortcut, id);
-        }
+        let aside = metadata.aside(id).cloned();
         self.store.update(|m| {
             m.profiles.retain(|p| p.id != id);
             m.set_aside.retain(|a| a.profile.id != id);
+            m.removing.push(Removal { profile: profile.clone(), aside, permanently, begun: false });
+            Ok(())
+        })?;
+        self.passed(Step::Planned)?;
+        self.carry_out_removal(id)
+    }
+
+    /// Goes on with a removal that is in the list, wherever it stopped.
+    fn carry_out_removal(&self, id: Uuid) -> Result<()> {
+        let metadata = self.metadata()?;
+        let removal = metadata.removing.iter().find(|r| r.profile.id == id).ok_or_else(missing)?.clone();
+        let Removal { profile, permanently, begun, .. } = removal;
+        let dir = self.data().profile_dir(&profile.dir)?;
+        let holding = self.data().holding_place(&profile.dir);
+        // Moving it aside first means nothing can start using it halfway, and a readable name makes
+        // it easy to find in the bin.
+        let aside = holding.join(format!("RunApart {}", platform::safe_file_name(&profile.label)));
+        if dir.exists() && !begun {
+            let moved = self.data().holding_dir(&profile.dir).and_then(|_| {
+                std::fs::rename(&dir, &aside).map_err(Error::io(&dir))?;
+                let link = std::fs::symlink_metadata(&aside).map(|m| paths::is_link(&m)).unwrap_or(true);
+                if link {
+                    return Err(Error::blocked("The folder changed while it was being removed. Nothing was deleted."));
+                }
+                Ok(())
+            });
+            if let Err(e) = moved {
+                self.take_back(id)?;
+                return Err(e);
+            }
+        }
+        self.passed(Step::Moved)?;
+        if platform::exists(&aside) {
+            let removed = if permanently {
+                self.store.update(|m| {
+                    m.removing.iter_mut().filter(|r| r.profile.id == id).for_each(|r| r.begun = true);
+                    Ok(())
+                })?;
+                self.passed(Step::Begun)?;
+                paths::remove_tree(&aside).map_err(Error::io(&aside))
+            } else {
+                self.move_to_bin(&aside)
+            };
+            if let Err(e) = removed {
+                // Whole again after a bin that refused. What was partly deleted is shown as such.
+                if !permanently {
+                    self.take_back(id)?;
+                }
+                return Err(e);
+            }
+        }
+        self.passed(Step::Emptied)?;
+        let _ = std::fs::remove_dir(&holding);
+        let _ = std::fs::remove_file(self.data().run_file(&profile.dir));
+        profile.shortcut.iter().for_each(|s| remove_shortcut(s, id));
+        self.store.update(|m| {
+            m.removing.retain(|r| r.profile.id != id);
             Ok(())
         })
     }
 
-    fn remove_folder(&self, profile: &Profile, permanently: bool) -> Result<()> {
-        let dir = self.data().profile_dir(&profile.dir)?;
-        if !dir.exists() {
-            return Ok(());
-        }
-        // Moving it aside first means nothing can start using it halfway, and a readable name makes
-        // it easy to find in the bin.
-        let holding = self.data().holding_dir(&profile.dir)?;
-        let aside = holding.join(format!("RunApart {}", platform::safe_file_name(&profile.label)));
-        std::fs::rename(&dir, &aside).map_err(Error::io(&dir))?;
-        let link = std::fs::symlink_metadata(&aside).map(|m| paths::is_link(&m)).unwrap_or(true);
-        let removed = if link {
-            Err(Error::blocked("The folder changed while it was being removed. Nothing was deleted."))
-        } else if permanently {
-            paths::remove_tree(&aside).map_err(Error::io(&aside))
-        } else {
-            move_to_bin(&aside)
-        };
-        if removed.is_err() && aside.exists() {
-            let _ = std::fs::rename(&aside, &dir);
+    /// Undoes a removal that has not deleted anything: the folder first, then the line in the list.
+    fn take_back(&self, id: Uuid) -> Result<()> {
+        let metadata = self.metadata()?;
+        let removal = metadata.removing.iter().find(|r| r.profile.id == id).ok_or_else(missing)?;
+        let dir = self.data().profile_dir(&removal.profile.dir)?;
+        let holding = self.data().holding_place(&removal.profile.dir);
+        let inside = std::fs::read_dir(&holding).into_iter().flatten().flatten().next();
+        if let Some(inside) = inside {
+            if dir.exists() {
+                let words = format!(
+                    "The folder of {} is there twice, also in {}. Neither was changed.",
+                    removal.profile.label,
+                    holding.display()
+                );
+                return Err(Error::blocked(words));
+            }
+            std::fs::rename(inside.path(), &dir).map_err(Error::io(&dir))?;
         }
         let _ = std::fs::remove_dir(&holding);
-        removed
+        self.store.update(|m| {
+            let at = m.removing.iter().position(|r| r.profile.id == id).ok_or_else(missing)?;
+            let Removal { profile, aside, .. } = m.removing.remove(at);
+            match aside {
+                Some(aside) => m.set_aside.push(aside),
+                None => m.profiles.push(profile),
+            }
+            Ok(())
+        })
     }
 
-    /// Puts folders back whose removal was cut short, for example by a power cut. Run at the start.
+    /// Finishes deleting what a permanent removal left behind. Asked for by the person.
+    pub fn finish_removal(&self, id: Uuid) -> Result<()> {
+        let removal = self.metadata()?.removing.into_iter().find(|r| r.profile.id == id).ok_or_else(missing)?;
+        let _lock = self.lock_folder(&removal.profile)?;
+        self.carry_out_removal(id)
+    }
+
+    /// Puts right what an interruption left, for example a power cut. Run at the start. Nothing is
+    /// deleted here: a removal that had not deleted anything is undone, one that had is shown.
     pub fn finish_interrupted_removals(&self) -> Result<()> {
         let metadata = self.metadata()?;
+        let mut trouble = None;
+        for removal in &metadata.removing {
+            // Another window may be removing it right now.
+            let Ok(_held) = self.lock_folder(&removal.profile) else { continue };
+            let id = removal.profile.id;
+            // It may have finished before this lock was free.
+            if !self.metadata()?.removing.iter().any(|r| r.profile.id == id) {
+                continue;
+            }
+            let holding = self.data().holding_place(&removal.profile.dir);
+            let held = std::fs::read_dir(&holding).is_ok_and(|mut inside| inside.next().is_some());
+            let there = self.data().profile_dir(&removal.profile.dir)?.exists();
+            let result = match (there || held, removal.begun) {
+                (true, false) => self.take_back(id),
+                // Partly deleted: the person decides.
+                (true, true) => Ok(()),
+                // All gone already, only the list did not know yet.
+                (false, _) => self.carry_out_removal(id),
+            };
+            // One that cannot be put right does not keep the others from it.
+            trouble = trouble.or(result.err());
+        }
+        self.return_folders_of_0_3(&metadata)?;
+        trouble.map_or(Ok(()), Err)
+    }
+
+    /// Versions up to 0.3.1 kept no plan. Their folders are recognised by their name.
+    fn return_folders_of_0_3(&self, metadata: &Metadata) -> Result<()> {
         for entry in std::fs::read_dir(self.data().root().join("bin")).into_iter().flatten().flatten() {
             let Ok(token) = entry.file_name().into_string() else { continue };
             let all = metadata.profiles.iter().chain(metadata.set_aside.iter().map(|a| &a.profile));
             let Some(profile) = all.into_iter().find(|p| p.dir == token) else { continue };
-            // Another window may be removing it right now.
             let Ok(_held) = self.hold(profile.id) else { continue };
             let dir = self.data().profile_dir(&token)?;
             let inside = std::fs::read_dir(entry.path()).into_iter().flatten().flatten().next();
@@ -658,6 +911,25 @@ impl Engine {
         self.store.update(|m| with(m, id, |p| p.shortcut = Some(new)))
     }
 
+    /// Gives shortcuts from versions up to 0.3.1 their present form. They kept working, so one that
+    /// cannot be changed stays as it is.
+    #[cfg(target_os = "macos")]
+    pub fn renew_shortcuts(&self, program: &Path) {
+        for profile in self.metadata().map(|m| m.profiles).unwrap_or_default() {
+            let Some(old) = profile.shortcut.filter(|s| is_our_shortcut(s, profile.id) && platform::is_old_shortcut(s))
+            else {
+                continue;
+            };
+            let aside = old.with_extension("old");
+            if std::fs::rename(&old, &aside).is_err() {
+                continue;
+            }
+            let name = old.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let made = platform::create_shortcut(&name, program, profile.id).is_ok_and(|new| new == old);
+            let _ = if made { paths::remove_tree(&aside) } else { std::fs::rename(&aside, &old) };
+        }
+    }
+
     /// A support summary without names, folders or account details.
     pub fn report(&self) -> Result<Vec<(String, String)>> {
         let metadata = self.metadata()?;
@@ -667,16 +939,11 @@ impl Engine {
         ];
         for app in self.installed() {
             let accounts = metadata.profiles.iter().filter(|p| p.app == app.adapter.id).count();
-            let state = app.problem.unwrap_or_else(|| format!("version {}, {accounts} copies", app.version));
+            let state = app.problem.unwrap_or_else(|| format!("version {}, {accounts} copies", app.build.version));
             lines.push((app.adapter.name.to_owned(), state));
         }
         Ok(lines)
     }
-}
-
-/// Whether the folder belongs to this entry alone, and is one that RunApart made.
-fn owns_folder(metadata: &Metadata, profile: &Profile) -> bool {
-    paths::valid_token(&profile.dir) && !metadata.folder_shared(&profile.dir, profile.id)
 }
 
 fn shortcut_name(profile: &Profile) -> Result<String> {
@@ -701,7 +968,17 @@ fn with(metadata: &mut Metadata, id: Uuid, change: impl FnOnce(&mut Profile)) ->
     Ok(())
 }
 
-fn move_to_bin(path: &Path) -> Result<()> {
+impl Engine {
+    fn move_to_bin(&self, path: &Path) -> Result<()> {
+        self.passed(Step::BinRefuses).map_err(|e| Error::Bin(e.to_string()))?;
+        match &self.trial.bin {
+            Some(bin) => std::fs::rename(path, bin.join(path.file_name().unwrap_or_default())).map_err(Error::io(bin)),
+            None => move_to_system_bin(path),
+        }
+    }
+}
+
+fn move_to_system_bin(path: &Path) -> Result<()> {
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut context = trash::TrashContext::new();
     #[cfg(target_os = "macos")]
@@ -720,7 +997,10 @@ fn is_our_shortcut(path: &Path, id: Uuid) -> bool {
         let needle: Vec<u8> = id.to_string().encode_utf16().flat_map(u16::to_le_bytes).collect();
         return std::fs::read(path).is_ok_and(|bytes| bytes.windows(needle.len()).any(|w| w == needle));
     }
-    std::fs::read_to_string(path.join("Contents/MacOS/open-profile")).is_ok_and(|s| s.contains(&id.to_string()))
+    #[cfg(target_os = "macos")]
+    return platform::profile_of_shortcut(path) == Some(id);
+    #[cfg(not(target_os = "macos"))]
+    false
 }
 
 fn remove_shortcut(path: &Path, id: Uuid) {

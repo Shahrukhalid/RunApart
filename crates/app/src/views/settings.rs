@@ -1,5 +1,5 @@
+use crate::symbols as ph;
 use eframe::egui::{self, Align, Layout, Ui, vec2};
-use egui_phosphor::regular as ph;
 use runapart_core::model::ThemeChoice;
 
 use crate::app::{Action, App};
@@ -16,12 +16,16 @@ impl App {
         let login = snap.opens_at_login;
         let retired = snap.metadata.retired.len();
 
-        parts::heading(ui, "Appearance");
+        parts::heading(ui, "Display");
         parts::group(ui, |ui| {
-            setting(ui, "Theme", "", |ui| {
+            setting(ui, "Appearance", "System follows your computer", |ui| {
                 let choices =
                     [(ThemeChoice::System, "System"), (ThemeChoice::Light, "Light"), (ThemeChoice::Dark, "Dark")];
-                parts::segmented(ui, "Theme", &mut settings.theme, &choices);
+                parts::segmented(ui, "Appearance", &mut settings.theme, &choices);
+            });
+            parts::divider(ui);
+            setting(ui, "Less transparency", "Solid colours instead of glass", |ui| {
+                parts::switch(ui, &mut settings.solid, "Less transparency");
             });
             parts::divider(ui);
             setting(ui, "Text size", "Makes everything larger or smaller", |ui| {
@@ -59,15 +63,50 @@ impl App {
         if settings != before {
             self.actions.push_back(Action::Settings(settings));
         }
+        self.update_settings(ui);
+
+        ui.add_space(space::L);
+        parts::heading(ui, "Keyboard");
+        parts::group(ui, |ui| {
+            let keys = |key| {
+                ui.ctx()
+                    .format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, key))
+                    .replace("Comma", ",")
+            };
+            let lines = [
+                (keys(egui::Key::K), "Find a profile"),
+                (keys(egui::Key::Comma), "Settings"),
+                ("Tab".into(), "Next control"),
+                ("Esc".into(), "Close what is in front"),
+            ];
+            for (keys, what) in lines {
+                ui.horizontal(|ui| {
+                    ui.set_height(28.0);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(theme::text(keys, theme::strong()));
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| parts::muted(ui, what));
+                    });
+                });
+            }
+        });
 
         ui.add_space(space::L);
         parts::heading(ui, "Privacy and support");
         parts::group(ui, |ui| {
             ui.add_space(space::XS);
-            parts::muted(ui, "RunApart has no account of its own and sends nothing. It never reads your logins.");
+            parts::muted(ui, "RunApart has no account of its own and never reads your logins.");
+            let online = self.news.is_on() && self.news.memory.wishes.check;
             parts::muted(
                 ui,
-                "Each copy keeps its data in its own folder. That keeps accounts from getting mixed up, but it is not a security barrier: any program you run can read files that belong to you.",
+                if online {
+                    "The only thing it does on the internet is look on GitHub for a newer version of itself."
+                } else {
+                    "It does nothing on the internet by itself."
+                },
+            );
+            parts::muted(
+                ui,
+                "Each profile keeps its data in its own folder. That keeps accounts from getting mixed up, but it is not a security barrier: any program you run can read files that belong to you.",
             );
             if retired > 0 {
                 parts::muted(
@@ -86,21 +125,25 @@ impl App {
                 if parts::secondary(ui, true, "Copy support summary").clicked() {
                     self.actions.push_back(Action::CopyReport);
                 }
-                ui.hyperlink_to(
-                    "Request an app",
-                    "https://github.com/nexonic-technologies/RunApart/issues/new?template=app-request.yml",
-                );
-                ui.hyperlink_to("Project page", "https://github.com/nexonic-technologies/RunApart");
+                ui.hyperlink_to("Request an app", runapart_core::links::REQUEST_APP);
+                ui.hyperlink_to("Project page", runapart_core::links::PROJECT);
             });
             ui.add_space(space::XS);
         });
         ui.add_space(space::M);
-        parts::small(ui, format!("RunApart {} by Shahrukh Khalid, Nexonic Technologies", runapart_core::VERSION));
+        ui.horizontal_wrapped(|ui| {
+            parts::small(ui, format!("RunApart {} by Nexonic Technologies", runapart_core::VERSION));
+            let about = parts::quiet(ui, "About RunApart");
+            parts::tag(&about, "about");
+            if about.clicked() {
+                self.actions.push_back(Action::About);
+            }
+        });
     }
 }
 
 /// A line with words on the left and one control on the right.
-fn setting(ui: &mut Ui, name: &str, detail: &str, control: impl FnOnce(&mut Ui)) {
+pub(crate) fn setting(ui: &mut Ui, name: &str, detail: &str, control: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         ui.set_height(if detail.is_empty() { 44.0 } else { 52.0 });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

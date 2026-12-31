@@ -23,6 +23,16 @@ Pictures of every screen, with made-up data:
 RUNAPART_PICTURES=/tmp/screens cargo test -p runapart --test screens
 ```
 
+Packages, each on its own system, and a trial of them:
+
+```bash
+cargo run -p runapart-tools -- package macos
+cargo run -p runapart-tools -- package windows
+cargo run -p runapart-tools -- smoke
+```
+
+Please write everything that runs in Rust. A check refuses scripts.
+
 Moving pictures of the README, after a change in `crates/tools/src/pictures.rs`:
 
 ```bash

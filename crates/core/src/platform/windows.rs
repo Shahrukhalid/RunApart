@@ -25,7 +25,7 @@ use windows::Win32::System::Com::{
     IPersistFile,
 };
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
+    HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
 use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles, IShellLinkW, KF_FLAG_DEFAULT,
@@ -36,13 +36,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindowVisible, PostMessageW, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     SetForegroundWindow, ShowWindow, SystemParametersInfoW, WM_CLOSE,
 };
-use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, PWSTR, w};
+use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, PWSTR};
 
 use crate::adapter::{Adapter, LaunchPlan, Place};
 use crate::error::{Error, Result};
 use crate::model::{AppIdentity, Packaging};
 
-fn known_folder(id: &GUID) -> Option<PathBuf> {
+pub fn known_folder(id: &GUID) -> Option<PathBuf> {
     // SAFETY: the returned string is copied and then freed exactly once.
     unsafe {
         let text = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
@@ -318,20 +318,24 @@ fn registry_text(root: HKEY, key: &str, value: &str) -> Option<String> {
 pub fn spawn(plan: &LaunchPlan) -> Result<Option<u32>> {
     const DETACHED_PROCESS: u32 = 0x8;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     let mut command = Command::new(&plan.program);
     for (name, _) in std::env::vars_os() {
         if name.to_str().is_some_and(super::must_not_inherit) {
             command.env_remove(name);
         }
     }
+    // The app has to outlive RunApart, also when RunApart was started by something that ends all it
+    // started. Not every such group lets go of its members, so the second try does without.
     let child = command
         .args(&plan.args)
         .envs(plan.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB)
         .spawn()
+        .or_else(|_| command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP).spawn())
         .map_err(Error::io(&plan.program))?;
     Ok(Some(child.id()))
 }
@@ -382,6 +386,40 @@ pub fn reveal(folder: &Path) -> Result<()> {
     Command::new("explorer.exe").arg(folder).spawn().map(drop).map_err(Error::io(folder))
 }
 
+/// Who signed a program, only if Windows trusts the signature.
+pub fn signed_by(program: &Path, _identifier: &str) -> Option<String> {
+    verified_signer(program)
+}
+
+/// RunApart's place in the list of installed apps. The same as of the installer before 0.4, so
+/// Windows keeps one entry through every update.
+pub const INSTALLED_ENTRY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E1B3B1E-6B0A-4B4E-9E57-2C7E5B0D9A41}_is1";
+
+/// Whether the installer put RunApart into this folder.
+pub fn is_installed_in(folder: &Path) -> bool {
+    registry_text(HKEY_CURRENT_USER, INSTALLED_ENTRY, "InstallLocation").is_some_and(|there| {
+        let there: PathBuf = Path::new(there.trim_matches('"')).components().collect();
+        crate::paths::canonical(&there).is_ok_and(|there| crate::process::same_path(&there, folder))
+    })
+}
+
+/// Which version the list of installed apps shows, after the one before was brought back.
+pub fn note_version(version: &str) {
+    let wide: Vec<u8> = version.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    // SAFETY: the texts and the bytes live through the call, and the number of bytes is given.
+    let _ = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(INSTALLED_ENTRY),
+            &HSTRING::from("DisplayVersion"),
+            REG_SZ.0,
+            Some(wide.as_ptr().cast()),
+            wide.len() as u32,
+        )
+    };
+}
+
 /// Windows vouches for a package by its name, so only plain programs are looked at.
 pub fn signer(app: &AppIdentity) -> Option<String> {
     (app.packaging == Packaging::WindowsExe).then(|| verified_signer(&app.executable))?
@@ -416,6 +454,54 @@ pub fn reduce_motion() -> bool {
     asked.is_ok() && !animations.as_bool()
 }
 
+/// "Transparency effects" in the Windows settings.
+pub fn reduce_transparency() -> bool {
+    let key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    let (mut on, mut size) = (1_u32, 4_u32);
+    // SAFETY: the buffer holds the one number that is asked for, and its size is given.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(key),
+            &HSTRING::from("EnableTransparency"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut on).cast()),
+            Some(&raw mut size),
+        )
+    };
+    status.is_ok() && on == 0
+}
+
+/// Makes room for the ground that Windows draws behind a window. A window has a surface of its own
+/// that nobody paints here, and Windows shows it in plain white. Black counts as clear glass on it,
+/// so it is painted black, now and after every change of size.
+pub fn clear_ground(window: isize) -> bool {
+    use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
+    use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, InvalidateRect};
+    use windows::Win32::UI::Controls::MARGINS;
+    use windows::Win32::UI::WindowsAndMessaging::{GCLP_HBRBACKGROUND, SetClassLongPtrW};
+    let window = HWND(window as *mut _);
+    let whole = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
+    // SAFETY: the window belongs to this program, and the brush is one of the system's own, which
+    // is never released.
+    unsafe {
+        SetClassLongPtrW(window, GCLP_HBRBACKGROUND, GetStockObject(BLACK_BRUSH).0 as isize);
+        let extended = DwmExtendFrameIntoClientArea(window, &whole).is_ok();
+        extended && InvalidateRect(Some(window), None, true).as_bool()
+    }
+}
+
+/// The number behind the name: 19045 is Windows 10 22H2, 22621 is Windows 11 22H2.
+pub fn windows_build() -> u32 {
+    sysinfo::System::kernel_version().ok().and_then(|v| v.rsplit('.').next()?.parse().ok()).unwrap_or(0)
+}
+
+/// Windows 11 from version 22H2 draws a ground for windows itself.
+pub fn has_backdrop() -> bool {
+    windows_build() >= 22621
+}
+
 pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<PathBuf> {
     let desktop =
         known_folder(&FOLDERID_Desktop).ok_or_else(|| Error::invalid("Your desktop folder was not found."))?;
@@ -423,6 +509,12 @@ pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<Path
     if super::exists(&link) {
         return Err(Error::invalid(format!("{} already exists.", link.display())));
     }
+    write_link(&link, program, &format!("--open {profile}"), "Opens one copy with RunApart")?;
+    Ok(link)
+}
+
+/// Writes a link to a program. One that is there already is replaced.
+pub fn write_link(link: &Path, program: &Path, arguments: &str, words: &str) -> Result<()> {
     let failed =
         |e: windows::core::Error| Error::launch(format!("Windows could not create the shortcut: {}", e.message()));
     let _com = Com::start();
@@ -430,13 +522,12 @@ pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<Path
     unsafe {
         let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(failed)?;
         shell.SetPath(&HSTRING::from(program)).map_err(failed)?;
-        shell.SetArguments(&HSTRING::from(format!("--open {profile}"))).map_err(failed)?;
-        shell.SetDescription(w!("Opens one copy with RunApart")).map_err(failed)?;
+        shell.SetArguments(&HSTRING::from(arguments)).map_err(failed)?;
+        shell.SetDescription(&HSTRING::from(words)).map_err(failed)?;
         shell.SetIconLocation(&HSTRING::from(program), 0).map_err(failed)?;
         let file: IPersistFile = shell.cast().map_err(failed)?;
-        file.Save(&HSTRING::from(link.as_path()), true).map_err(failed)?;
+        file.Save(&HSTRING::from(link), true).map_err(failed)
     }
-    Ok(link)
 }
 
 /// The icon Windows shows for a program, read without starting it.

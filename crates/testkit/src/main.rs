@@ -1,4 +1,7 @@
-//! A stand-in for a desktop app. Its file name decides how it behaves:
+//! A stand-in for a desktop app. The first part of its file name decides how it behaves, the second
+//! which app it stands for: `honest-claude`. Without one it stands for ChatGPT. The two are told
+//! where to keep things in different ways, and each here only listens to its own.
+//!
 //!
 //! - `honest`: uses the folders it is given.
 //! - `forgetful`: uses the folder for its windows, but looks for the login in the usual place.
@@ -6,6 +9,8 @@
 //! - `single`: hands over to a copy that is already open anywhere, then exits.
 //! - `polite`: like `honest`, and hands over to one that is already open on the same folder.
 //! - `quiet`: like `honest` with an empty folder, but writes nothing when it finds files in it.
+//! - `sharing`: like `honest`, but its login is in the usual place, which every copy uses.
+//! - `inert`: writes nothing at all and goes away after a few seconds.
 //! - `busy`: like `honest`, and does not quit when asked to.
 //!
 //! Every start adds a line to `starts` beside the program. A test that expects a refusal checks
@@ -34,17 +39,24 @@ fn main() {
 
 fn behave() {
     let exe = std::env::current_exe().expect("own path");
-    let mode = exe.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_owned();
+    let name = exe.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_owned();
+    let (mode, family) = name.split_once('-').unwrap_or((&name, "chatgpt"));
     // Beside the program, or beside the .app bundle on macOS.
     let normal =
         exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).unwrap_or(&exe).with_file_name("normal");
     let given = std::env::args().skip(1).find_map(|a| a.strip_prefix("--user-data-dir=").map(PathBuf::from));
-    let login = std::env::var_os("CODEX_HOME").map(PathBuf::from);
-    let (data, login) = match mode.as_str() {
+    let told = |variable: &str| std::env::var_os(variable).map(PathBuf::from);
+    // ChatGPT keeps its login in a second folder. Claude keeps it with its windows, and has the
+    // second one for the tool inside it.
+    let (login, second) = match family {
+        "claude" => (told("CLAUDE_USER_DATA_DIR"), told("CLAUDE_CONFIG_DIR")),
+        _ => (told("CODEX_HOME"), None),
+    };
+    let (data, login) = match mode {
         "honest" | "polite" | "quiet" | "busy" => {
             (given.unwrap_or_else(|| normal.clone()), login.unwrap_or_else(|| normal.clone()))
         }
-        "forgetful" => (given.unwrap_or_else(|| normal.clone()), normal.clone()),
+        "forgetful" | "sharing" => (given.unwrap_or_else(|| normal.clone()), normal.clone()),
         _ => (normal.clone(), normal.clone()),
     };
     std::fs::create_dir_all(&normal).expect("normal folder");
@@ -59,7 +71,7 @@ fn behave() {
         // SAFETY: ignoring a signal has no preconditions.
         unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
     }
-    let alone_in = match mode.as_str() {
+    let alone_in = match mode {
         "single" => Some(&normal),
         "polite" => Some(&data),
         _ => None,
@@ -72,13 +84,26 @@ fn behave() {
         }
         file
     });
+    if mode == "inert" {
+        std::thread::sleep(Duration::from_secs(6));
+        return;
+    }
     let silent = mode == "quiet" && data.join("Preferences").exists();
-    for (dir, name) in [(&data, "Preferences"), (&login, "auth.json")] {
-        if silent {
-            break;
+    let own = std::process::id().to_string();
+    if !silent {
+        for dir in [Some(&data), Some(&login), second.as_ref()].into_iter().flatten() {
+            std::fs::create_dir_all(dir).expect("folder");
         }
-        std::fs::create_dir_all(dir).expect("folder");
-        std::fs::write(dir.join(name), format!("{}", std::process::id())).expect("write");
+        std::fs::write(data.join("Preferences"), &own).expect("write");
+        std::fs::write(login.join("session"), &own).expect("write");
+        // Signs in at the first start, and is still signed in at the next.
+        let account = login.join("auth.json");
+        if !account.exists() {
+            std::fs::write(account, &own).expect("write");
+        }
+        if let Some(second) = &second {
+            std::fs::write(second.join("settings"), &own).expect("write");
+        }
     }
     std::thread::sleep(Duration::from_secs(150));
 }

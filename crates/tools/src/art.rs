@@ -12,7 +12,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider};
 
 use crate::Result;
 
-pub const BLUE: &str = "#2454CE";
+pub const BLUE: &str = "#0A5CFF";
 pub const PALE: &str = "#A9C3FF";
 pub const WHITE: &str = "#FFFFFF";
 pub const INK: &str = "#162237";
@@ -45,9 +45,10 @@ impl std::fmt::Display for G {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Face {
-    Black,
+    Wide,
     Bold,
     Text,
+    Icon,
 }
 
 #[derive(Clone, Copy)]
@@ -66,6 +67,10 @@ impl Fonts {
             let font = Font::new(Blob::from(data.clone()), 0).ok_or("a font cannot be read")?;
             all.push((face, data, font));
         }
+        // The symbols of the app, from the same place.
+        let data = egui_phosphor::Variant::Regular.font_bytes().to_vec();
+        let font = Font::new(Blob::from(data.clone()), 0).ok_or("the symbols cannot be read")?;
+        all.push((Face::Icon, data, font));
         Ok(Self(all))
     }
 
@@ -89,7 +94,13 @@ impl Fonts {
     }
 
     pub fn width(&self, words: &str, size: f64, face: Face) -> f64 {
-        f64::from(self.shape(face, words).1) * size / 1000.0
+        f64::from(self.shape(face, words).1) * size / self.units(face)
+    }
+
+    /// How many units a letter is high in the drawing of the font.
+    fn units(&self, face: Face) -> f64 {
+        let font = FontRef::new(&self.get(face).1).expect("it was read before");
+        f64::from(font.metrics(Size::unscaled(), LocationRef::default()).units_per_em)
     }
 
     fn outline(&self, face: Face, glyph: u32) -> String {
@@ -201,7 +212,7 @@ impl<'a> Art<'a> {
 
     pub fn text(&mut self, place: (f64, f64), words: &str, size: f64, ink: &str, face: Face, anchor: At) -> String {
         let (glyphs, width) = self.fonts.shape(face, words);
-        let scale = size / 1000.0;
+        let scale = size / self.fonts.units(face);
         let width = f64::from(width) * scale;
         let x = place.0
             - match anchor {
@@ -219,6 +230,11 @@ impl<'a> Art<'a> {
             }
         }
         format!(r#"<g fill="{ink}" transform="translate({x:.1} {:.1}) scale({scale:.4})">{uses}</g>"#, place.1)
+    }
+
+    /// A symbol of the app around a middle point.
+    pub fn icon(&mut self, (x, y): (f64, f64), symbol: &str, size: f64, ink: &str) -> String {
+        self.text((x, y + size * 0.4375), symbol, size, ink, Face::Icon, At::Middle)
     }
 
     /// Adds words that start at a place and stay there.

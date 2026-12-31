@@ -104,9 +104,12 @@ impl DataRoot {
         if !valid_token(token) {
             return Err(Error::blocked("The profile's folder name is not one RunApart created."));
         }
-        let dir = self.root.join("bin").join(token);
+        let dir = self.holding_place(token);
         create_private(&dir)?;
         Ok(dir)
+    }
+    pub fn holding_place(&self, token: &str) -> PathBuf {
+        self.root.join("bin").join(token)
     }
 
     /// Whether a path lies in the area where copies have their folders.
