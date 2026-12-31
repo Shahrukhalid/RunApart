@@ -76,6 +76,10 @@ This is how it looks on a real Mac, light and dark, with two copies of Claude, o
 
 ![RunApart on a Mac in the light and in the dark theme. The apps are on the left. Beside them is a card for each app, with the number of new copies and the copies there are.](docs/on-a-mac.jpg)
 
+And on Windows, the same:
+
+![RunApart on Windows in the light and in the dark theme, with the same cards and the menus at the top of the window.](docs/on-windows.jpg)
+
 ## Apps
 
 | App | macOS | Windows |
