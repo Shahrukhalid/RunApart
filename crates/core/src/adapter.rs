@@ -29,7 +29,7 @@ pub enum Place {
     Package {
         family: &'static str,
         program: &'static str,
-        alias: &'static str,
+        alias: Option<&'static str>,
     },
 }
 
@@ -134,7 +134,7 @@ pub const ADAPTERS: &[Adapter] = &[
                 Place::Package {
                     family: "Claude_pzs8sxrjxfjjc",
                     program: r"app\Claude.exe",
-                    alias: "claude-desktop.exe",
+                    alias: Some("claude-desktop.exe"),
                 },
                 Place::LocalAppData(r"AnthropicClaude\claude.exe"),
             ],
@@ -165,7 +165,7 @@ pub const ADAPTERS: &[Adapter] = &[
             places: &[Place::Package {
                 family: "OpenAI.Codex_2p2nqsd0c76g0",
                 program: r"app\ChatGPT.exe",
-                alias: "chatgpt-desktop.exe",
+                alias: Some("chatgpt-desktop.exe"),
             }],
         }],
         linux: &[],
@@ -417,7 +417,10 @@ pub const ADAPTERS: &[Adapter] = &[
         id: "manus-desktop",
         name: "Manus Studio",
         mac: &[MacMatch { bundle: "im.manus.desktop", team: "5V8XDGQQB6" }],
-        windows: &[],
+        windows: &[WindowsMatch {
+            signer: None,
+            places: &[Place::Package { family: "ManusAI.Manus_vajzd2mq3s8wj", program: "Manus.exe", alias: None }],
+        }],
         linux: &[],
         extensions: false,
         revision: 1,
@@ -449,7 +452,7 @@ pub const ADAPTERS: &[Adapter] = &[
         web: None,
         own_home: false,
         fixed_folder: None,
-        links: &[],
+        links: &["gensparkaio"],
         before_link: &[],
         hands_over: false,
         env: &[],
@@ -474,7 +477,7 @@ pub const ADAPTERS: &[Adapter] = &[
         own_home: true,
         fixed_folder: Some("Grok Bot"),
         links: &["grokbot", "sand"],
-        before_link: &[],
+        before_link: &["--"],
         hands_over: false,
         env: &[],
         proof: &[],
@@ -498,7 +501,7 @@ pub const ADAPTERS: &[Adapter] = &[
         own_home: true,
         fixed_folder: Some("ZCode"),
         links: &["zcode"],
-        before_link: &[],
+        before_link: &["--"],
         hands_over: false,
         env: &[],
         proof: &[],
@@ -518,7 +521,7 @@ pub const ADAPTERS: &[Adapter] = &[
         web: None,
         own_home: false,
         fixed_folder: None,
-        links: &[],
+        links: &["qwen"],
         before_link: &[],
         hands_over: false,
         env: &[],
@@ -543,7 +546,7 @@ pub const ADAPTERS: &[Adapter] = &[
         own_home: true,
         fixed_folder: None,
         links: &["kiro"],
-        before_link: &[],
+        before_link: &["--open-url", "--"],
         hands_over: false,
         env: &[],
         proof: &["d"],
@@ -567,7 +570,7 @@ pub const ADAPTERS: &[Adapter] = &[
         own_home: true,
         fixed_folder: None,
         links: &["trae"],
-        before_link: &[],
+        before_link: &["--open-url", "--"],
         hands_over: false,
         env: &[],
         proof: &["d"],
@@ -576,10 +579,41 @@ pub const ADAPTERS: &[Adapter] = &[
         shared: "Extensions, rules and tool connections start empty in each copy.",
     },
     Adapter {
+        id: "qoder",
+        name: "Qoder",
+        mac: &[MacMatch { bundle: "com.qoder.app", team: "B6U242QL73" }],
+        windows: &[WindowsMatch {
+            signer: Some("BRIGHT ZENITH PRIVATE LIMITED"),
+            places: &[Place::LocalAppData(r"Programs\Qoder\Qoder.exe")],
+        }],
+        linux: &[],
+        extensions: false,
+        revision: 1,
+        accounts_tried: None,
+        web: None,
+        own_home: true,
+        fixed_folder: Some("com.qoder.app.stable"),
+        links: &["qoder", "qoder-app"],
+        before_link: &["--"],
+        hands_over: false,
+        env: &[],
+        proof: &[],
+        website: "https://qoder.com/download",
+        sign_in: ONE_AT_A_TIME,
+        shared: "Logins of tools that you connect to it are in the system's password store, one for all copies.",
+    },
+    Adapter {
         id: "replit-desktop",
         name: "Replit",
         mac: &[MacMatch { bundle: "com.electron.replit", team: "DHGAN2LN9Q" }],
-        windows: &[],
+        windows: &[WindowsMatch {
+            signer: None,
+            places: &[Place::Package {
+                family: "msstorefast.Rd-replitpreviewpwa_fespsf2pqzq82",
+                program: r"app\Replit.exe",
+                alias: None,
+            }],
+        }],
         linux: &[],
         extensions: false,
         revision: 1,
@@ -840,6 +874,7 @@ impl Adapter {
             arg
         };
         let (data_dir, own_home) = (dir.join("d"), dir.join("h"));
+        let windows = matches!(app.packaging, Packaging::WindowsExe | Packaging::WindowsPackage);
         let mut args = vec![flag("--user-data-dir", &data_dir)];
         let mut create = vec![data_dir.clone()];
         if self.extensions {
@@ -868,7 +903,7 @@ impl Adapter {
         }
         if self.own_home {
             env.push(("HOME".into(), own_home.clone().into()));
-            if app.packaging == Packaging::WindowsExe {
+            if windows {
                 env.push(("USERPROFILE".into(), own_home.clone().into()));
             }
             if self.id.starts_with("google-antigravity") {
@@ -904,7 +939,7 @@ impl Adapter {
             create.push(places.clone());
             proof.push(places.join(name));
         }
-        if self.own_home && app.packaging == Packaging::WindowsExe {
+        if self.own_home && windows {
             // Windows finds the places for programs through the home folder too. Without them some
             // apps start and then do nothing at all.
             let places = own_home.join("AppData");
@@ -1055,8 +1090,8 @@ mod tests {
         }
         let own: Vec<_> = ADAPTERS.iter().filter(|a| a.own_home).map(|a| a.id).collect();
         let editors = ["google-antigravity-app", "google-antigravity-ide", "kiro", "trae"];
-        let others = ["kimi-desktop", "manus-desktop", "grok-bot", "zcode"];
-        assert!(own.iter().all(|id| editors.contains(id) || others.contains(id)) && own.len() == 8, "{own:?}");
+        let others = ["kimi-desktop", "manus-desktop", "grok-bot", "zcode", "qoder"];
+        assert!(own.iter().all(|id| editors.contains(id) || others.contains(id)) && own.len() == 9, "{own:?}");
     }
 
     /// Some take no folder. For them the place that all programs keep their data in is moved.
