@@ -41,6 +41,8 @@ pub struct Table {
     procs: Vec<Proc>,
     /// Which process started which: child, parent.
     parents: HashMap<u32, u32>,
+    /// Copies of apps that write a name over what they were started with. See [`Table::knows`].
+    renamed: HashSet<u32>,
 }
 
 impl Table {
@@ -69,17 +71,48 @@ impl Table {
             return Err(failed());
         }
         let parent = |p: &sysinfo::Process| Some((p.pid().as_u32(), p.parent()?.as_u32()));
-        Ok(Self { procs, parents: system.processes().values().filter_map(parent).collect() })
+        let parents = system.processes().values().filter_map(parent).collect();
+        Ok(Self { procs, parents, renamed: HashSet::new() })
     }
 
     #[cfg(test)]
     pub fn from_procs(procs: Vec<Proc>) -> Self {
-        Self { procs, parents: HashMap::new() }
+        Self { procs, ..Self::default() }
     }
 
-    /// The main processes that were told to use exactly this folder. One, if all is well.
+    /// The main processes that were told to use exactly this folder. One, if all is well. What such
+    /// a process starts itself and gives the same folder is a part of it.
     fn owners_of(&self, data_dir: &Path) -> Vec<&Proc> {
-        self.procs.iter().filter(|p| is_main(p) && uses_dir(p, data_dir)).collect()
+        let all: Vec<&Proc> = self.procs.iter().filter(|p| is_main(p) && uses_dir(p, data_dir)).collect();
+        let is_part = |p: &Proc| self.above(p).any(|above| all.iter().any(|a| a.pid == above.pid));
+        all.iter().copied().filter(|p| !is_part(p)).collect()
+    }
+
+    /// What started a process, what started that, and so on.
+    fn above<'a>(&'a self, p: &'a Proc) -> impl Iterator<Item = &'a Proc> {
+        std::iter::successors(Some(p), |child| {
+            let parent = self.by_pid(*self.parents.get(&child.pid)?)?;
+            // An older number that was given out again is not the parent.
+            (parent.start <= child.start && parent.pid != child.pid).then_some(parent)
+        })
+        .skip(1)
+        .take(16)
+    }
+
+    /// Notes the process that was started for a copy of an app that hides how it was started, if it
+    /// is still the same one. Answers whether it is.
+    pub fn knows(&mut self, record: &RunRecord, programs: &[PathBuf]) -> bool {
+        let same = self.by_pid(record.pid).is_some_and(|p| {
+            p.start == record.start && p.exe.as_deref().is_some_and(|exe| programs.iter().any(|x| same_path(x, exe)))
+        });
+        if same {
+            self.renamed.insert(record.pid);
+        }
+        same
+    }
+
+    pub fn is_renamed(&self, record: &RunRecord) -> bool {
+        self.renamed.contains(&record.pid)
     }
 
     /// Main processes of an app, whatever folder they use.
@@ -141,24 +174,14 @@ impl Table {
     /// Whether a copy started this process, directly or through others. Editors run parts of
     /// themselves as programs of their own, which do not name the copy's folder.
     fn belongs_to_a_copy(&self, p: &Proc, ours: impl Fn(&Path) -> bool) -> bool {
-        let mut child = p;
-        for _ in 0..16 {
-            let parent = self.parents.get(&child.pid).and_then(|pid| self.by_pid(*pid));
-            // An older number that was given out again is not the parent.
-            let Some(parent) = parent.filter(|parent| parent.start <= child.start) else { return false };
-            if given_dirs(parent).any(&ours) {
-                return true;
-            }
-            child = parent;
-        }
-        false
+        self.above(p).any(|above| self.renamed.contains(&above.pid) || given_dirs(above).any(&ours))
     }
 
     /// Main processes of an app that belong to none of the folders in `ours`. An unreadable command
     /// line is a doubt, not a no.
     pub fn original(&self, executable: &Path, ours: impl Fn(&Path) -> bool) -> RunState {
         let mut unclear = false;
-        for p in self.of_app(executable) {
+        for p in self.of_app(executable).into_iter().filter(|p| !self.renamed.contains(&p.pid)) {
             if p.args.is_empty() {
                 unclear = true;
             } else if !given_dirs(p).any(&ours) && !self.belongs_to_a_copy(p, &ours) {
@@ -241,6 +264,9 @@ pub fn start(plan: &LaunchPlan, settle: Duration) -> Result<Started> {
     for dir in &plan.create {
         crate::paths::create_private(dir)?;
     }
+    for (target, link) in &plan.links {
+        crate::paths::make_link(target, link)?;
+    }
     let before: Vec<Traces> = plan.proof.iter().map(|dir| traces(dir)).collect();
     let was_used = before.iter().any(|t| !t.is_empty());
     let spawned = platform::spawn(plan)?;
@@ -249,9 +275,13 @@ pub fn start(plan: &LaunchPlan, settle: Duration) -> Result<Started> {
     loop {
         std::thread::sleep(Duration::from_millis(200));
         let table = Table::scan()?;
-        let owners: Vec<Proc> = table.owners_of(&plan.data_dir).into_iter().cloned().collect();
-        let known =
-            |p: &Proc| Some(p.pid) == spawned || p.exe.as_deref().is_some_and(|exe| same_path(exe, &plan.executable));
+        let mut owners: Vec<Proc> = table.owners_of(&plan.data_dir).into_iter().cloned().collect();
+        let is_app = |p: &Proc| p.exe.as_deref().is_some_and(|exe| same_path(exe, &plan.executable));
+        let known = |p: &Proc| Some(p.pid) == spawned || is_app(p);
+        if plan.renames_itself && owners.is_empty() {
+            // It cannot be told by its folder any more, but it is the one that was started here.
+            owners.extend(spawned.and_then(|pid| table.by_pid(pid)).filter(|p| is_app(p)).cloned());
+        }
         match (owners.as_slice(), &seen) {
             ([owner], Some((first, since))) if first.pid == owner.pid && first.start == owner.start => {
                 if since.elapsed() < settle {
@@ -479,6 +509,40 @@ mod tests {
     const DIR: &str = "/data/p/aaa/d";
     fn main_on(pid: u32, start: u64, exe: &str) -> Proc {
         Proc { exe: Some(exe.into()), ..proc(pid, start, &["app", "--user-data-dir=/data/p/aaa/d"]) }
+    }
+
+    /// Seen with Trae on a Mac.
+    #[test]
+    fn what_a_copy_starts_on_its_own_folder_is_a_part_of_it() {
+        let dir = Path::new(DIR);
+        let mut table =
+            Table::from_procs(vec![main_on(8, 10, "/app/x"), main_on(9, 11, "/app/helper"), proc(7, 11, &["sh"])]);
+        let state = |table: &Table| table.state_of(dir, None, &["/app/x".into()]);
+        assert!(matches!(state(&table), RunState::Unknown(_)), "nobody knows where it came from");
+        table.parents = [(9, 7), (7, 8)].into();
+        assert_eq!(state(&table), RunState::Running(8));
+        table.procs[0].start = 12;
+        assert!(matches!(state(&table), RunState::Unknown(_)), "the number was given out again");
+    }
+
+    /// Seen with ZCode on a Mac.
+    #[test]
+    fn a_copy_that_renamed_itself_is_known_by_its_number_and_start() {
+        let app: [PathBuf; 1] = ["/app/chrome".into()];
+        let ours = |p: &Path| p.starts_with("/data/p");
+        let mut table = Table::from_procs(vec![proc(8, 10, &["Name"]), proc(9, 11, &["Name", "worker"])]);
+        table.parents = [(9, 8)].into();
+        assert_eq!(table.original(&app[0], ours), RunState::Running(8));
+        for (record, programs) in [
+            (RunRecord { pid: 8, start: 9 }, &app[..]),
+            (RunRecord { pid: 7, start: 10 }, &app[..]),
+            (RunRecord { pid: 8, start: 10 }, &["/app/other".into()][..]),
+        ] {
+            assert!(!table.knows(&record, programs) && !table.is_renamed(&record));
+        }
+        let record = RunRecord { pid: 8, start: 10 };
+        assert!(table.knows(&record, &app) && table.is_renamed(&record));
+        assert_eq!(table.original(&app[0], ours), RunState::Stopped, "neither it nor what it started");
     }
 
     #[test]

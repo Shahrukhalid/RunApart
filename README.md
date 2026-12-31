@@ -72,7 +72,7 @@ A copy can have a **desktop shortcut**, with the icon of its app. Copies get nam
 | One window at a time | Claude and ChatGPT side by side, several of each |
 | Trying another account means signing out of your main one | Your normal app stays exactly as it was |
 
-This is how it looks on a real Mac with ten windows open: Claude, ChatGPT and DeepSeek, and Obsidian, Signal and a website that were added by hand.
+This is how it looks on a real Mac:
 
 ![RunApart on a Mac. The open windows are at the top, each with an X to close it. Below them is a card for each app, with the number of new copies and the copies there are. On the page Running each profile has its own card.](docs/on-a-mac.jpg)
 
@@ -82,27 +82,37 @@ And on Windows, the same. An app that is not installed says so and shows the way
 
 ## Apps
 
+RunApart is for **desktop apps**, not for websites.
+
 | App | macOS | Windows |
 |---|---|---|
 | Claude | Yes | Yes, from the current or the earlier installer |
 | ChatGPT | Yes | Yes, from the Microsoft Store |
 | Google Antigravity, Antigravity IDE | Yes | Yes |
+| Gemini | No, one login for the whole Mac | Yes |
 | Cursor, now also called Grok Build | Yes | Yes |
+| Grok Bot | Yes | Yes |
 | VS Code | Yes | Yes |
 | Devin Desktop, before Windsurf | Yes | Yes |
-| Kimi | Yes | Yes |
 | DeepSeek Harness | Yes | Yes |
+| Kimi | Yes | Yes |
+| Manus Studio | Yes | Yes, from the Microsoft Store |
+| ZCode, from Z.ai | Yes | Yes |
+| Genspark | Not tried | Yes |
+| Qwen | Not tried | Yes |
+| Kiro | Yes | Yes |
+| Trae | Not yet | Yes |
+| Qoder | Yes | Yes |
+| Replit | Yes | Yes, from the Microsoft Store |
 | Poe | Yes | Yes |
 
-**These have no official desktop app that can be opened several times.** RunApart opens them in a window of their own through Google Chrome, Microsoft Edge or Brave, also with a login for each copy:
-
-DeepSeek, Grok, Perplexity, Gemini, Microsoft Copilot, Mistral, Qwen, Meta AI, Manus, Z.ai, Gemini Notebook, Genspark
+**The chats of DeepSeek and Grok, and Gemini Notebook, are not in the list**: their makers have no desktop app for them. Perplexity, Microsoft Copilot, Mistral Vibe, GitHub Copilot, Factory and others have one, but their copies would not keep to an account of their own: [what happened with each](docs/COMPATIBILITY.md#looked-at-and-not-offered).
 
 **RunApart brings no apps along.** Install the official app first; RunApart finds it by itself. If it is missing, RunApart says so and shows the way to its maker's website.
 
-Google has not approved several Antigravity accounts side by side. [What that means](docs/COMPATIBILITY.md#antigravity-and-antigravity-ide). Others were looked at too: [what happened](docs/COMPATIBILITY.md#looked-at-and-not-offered).
+Google has not approved several Antigravity accounts side by side. [What that means](docs/COMPATIBILITY.md#antigravity-and-antigravity-ide).
 
-**Any other app or service:** choose **Add app** and type the address of a website, or pick another app from your computer. RunApart lists those that can keep their data in another folder and checks each copy, but nobody has tried them with several accounts. Something does not work? [Ask for it](https://github.com/nexonic-technologies/RunApart/issues/new?template=app-request.yml).
+**Any other app:** choose **Add app** and pick it from your computer. RunApart lists those that can keep their data in another folder and checks each copy, but nobody has tried them with several accounts. Something does not work? [Ask for it](https://github.com/nexonic-technologies/RunApart/issues/new?template=app-request.yml).
 
 <details>
 <summary><b>What was tested, and what not</b></summary>
@@ -157,7 +167,7 @@ If your browser goes straight to an account you already use, sign out on that pa
 <details>
 <summary><b>And to the other apps?</b></summary>
 
-The same way. Apps that are called from the browser at the end, such as Antigravity, Cursor, Kimi and VS Code, get the same question. ChatGPT and Poe do not need it. DeepSeek, Grok and the others in a browser window sign in inside that window.
+The same way. Apps that are called from the browser at the end, such as Antigravity, Cursor, Kimi, Manus and VS Code, get the same question. ChatGPT and Poe do not need it.
 
 </details>
 

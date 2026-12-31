@@ -18,7 +18,7 @@ Once on a Mac, once on Windows 11. Tick a line only when you saw it yourself.
 - [ ] Sign out of A in its window. B and your normal app stay signed in
 - [ ] Remove the first profile. The second and your normal app still work
 
-**The same for each other app you use**: Antigravity, Cursor, Kimi, DeepSeek, Grok, Perplexity
+**The same for each other app you use**: Antigravity, Cursor, Gemini, Grok Bot, Kimi, DeepSeek Harness, Manus, ZCode, Genspark, Qwen, Kiro, Trae, Qoder, Replit
 
 **Signing in with the browser**
 

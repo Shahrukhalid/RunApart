@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{app_name, look, title_of};
 use crate::app::{Action, App, MOST_COPIES, NewDialog};
 use crate::parts::{self, Tone, dialog, dialog_buttons};
-use crate::theme::{self, colors, space};
+use crate::theme::{self, space};
 
 fn width(ctx: &Context) -> f32 {
     390.0_f32.min(ctx.content_rect().width() - 80.0)
@@ -71,7 +71,7 @@ impl App {
             // Room for the bar at the side.
             let free = ui.available_width() - 12.0;
             let wide = ((free - gap * (columns - 1) as f32) / columns as f32).floor();
-            for (title, apps) in self.all_apps() {
+            for (title, apps) in self.all_apps().into_iter().filter(|(_, apps)| !apps.is_empty()) {
                 parts::small(ui, title);
                 for line in apps.chunks(columns) {
                     ui.horizontal(|ui| {
@@ -119,11 +119,11 @@ impl App {
         go
     }
 
-    /// Every supported app: those that are here first, and services without an app of their own apart.
+    /// Every app that copies can be made of: those that are here first, then those to get.
     fn all_apps(&self) -> [(&'static str, Vec<&'static Adapter>); 2] {
-        let (mut own, web): (Vec<&Adapter>, Vec<&Adapter>) = self.adapters().into_iter().partition(|a| a.web.is_none());
-        own.sort_by_key(|a| self.installed(a.id).is_none());
-        [("Desktop apps", own), ("In a browser window of their own", web)]
+        let all = self.adapters().into_iter().filter(|a| a.web.is_none());
+        let (here, missing) = all.partition(|a| self.installed(a.id).is_some());
+        [("On this computer", here), ("Not installed yet", missing)]
     }
 
     /// RunApart brings no app along. What is missing comes from its maker.
@@ -149,7 +149,7 @@ impl App {
         }
     }
 
-    /// What is not among the supported ones: a website, or another app on this computer.
+    /// What is not among the supported ones: another app on this computer.
     fn apps_dialog(&mut self, ctx: &Context) {
         if !self.apps_open {
             return;
@@ -165,16 +165,9 @@ impl App {
                     });
                 });
             });
+            parts::small(ui, "Desktop apps on this computer. Only those that can keep their data in another folder are listed. You can also drag one onto the window.");
             ui.add_space(space::XS);
-            ui.label(theme::text("A website", theme::strong()));
-            parts::small(ui, "Any service with a login. Each copy opens in a browser window of its own.");
-            ui.add_space(space::XS);
-            self.site_form(ui);
-            ui.add_space(space::M);
-            ui.label(theme::text("An app on this computer", theme::strong()));
-            parts::small(ui, "Only apps that can keep their data in another folder are listed. You can also drag one onto the window.");
-            ui.add_space(space::XS);
-            let most = (ctx.content_rect().height() - 330.0).clamp(80.0, 280.0);
+            let most = (ctx.content_rect().height() - 230.0).clamp(80.0, 320.0);
             egui::ScrollArea::vertical().id_salt("other apps").max_height(most).show(ui, |ui| self.other_apps(ui));
             dialog_buttons(ui, |ui| {
                 if parts::quiet(ui, "Request an app").clicked() {
@@ -184,39 +177,6 @@ impl App {
         });
         if close || modal.should_close() {
             self.apps_open = false;
-        }
-    }
-
-    fn site_form(&mut self, ui: &mut egui::Ui) {
-        let mut go = false;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let free = ui.available_width() - 58.0;
-            let mut field = |ui: &mut egui::Ui, text: &mut String, hint: &str, name: &str, tag: &str, wide: f32| {
-                let edit = TextEdit::singleline(text)
-                    .font(theme::font(12.5, egui::FontFamily::Proportional))
-                    .hint_text(hint)
-                    .char_limit(500)
-                    .desired_width(wide)
-                    .margin(Margin::symmetric(9, 6))
-                    .show(ui);
-                let field = edit.response.response.clone();
-                parts::name(&field, Role::TextInput, name);
-                parts::tag(&field, tag);
-                go |= field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            };
-            let (address, name, _) = &mut self.site;
-            field(ui, address, "chat.example.com", "Address of the website", "site.address", free * 0.6);
-            field(ui, name, "Name", "Name of the website, if you like", "site.name", free * 0.4 - 6.0);
-            let add = parts::primary(ui, !self.site.0.trim().is_empty(), "Add");
-            parts::tag(&add, "site.add");
-            go |= add.clicked();
-        });
-        if let Some(problem) = &self.site.2 {
-            ui.add(egui::Label::new(egui::RichText::new(problem).small().color(colors().warning)).wrap());
-        }
-        if go {
-            self.actions.push_back(Action::AddSite);
         }
     }
 

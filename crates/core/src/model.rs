@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::adapter::{ADAPTERS, Adapter};
+use crate::adapter::{ADAPTERS, Adapter, OLD_SITES};
 use crate::added::Added;
 use crate::paths::valid_token;
 use crate::text::{clean_label, same_label};
@@ -300,9 +300,13 @@ impl Default for Metadata {
 }
 
 impl Metadata {
-    /// Everything that copies can be made of: what RunApart supports, and what the person added.
+    /// What RunApart supports and what the person added, and websites from before that still have
+    /// copies.
     pub fn apps(&self) -> Vec<&'static Adapter> {
-        ADAPTERS.iter().chain(self.added.iter().map(Added::adapter)).collect()
+        let used = |a: &&Adapter| {
+            a.web.is_none() && (a.is_added() || a.is_for_this_system()) || self.profiles.iter().any(|p| p.app == a.id)
+        };
+        ADAPTERS.iter().chain(OLD_SITES).chain(self.added.iter().map(Added::adapter)).filter(used).collect()
     }
 
     pub fn profile(&self, id: Uuid) -> Option<&Profile> {

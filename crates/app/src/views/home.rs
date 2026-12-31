@@ -285,6 +285,13 @@ impl App {
         parts::paint_app_icon(ui, icon, art, name);
         let mut go = false;
         let line = Rect::from_min_max(pos2(icon.right() + 11.0, inner.top()), inner.max);
+        if app.adapter.web.is_some() {
+            parts::inside(ui, line, Layout::left_to_right(Align::Center), |ui| {
+                ui.add(Label::new(RichText::new(app.adapter.shared).small().color(colors().muted)).wrap());
+            });
+            ui.add_space(space::M);
+            return;
+        }
         parts::inside(ui, line, Layout::right_to_left(Align::Center), |ui| {
             let text = self.counts.entry(id).or_insert_with(|| "1".into());
             let count = parts::number_in(text, MOST_COPIES);
@@ -298,7 +305,7 @@ impl App {
             parts::tag(&button, format!("new.{id}"));
             go |= button.clicked();
             go |= parts::number_box(ui, text, MOST_COPIES, &format!("Copies of {name}"), 46.0);
-            if ui.available_width() > 150.0 && app.adapter.web.is_none() {
+            if ui.available_width() > 150.0 {
                 let shown = self.normal_shown(id);
                 let word = if shown == Shown::Open { "Show normal app" } else { "Open normal app" };
                 let button = parts::quiet(ui, word);

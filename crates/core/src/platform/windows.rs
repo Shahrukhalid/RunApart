@@ -101,10 +101,13 @@ fn find(places: &[Place]) -> Option<AppIdentity> {
             }
             Place::Package { family, program, alias } => {
                 let (folder, version) = package(family)?;
-                // Started through its alias, the copy stays a full Store app.
-                let starter = known_folder(&FOLDERID_LocalAppData)?.join(r"Microsoft\WindowsApps").join(alias);
-                let ready = super::exists(&starter);
-                ready.then(|| (folder.join(program), starter, Packaging::WindowsPackage, Some(version)))
+                let program = folder.join(program);
+                // Started through its alias, the copy stays a full Store app. Not every maker has one.
+                let starter = match alias {
+                    Some(alias) => known_folder(&FOLDERID_LocalAppData)?.join(r"Microsoft\WindowsApps").join(alias),
+                    None => program.clone(),
+                };
+                super::exists(&starter).then_some((program, starter, Packaging::WindowsPackage, Some(version)))
             }
         }
     })?;

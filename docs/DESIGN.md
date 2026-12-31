@@ -18,7 +18,7 @@ RunApart looks and works the same on macOS and on Windows, from the same code. O
 
 A card for each app: icon, name, how many copies, the marks of the copies, the number of new ones, and the step. Copies stand behind the card as sheets of a stack, up to three. A number above one lets dark sheets rise: the copies that the step will make.
 
-The home screen has every app that copies can be made of: those on this computer, services on the web, and those to get. What is open stands above them in one line: a click shows it, its X closes it.
+The home screen has every app that copies can be made of: those on this computer, and those to get. What is open stands above them in one line: a click shows it, its X closes it.
 
 A card for each profile: its mark, with the icon of the app in its corner, name, state, and Open or Show. Marks of profiles are round, icons of apps are square.
 
@@ -90,7 +90,7 @@ Three windows of apps, one behind the other, with nothing around them: `packagin
 - Escape closes what is in front. Every control can be reached with Tab, and focus returns to where it was.
 - Movement takes 0.14 seconds and only shows a change. "Reduce motion" removes it. At rest nothing is drawn.
 - Repeated buttons carry app and name when spoken: "Open Claude, Work".
-- App icons come from the app on this computer. For services, and for apps that are not here, the icon comes from their maker, and until it is there the first letters are shown. This repository has no logos.
+- App icons come from the app on this computer. For apps that are not here the icon comes from their maker, and until it is there the first letters are shown. This repository has no logos.
 
 ## Checking a change
 

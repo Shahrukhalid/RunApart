@@ -29,7 +29,7 @@ pub enum Place {
     Package {
         family: &'static str,
         program: &'static str,
-        alias: &'static str,
+        alias: Option<&'static str>,
     },
 }
 
@@ -98,6 +98,9 @@ pub struct Adapter {
     pub web: Option<Web>,
     /// It keeps part of its login in the home folder, so each copy gets a home folder of its own.
     pub own_home: bool,
+    /// It takes no other folder and always uses this one in the place for the data of programs. Then
+    /// that place moves with the home folder. `None`: it takes the folder it is given.
+    pub fixed_folder: Option<&'static str>,
     /// The kinds of links it is called with from the browser, for example at the end of a sign-in.
     pub links: &'static [&'static str],
     /// What comes before such a link when the app is started with it.
@@ -105,6 +108,9 @@ pub struct Adapter {
     /// Asked again on the same folder, the app shows the window it hid in the notification area and
     /// starts nothing new. Only set where that was tried.
     pub hands_over: bool,
+    /// It writes a name over what it was started with. Then it is told by its number instead of by
+    /// its folder.
+    pub renames_itself: bool,
     pub env: &'static [(&'static str, Value)],
     /// Inside the copy's folder. Each must hold something soon after the start, or the app ignored
     /// its folder and could be showing the normal account.
@@ -131,7 +137,7 @@ pub const ADAPTERS: &[Adapter] = &[
                 Place::Package {
                     family: "Claude_pzs8sxrjxfjjc",
                     program: r"app\Claude.exe",
-                    alias: "claude-desktop.exe",
+                    alias: Some("claude-desktop.exe"),
                 },
                 Place::LocalAppData(r"AnthropicClaude\claude.exe"),
             ],
@@ -142,9 +148,11 @@ pub const ADAPTERS: &[Adapter] = &[
         accounts_tried: Some("31 December 2026"),
         web: None,
         own_home: false,
+        fixed_folder: None,
         links: &["claude"],
         before_link: &["--"],
         hands_over: true,
+        renames_itself: false,
         // The second one is for Claude Code inside the app.
         env: &[("CLAUDE_USER_DATA_DIR", Value::Data), ("CLAUDE_CONFIG_DIR", Value::Home)],
         proof: &["d"],
@@ -161,7 +169,7 @@ pub const ADAPTERS: &[Adapter] = &[
             places: &[Place::Package {
                 family: "OpenAI.Codex_2p2nqsd0c76g0",
                 program: r"app\ChatGPT.exe",
-                alias: "chatgpt-desktop.exe",
+                alias: Some("chatgpt-desktop.exe"),
             }],
         }],
         linux: &[],
@@ -170,9 +178,11 @@ pub const ADAPTERS: &[Adapter] = &[
         accounts_tried: Some("31 December 2026"),
         web: None,
         own_home: false,
+        fixed_folder: None,
         links: &[],
         before_link: &[],
         hands_over: true,
+        renames_itself: false,
         env: &[
             ("CODEX_HOME", Value::Home),
             ("CODEX_ELECTRON_USER_DATA_PATH", Value::Data),
@@ -194,13 +204,15 @@ pub const ADAPTERS: &[Adapter] = &[
         }],
         linux: &[],
         extensions: false,
-        revision: 3,
+        revision: 4,
         accounts_tried: None,
         web: None,
         own_home: true,
+        fixed_folder: None,
         links: &["antigravity"],
         before_link: &["--"],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d", "h/.gemini"],
         website: "https://antigravity.google/download",
@@ -217,13 +229,15 @@ pub const ADAPTERS: &[Adapter] = &[
         }],
         linux: &[],
         extensions: true,
-        revision: 3,
+        revision: 4,
         accounts_tried: None,
         web: None,
         own_home: true,
+        fixed_folder: None,
         links: &["antigravity-ide"],
         before_link: &["--open-url", "--"],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d", "h/.gemini"],
         website: "https://antigravity.google/download",
@@ -245,9 +259,11 @@ pub const ADAPTERS: &[Adapter] = &[
         accounts_tried: None,
         web: None,
         own_home: false,
+        fixed_folder: None,
         links: &["cursor"],
         before_link: &["--open-url", "--"],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://cursor.com/download",
@@ -271,9 +287,11 @@ pub const ADAPTERS: &[Adapter] = &[
         accounts_tried: None,
         web: None,
         own_home: false,
+        fixed_folder: None,
         links: &["vscode"],
         before_link: &["--open-url", "--"],
         hands_over: false,
+        renames_itself: false,
         env: &[("COPILOT_HOME", Value::Home)],
         proof: &["d"],
         website: "https://code.visualstudio.com/download",
@@ -300,9 +318,11 @@ pub const ADAPTERS: &[Adapter] = &[
         accounts_tried: None,
         web: None,
         own_home: false,
+        fixed_folder: None,
         links: &["devin", "windsurf"],
         before_link: &["--open-url", "--"],
         hands_over: false,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://devin.ai/desktop",
@@ -320,9 +340,11 @@ pub const ADAPTERS: &[Adapter] = &[
         accounts_tried: None,
         web: None,
         own_home: false,
+        fixed_folder: None,
         links: &[],
         before_link: &[],
         hands_over: true,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://poe.com/download",
@@ -340,13 +362,15 @@ pub const ADAPTERS: &[Adapter] = &[
         }],
         linux: &[],
         extensions: false,
-        revision: 1,
+        revision: 2,
         accounts_tried: None,
         web: None,
         own_home: true,
+        fixed_folder: None,
         links: &["kimi", "kimi-work"],
         before_link: &["--"],
         hands_over: true,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: "https://www.kimi.com/products/download",
@@ -367,27 +391,268 @@ pub const ADAPTERS: &[Adapter] = &[
         accounts_tried: None,
         web: None,
         own_home: false,
+        fixed_folder: None,
         links: &["dsh"],
         before_link: &[],
         hands_over: false,
+        renames_itself: false,
         env: &[("DSH_HOME", Value::Home)],
         proof: &["d", "h"],
         website: "https://www.deepseek.com/en/download/",
         sign_in: ONE_AT_A_TIME,
-        shared: "DeepSeek calls this app a trial version. For the chat, choose DeepSeek instead.",
+        shared: "DeepSeek calls this app a trial version. It is their only one for computers; the chat is a website.",
     },
-    web("web-deepseek", "DeepSeek", "https://chat.deepseek.com/", "DS", [0x3B, 0x5B, 0xDB]),
-    web("web-grok", "Grok", "https://grok.com/", "Gr", [0x26, 0x26, 0x2B]),
-    web("web-perplexity", "Perplexity", "https://www.perplexity.ai/", "Px", [0x12, 0x6E, 0x78]),
-    web("web-gemini", "Gemini", "https://gemini.google.com/app", "Ge", [0x4A, 0x63, 0xD9]),
-    web("web-copilot", "Microsoft Copilot", "https://copilot.microsoft.com/", "Co", [0x8A, 0x3F, 0xA8]),
-    web("web-mistral", "Mistral", "https://chat.mistral.ai/", "Mi", [0xC2, 0x4A, 0x12]),
-    web("web-qwen", "Qwen", "https://chat.qwen.ai/", "Qw", [0x5B, 0x3F, 0xC4]),
-    web("web-meta-ai", "Meta AI", "https://www.meta.ai/", "Me", [0x0A, 0x5F, 0xC2]),
-    web("web-manus", "Manus", "https://manus.im/app", "Ma", [0x4A, 0x45, 0x40]),
-    web("web-zai", "Z.ai", "https://chat.z.ai/", "Z", [0x2B, 0x54, 0x6B]),
-    web("web-gemini-notebook", "Gemini Notebook", "https://notebooklm.google.com/", "GN", [0x2A, 0x6B, 0x4A]),
-    web("web-genspark", "Genspark", "https://www.genspark.ai/", "GS", [0xA8, 0x32, 0x5A]),
+    Adapter {
+        id: "gemini-desktop",
+        name: "Gemini",
+        mac: &[],
+        windows: &[WindowsMatch {
+            signer: Some("Google LLC"),
+            places: &[Place::LocalAppData(r"Google\Gemini\Gemini.exe")],
+        }],
+        linux: &[],
+        extensions: false,
+        revision: 1,
+        accounts_tried: None,
+        web: None,
+        own_home: false,
+        fixed_folder: None,
+        links: &[],
+        before_link: &[],
+        hands_over: false,
+        renames_itself: false,
+        env: &[],
+        proof: &["d"],
+        website: "https://gemini.google/desktop/",
+        sign_in: ONE_AT_A_TIME,
+        shared: "Nothing that is known. On a Mac Gemini keeps one login for the whole computer, so copies are only possible on Windows.",
+    },
+    Adapter {
+        id: "manus-desktop",
+        name: "Manus Studio",
+        mac: &[MacMatch { bundle: "im.manus.desktop", team: "5V8XDGQQB6" }],
+        windows: &[WindowsMatch {
+            signer: None,
+            places: &[Place::Package { family: "ManusAI.Manus_vajzd2mq3s8wj", program: "Manus.exe", alias: None }],
+        }],
+        linux: &[],
+        extensions: false,
+        revision: 1,
+        accounts_tried: None,
+        web: None,
+        own_home: true,
+        fixed_folder: Some("Manus"),
+        links: &["manus"],
+        before_link: &[],
+        hands_over: false,
+        renames_itself: false,
+        env: &[],
+        proof: &[],
+        website: "https://manus.im/desktop",
+        sign_in: ONE_AT_A_TIME,
+        shared: "Each copy also has a home folder of its own, so tools and settings from yours are not in it.",
+    },
+    Adapter {
+        id: "genspark-desktop",
+        name: "Genspark",
+        mac: &[],
+        windows: &[WindowsMatch {
+            signer: Some("GENSPARK INC."),
+            places: &[Place::LocalAppData(r"Programs\gensparkaio\Genspark Super App.exe")],
+        }],
+        linux: &[],
+        extensions: false,
+        revision: 1,
+        accounts_tried: None,
+        web: None,
+        own_home: false,
+        fixed_folder: None,
+        links: &["gensparkaio"],
+        before_link: &[],
+        hands_over: false,
+        renames_itself: false,
+        env: &[],
+        proof: &["d"],
+        website: "https://superapp.genspark.ai/",
+        sign_in: ONE_AT_A_TIME,
+        shared: "Nothing that is known.",
+    },
+    Adapter {
+        id: "grok-bot",
+        name: "Grok Bot",
+        mac: &[MacMatch { bundle: "com.anysphere.sand", team: "DCNK4UB866" }],
+        windows: &[WindowsMatch {
+            signer: Some("Anysphere, Inc."),
+            places: &[Place::LocalAppData(r"Programs\Grok Bot\Grok Bot.exe")],
+        }],
+        linux: &[],
+        extensions: false,
+        revision: 1,
+        accounts_tried: None,
+        web: None,
+        own_home: true,
+        fixed_folder: Some("Grok Bot"),
+        links: &["grokbot", "sand"],
+        before_link: &["--"],
+        hands_over: false,
+        renames_itself: false,
+        env: &[],
+        proof: &[],
+        website: "https://x.ai/bot",
+        sign_in: ONE_AT_A_TIME,
+        shared: "This is xAI's app for bots. The Grok chat is a website, it has no app for computers. Each copy also has a home folder of its own, so tools and settings from yours are not in it.",
+    },
+    Adapter {
+        id: "zcode",
+        name: "ZCode (Z.ai)",
+        mac: &[MacMatch { bundle: "dev.zcode.app", team: "8A5X4JJ39T" }],
+        windows: &[WindowsMatch {
+            signer: Some("北京智谱华章科技股份有限公司"),
+            places: &[Place::LocalAppData(r"Programs\ZCode\ZCode.exe")],
+        }],
+        linux: &[],
+        extensions: false,
+        revision: 1,
+        accounts_tried: None,
+        web: None,
+        own_home: true,
+        fixed_folder: Some("ZCode"),
+        links: &["zcode"],
+        before_link: &["--"],
+        hands_over: false,
+        renames_itself: cfg!(target_os = "macos"),
+        env: &[],
+        proof: &[],
+        website: "https://zcode.z.ai/en",
+        sign_in: ONE_AT_A_TIME,
+        shared: "Each copy also has a home folder of its own, so tools and settings from yours are not in it.",
+    },
+    Adapter {
+        id: "qwen-desktop",
+        name: "Qwen",
+        mac: &[],
+        windows: &[WindowsMatch { signer: None, places: &[Place::LocalAppData(r"Programs\Qwen\Qwen.exe")] }],
+        linux: &[],
+        extensions: false,
+        revision: 1,
+        accounts_tried: None,
+        web: None,
+        own_home: false,
+        fixed_folder: None,
+        links: &["qwen"],
+        before_link: &[],
+        hands_over: false,
+        renames_itself: false,
+        env: &[],
+        proof: &["d"],
+        website: "https://qwen.ai/download",
+        sign_in: ONE_AT_A_TIME,
+        shared: "Its maker does not sign this program, so RunApart knows it only by its place. Get it from qwen.ai only.",
+    },
+    Adapter {
+        id: "kiro",
+        name: "Kiro",
+        mac: &[MacMatch { bundle: "dev.kiro.desktop", team: "94KV3E626L" }],
+        windows: &[WindowsMatch {
+            signer: Some("Amazon.com, Inc."),
+            places: &[Place::LocalAppData(r"Programs\Kiro\Kiro.exe")],
+        }],
+        linux: &[],
+        extensions: false,
+        revision: 1,
+        accounts_tried: None,
+        web: None,
+        own_home: true,
+        fixed_folder: None,
+        links: &["kiro"],
+        before_link: &["--open-url", "--"],
+        hands_over: false,
+        renames_itself: false,
+        env: &[],
+        proof: &["d"],
+        website: "https://kiro.dev/downloads/",
+        sign_in: ONE_AT_A_TIME,
+        shared: "Extensions, rules and tool connections start empty in each copy.",
+    },
+    Adapter {
+        id: "trae",
+        name: "Trae",
+        mac: &[],
+        windows: &[WindowsMatch {
+            signer: Some("SPRING (SG) PTE. LTD"),
+            places: &[Place::LocalAppData(r"Programs\Trae\Trae.exe")],
+        }],
+        linux: &[],
+        extensions: false,
+        revision: 1,
+        accounts_tried: None,
+        web: None,
+        own_home: true,
+        fixed_folder: None,
+        links: &["trae"],
+        before_link: &["--open-url", "--"],
+        hands_over: false,
+        renames_itself: false,
+        env: &[],
+        proof: &["d"],
+        website: "https://www.trae.ai/download",
+        sign_in: ONE_AT_A_TIME,
+        shared: "Extensions, rules and tool connections start empty in each copy.",
+    },
+    Adapter {
+        id: "qoder",
+        name: "Qoder",
+        mac: &[MacMatch { bundle: "com.qoder.app", team: "B6U242QL73" }],
+        windows: &[WindowsMatch {
+            signer: Some("BRIGHT ZENITH PRIVATE LIMITED"),
+            places: &[Place::LocalAppData(r"Programs\Qoder\Qoder.exe")],
+        }],
+        linux: &[],
+        extensions: false,
+        revision: 1,
+        accounts_tried: None,
+        web: None,
+        own_home: true,
+        fixed_folder: Some("com.qoder.app.stable"),
+        links: &["qoder", "qoder-app"],
+        before_link: &[],
+        hands_over: false,
+        renames_itself: false,
+        env: &[],
+        proof: &[],
+        website: "https://qoder.com/download",
+        sign_in: ONE_AT_A_TIME,
+        shared: "Logins of tools that you connect to it are in the system's password store, one for all copies.",
+    },
+    Adapter {
+        id: "replit-desktop",
+        name: "Replit",
+        mac: &[MacMatch { bundle: "com.electron.replit", team: "DHGAN2LN9Q" }],
+        windows: &[WindowsMatch {
+            signer: None,
+            places: &[Place::Package {
+                family: "msstorefast.Rd-replitpreviewpwa_fespsf2pqzq82",
+                program: r"app\Replit.exe",
+                alias: None,
+            }],
+        }],
+        linux: &[],
+        extensions: false,
+        revision: 1,
+        accounts_tried: None,
+        web: None,
+        own_home: false,
+        fixed_folder: None,
+        links: &["replit"],
+        before_link: &[],
+        hands_over: false,
+        renames_itself: false,
+        env: &[],
+        proof: &["d"],
+        website: "https://replit.com/desktop",
+        sign_in: ONE_AT_A_TIME,
+        shared: "Nothing that is known.",
+    },
 ];
 
 /// Google describes one login for the whole computer (https://antigravity.google/docs/cli/install)
@@ -396,7 +661,7 @@ pub const ADAPTERS: &[Adapter] = &[
 const GOOGLE_ACCOUNTS: &str = "Google does not offer several accounts at once and has not approved this way. An update of Antigravity may change it, so look at the account in each window. Google's terms do not allow several accounts to get around usage limits.";
 
 const IN_ITS_WINDOW: &str = "Sign in inside this window. It has cookies of its own, so nothing you are signed in to in your normal browser counts here.";
-const IN_A_BROWSER: &str = "There is no other official desktop app for this, so it opens in a window of Chrome, Edge or Brave with a folder of its own. Your normal browser windows are not touched.";
+const IN_A_BROWSER: &str = "RunApart is for desktop apps now, so it makes no new copies of websites. The copies you have still open in a window of Chrome, Edge or Brave, until you remove them.";
 
 const CHROME: MacMatch = MacMatch { bundle: "com.google.Chrome", team: "EQHXZ8M8AV" };
 const EDGE: MacMatch = MacMatch { bundle: "com.microsoft.edgemac", team: "UBF8T346G9" };
@@ -426,6 +691,23 @@ const BROWSERS_WINDOWS: &[WindowsMatch] = &[
     },
 ];
 
+/// Until 0.7 RunApart also opened services on the web in a browser. It is for desktop apps, so no new
+/// copies of these are made. The ones that people have still open, with their logins.
+pub const OLD_SITES: &[Adapter] = &[
+    web("web-deepseek", "DeepSeek", "https://chat.deepseek.com/", "DS", [0x3B, 0x5B, 0xDB]),
+    web("web-grok", "Grok", "https://grok.com/", "Gr", [0x26, 0x26, 0x2B]),
+    web("web-perplexity", "Perplexity", "https://www.perplexity.ai/", "Px", [0x12, 0x6E, 0x78]),
+    web("web-gemini", "Gemini", "https://gemini.google.com/app", "Ge", [0x4A, 0x63, 0xD9]),
+    web("web-copilot", "Microsoft Copilot", "https://copilot.microsoft.com/", "Co", [0x8A, 0x3F, 0xA8]),
+    web("web-mistral", "Mistral", "https://chat.mistral.ai/", "Mi", [0xC2, 0x4A, 0x12]),
+    web("web-qwen", "Qwen", "https://chat.qwen.ai/", "Qw", [0x5B, 0x3F, 0xC4]),
+    web("web-meta-ai", "Meta AI", "https://www.meta.ai/", "Me", [0x0A, 0x5F, 0xC2]),
+    web("web-manus", "Manus", "https://manus.im/app", "Ma", [0x4A, 0x45, 0x40]),
+    web("web-zai", "Z.ai", "https://chat.z.ai/", "Z", [0x2B, 0x54, 0x6B]),
+    web("web-gemini-notebook", "Gemini Notebook", "https://notebooklm.google.com/", "GN", [0x2A, 0x6B, 0x4A]),
+    web("web-genspark", "Genspark", "https://www.genspark.ai/", "GS", [0xA8, 0x32, 0x5A]),
+];
+
 pub(crate) const fn web(
     id: &'static str,
     name: &'static str,
@@ -444,10 +726,12 @@ pub(crate) const fn web(
         accounts_tried: None,
         web: Some(Web { address, letters, colour }),
         own_home: false,
+        fixed_folder: None,
         links: &[],
         before_link: &[],
         // Asked again on the same folder, the browser opens the window anew.
         hands_over: true,
+        renames_itself: false,
         env: &[],
         proof: &["d"],
         website: address,
@@ -476,7 +760,7 @@ pub fn of_link(link: &str) -> Option<&'static Adapter> {
 }
 
 pub fn get(id: &str) -> Option<&'static Adapter> {
-    ADAPTERS.iter().find(|a| a.id == id).or_else(|| crate::added::get(id))
+    ADAPTERS.iter().chain(OLD_SITES).find(|a| a.id == id).or_else(|| crate::added::get(id))
 }
 
 /// Exactly what will be started.
@@ -492,7 +776,10 @@ pub struct LaunchPlan {
     /// The program whose process uses that folder.
     pub executable: PathBuf,
     pub create: Vec<PathBuf>,
+    /// Links to make first: what they lead to, and where they are.
+    pub links: Vec<(PathBuf, PathBuf)>,
     pub proof: Vec<PathBuf>,
+    pub renames_itself: bool,
 }
 
 impl LaunchPlan {
@@ -506,7 +793,9 @@ impl LaunchPlan {
             data_dir: PathBuf::new(),
             executable: app.executable.clone(),
             create: Vec::new(),
+            links: Vec::new(),
             proof: Vec::new(),
+            renames_itself: false,
         }
     }
 }
@@ -563,6 +852,15 @@ impl Adapter {
         }
     }
 
+    /// Some makers have the app for one system only, or keep its accounts apart on one only.
+    pub fn is_for_this_system(&self) -> bool {
+        match std::env::consts::OS {
+            "macos" => !self.mac.is_empty(),
+            "windows" => !self.windows.is_empty(),
+            _ => true,
+        }
+    }
+
     /// By the person, and not one that RunApart brings.
     pub fn is_added(&self) -> bool {
         crate::added::is_added(self.id)
@@ -602,6 +900,7 @@ impl Adapter {
             arg
         };
         let (data_dir, own_home) = (dir.join("d"), dir.join("h"));
+        let windows = matches!(app.packaging, Packaging::WindowsExe | Packaging::WindowsPackage);
         let mut args = vec![flag("--user-data-dir", &data_dir)];
         let mut create = vec![data_dir.clone()];
         if self.extensions {
@@ -618,6 +917,7 @@ impl Adapter {
             args.push(flag("--shared-data-dir", &dir.join("s")));
         }
         let mut env: Vec<(String, OsString)> = Vec::new();
+        let mut links = Vec::new();
         for (name, value) in self.env {
             env.push((
                 (*name).to_owned(),
@@ -630,7 +930,7 @@ impl Adapter {
         }
         if self.own_home {
             env.push(("HOME".into(), own_home.clone().into()));
-            if app.packaging == Packaging::WindowsExe {
+            if windows {
                 env.push(("USERPROFILE".into(), own_home.clone().into()));
             }
             if self.id.starts_with("google-antigravity") {
@@ -639,12 +939,32 @@ impl Adapter {
                 env.push(("SSH_CONNECTION".into(), "127.0.0.1 50000 127.0.0.1 22".into()));
                 env.push(("SSH_CLIENT".into(), "127.0.0.1 50000 22".into()));
             }
-            // Its terminal and Git go on with what the person set up. Both only read these.
             if let Some(home) = crate::platform::home_dir() {
+                // Its terminal and Git go on with what the person set up. Both only read these.
                 env.extend(settings_of(&home));
+                // The way to the system's password store, which stays where it is. Without it macOS
+                // reports that there is none.
+                if app.packaging == Packaging::MacBundle {
+                    links.push((home.join("Library/Keychains"), own_home.join("Library/Keychains")));
+                }
             }
         }
-        if self.own_home && app.packaging == Packaging::WindowsExe {
+        let mut proof: Vec<PathBuf> =
+            self.proof.iter().map(|p| p.split('/').fold(dir.to_owned(), |dir, part| dir.join(part))).collect();
+        if let Some(name) = self.fixed_folder {
+            let places = if app.packaging == Packaging::MacBundle {
+                env.push(("CFFIXED_USER_HOME".into(), own_home.clone().into()));
+                own_home.join("Library/Application Support")
+            } else {
+                let places = own_home.join("AppData");
+                env.push(("APPDATA".into(), places.join("Roaming").into()));
+                env.push(("LOCALAPPDATA".into(), places.join("Local").into()));
+                places.join("Roaming")
+            };
+            create.push(places.clone());
+            proof.push(places.join(name));
+        }
+        if self.own_home && windows {
             // Windows finds the places for programs through the home folder too. Without them some
             // apps start and then do nothing at all.
             let places = own_home.join("AppData");
@@ -661,7 +981,9 @@ impl Adapter {
             data_dir,
             executable: app.executable.clone(),
             create,
-            proof: self.proof.iter().map(|p| p.split('/').fold(dir.to_owned(), |dir, part| dir.join(part))).collect(),
+            links,
+            proof,
+            renames_itself: self.renames_itself,
         })
     }
 
@@ -760,9 +1082,12 @@ mod tests {
 
     #[test]
     fn ids_are_unique_and_every_app_has_its_words() {
-        let ids: std::collections::HashSet<_> = ADAPTERS.iter().map(|a| a.id).collect();
-        assert_eq!(ids.len(), ADAPTERS.len());
-        assert!(ADAPTERS.iter().all(|a| !a.sign_in.is_empty() && !a.shared.is_empty() && !a.proof.is_empty()));
+        let ids: std::collections::HashSet<_> = ADAPTERS.iter().chain(OLD_SITES).map(|a| a.id).collect();
+        assert_eq!(ids.len(), ADAPTERS.len() + OLD_SITES.len());
+        assert!(ADAPTERS.iter().all(|a| !a.sign_in.is_empty() && !a.shared.is_empty()));
+        // Without a place to look at, a copy that uses the normal account would count as separate.
+        assert!(ADAPTERS.iter().all(|a| !a.proof.is_empty() || a.fixed_folder.is_some() && a.own_home));
+        assert!(ADAPTERS.iter().all(|a| !a.mac.is_empty() || !a.windows.is_empty()));
     }
 
     #[test]
@@ -790,13 +1115,37 @@ mod tests {
             assert_eq!(adapter.shared.contains("not approved"), google, "it is said to the person");
         }
         let own: Vec<_> = ADAPTERS.iter().filter(|a| a.own_home).map(|a| a.id).collect();
-        assert_eq!(own, ["google-antigravity-app", "google-antigravity-ide", "kimi-desktop"]);
+        let editors = ["google-antigravity-app", "google-antigravity-ide", "kiro", "trae"];
+        let others = ["kimi-desktop", "manus-desktop", "grok-bot", "zcode", "qoder"];
+        assert!(own.iter().all(|id| editors.contains(id) || others.contains(id)) && own.len() == 9, "{own:?}");
+    }
+
+    /// Some take no folder. For them the place that all programs keep their data in is moved.
+    #[test]
+    fn an_app_with_a_fixed_folder_gets_the_place_around_it() {
+        let dir = std::env::temp_dir().join("p");
+        let bot = get("grok-bot").unwrap();
+        let mac = bot.plan(&app(Packaging::MacBundle, "", None), &dir).unwrap();
+        assert_eq!(Path::new(value(&mac, "CFFIXED_USER_HOME").unwrap()), dir.join("h"));
+        assert_eq!(mac.proof, [dir.join("h/Library/Application Support/Grok Bot")]);
+        assert!(mac.links.iter().all(|(to, at)| to.ends_with("Library/Keychains") && at.starts_with(&dir)));
+        let windows = bot.plan(&app(Packaging::WindowsExe, "", None), &dir).unwrap();
+        assert_eq!(Path::new(value(&windows, "APPDATA").unwrap()), dir.join("h/AppData/Roaming"));
+        assert_eq!(Path::new(value(&windows, "LOCALAPPDATA").unwrap()), dir.join("h/AppData/Local"));
+        assert_eq!(windows.proof, [dir.join("h/AppData/Roaming/Grok Bot")]);
+        assert!(windows.links.is_empty() && value(&windows, "CFFIXED_USER_HOME").is_none());
+        for other in ADAPTERS.iter().filter(|a| a.fixed_folder.is_none()) {
+            let plan = other.plan(&app(Packaging::MacBundle, "", None), &dir).unwrap();
+            assert!(value(&plan, "CFFIXED_USER_HOME").is_none(), "{}", other.id);
+            assert!(plan.links.is_empty() || other.own_home, "{}", other.id);
+        }
     }
 
     #[test]
     fn a_service_opens_in_a_browser_window_with_its_own_folder() {
         let dir = std::env::temp_dir().join("p");
-        for adapter in ADAPTERS.iter().filter(|a| a.web.is_some()) {
+        assert!(ADAPTERS.iter().all(|a| a.web.is_none()), "RunApart is for desktop apps");
+        for adapter in OLD_SITES {
             let plan = adapter.plan(&app(Packaging::MacBundle, "com.google.Chrome", None), &dir).unwrap();
             let address = adapter.web.unwrap().address;
             assert!(address.starts_with("https://") && address.is_ascii());
