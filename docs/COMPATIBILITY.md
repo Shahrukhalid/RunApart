@@ -28,7 +28,7 @@ What is known about each app, and how. Three things are kept apart everywhere, a
 | DeepSeek Harness | 0.3.0-rc.2: two copies at once, own folders | 0.1.7: the same |
 | Services in a browser window | Two of DeepSeek at once, own folders | The same, and each website was opened once |
 
-On macOS every copy quit when asked. On Windows, Claude, ChatGPT and Poe go on in the notification area after **Close**, and were ended with the separate question; the others quit.
+On macOS every copy quit when asked. On Windows, Claude, ChatGPT, Poe and Kimi go on in the notification area after **Close**, and were ended with the separate question; the others quit.
 
 Not tried: Windows 10, Windows 11 and Windows on ARM, Intel Macs, macOS 12 to 14, restarting the computer, and the update of an app while copies exist.
 
@@ -81,6 +81,8 @@ Not tried: Windows 10, Windows 11 and Windows on ARM, Intel Macs, macOS 12 to 14
 ### Kimi
 
 - **Own folder through** `--user-data-dir` and a home folder of its own, because parts of it use `.kimi-work` there.
+- Leaves a helper for browsers running after it was closed. RunApart knows that and opens the copy again all the same.
+- **Windows.** Closed windows go on in the notification area.
 
 ### DeepSeek Harness
 
@@ -107,6 +109,8 @@ DeepSeek, Grok, Perplexity, Gemini, Microsoft Copilot, Mistral, Qwen, Meta AI, M
 | Cursor, Devin | Not tried | Not tried |
 
 Claude, Kimi and Antigravity take their links back at every start.
+
+The whole way was tried with the packaged RunApart too: two copies of Claude and of Kimi on a Mac, of Claude, Kimi and Antigravity on Windows, a made-up link opened as a browser does it, the question answered with the keyboard. With no copy open, the normal app got the link. After RunApart was removed on Windows, every link led to its own app again.
 
 ## Looked at, and not offered
 
