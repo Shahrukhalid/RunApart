@@ -577,7 +577,7 @@ pub const ADAPTERS: &[Adapter] = &[
     Adapter {
         id: "trae",
         name: "Trae",
-        mac: &[MacMatch { bundle: "com.trae.app", team: "79M8227NKH" }],
+        mac: &[],
         windows: &[WindowsMatch {
             signer: Some("SPRING (SG) PTE. LTD"),
             places: &[Place::LocalAppData(r"Programs\Trae\Trae.exe")],

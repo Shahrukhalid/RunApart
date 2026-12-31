@@ -33,7 +33,7 @@ What is known about each app, and how. Three things are kept apart everywhere, a
 | Genspark | Not tried | 1.0.4562: 6 of 6 |
 | Qwen | Not tried | 1.0.3: 6 of 6. Its maker does not sign this program, so RunApart knows it only by its place |
 | Kiro | 1.7.25: 6 of 6 | 1.7.124: 6 of 6 |
-| Trae | @TRAE@ | 3.6.46: 6 of 6 |
+| Trae | Not offered, see below | 3.6.46: 6 of 6 |
 | Qoder | 0.6.9: 6 of 6 | 0.6.13: 6 of 6 |
 | Replit | 1.1.35: 6 of 6 | 2026.716.36, from the Microsoft Store: 6 of 6 |
 
@@ -159,6 +159,7 @@ The whole way was tried with the packaged RunApart too: two copies of Claude and
 | Mistral Vibe, before Le Chat | `ai.mistral.lechat.desktop`, 8FQF64XL6Y | A second start shows the first window. With a home folder of its own it was not tried, because its maker does not let build machines download it | Needs review |
 | Meta AI, only for Mac | Not tried | As with Mistral, the download could not be had | Needs review |
 | Genspark on a Mac, Qwen on a Mac | Not tried | The same | Needs review |
+| Trae on a Mac, ByteDance | `com.trae.app`, 79M8227NKH | Two copies open, but a helper that names the same folder stays apart from its copy, so RunApart cannot tell which of the two is the copy | Needs review. On Windows it works |
 | Zed | `dev.zed.Zed`, MQ55VZLNZQ | A second start shows the first window, and it keeps one login in the system's password store ([documentation](https://zed.dev/docs/development)) | Not possible |
 | DeepSeek chat | None | Its maker has no app for computers, only DeepSeek Harness ([list](https://www.deepseek.com/en/download/)) | No desktop app |
 | Grok chat, xAI | None | Its maker has none ([list](https://grok.com/product/download)) | No desktop app |

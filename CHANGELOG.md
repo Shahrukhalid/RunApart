@@ -4,7 +4,7 @@
 
 **Only desktop apps.** RunApart no longer opens websites in a browser window. Every app in the list is now the official desktop app of its maker.
 
-**Ten more desktop apps**: **Gemini** (Windows), **Grok Bot**, **Manus Studio**, **ZCode** from Z.ai, **Genspark** (Windows), **Qwen** (Windows), **Kiro**, **Trae**, **Qoder** and **Replit**. Each was opened on real machines, two copies beside the normal app, and seen using its own folder. Nobody was signed in, so look at the account in each window.
+**Ten more desktop apps**: **Gemini** (Windows), **Grok Bot**, **Manus Studio**, **ZCode** from Z.ai, **Genspark** (Windows), **Qwen** (Windows), **Kiro**, **Trae** (Windows), **Qoder** and **Replit**. Each was opened on real machines, two copies beside the normal app, and seen using its own folder. Nobody was signed in, so look at the account in each window.
 
 **No longer in the list**: the chats of DeepSeek and Grok, and Gemini Notebook, because they have no desktop app. Perplexity, Microsoft Copilot, Mistral and Meta AI have one, but either it keeps one login for the whole computer or it could not be tried. [What happened with each](https://github.com/nexonic-technologies/RunApart/blob/main/docs/COMPATIBILITY.md#looked-at-and-not-offered).
 

@@ -101,7 +101,7 @@ RunApart is for **desktop apps**, not for websites.
 | Genspark | Not tried | Yes |
 | Qwen | Not tried | Yes |
 | Kiro | Yes | Yes |
-| Trae | Yes | Yes |
+| Trae | Not yet | Yes |
 | Qoder | Yes | Yes |
 | Replit | Yes | Yes, from the Microsoft Store |
 | Poe | Yes | Yes |
