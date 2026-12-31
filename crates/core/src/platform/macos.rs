@@ -1,3 +1,6 @@
+mod links;
+pub use links::{on_links, return_links, send_link, take_links, takes_links};
+
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -53,17 +56,30 @@ fn all_apps() -> Vec<(PathBuf, crate::bundle::BundleInfo)> {
 /// Where each app was last time. Looked at first, so the folders are only searched when an app has
 /// moved or is new.
 static PLACES: Mutex<BTreeMap<&'static str, PathBuf>> = Mutex::new(BTreeMap::new());
+/// Bundles that were not there, and when that was seen. Many entries share the same few browsers.
+static ABSENT: Mutex<BTreeMap<&'static str, std::time::Instant>> = Mutex::new(BTreeMap::new());
 
-/// Looks for the app in the Applications folders and reads what it is. Never runs it.
-pub fn locate(adapter: &Adapter) -> Option<AppIdentity> {
-    let want = adapter.mac?.bundle;
+/// Looks for the app in the Applications folders and reads what it is. Never runs it. A service on
+/// the web can have several browsers, best one first.
+pub fn locate(adapter: &Adapter) -> Vec<AppIdentity> {
+    adapter.mac.iter().filter_map(|m| find(m.bundle)).collect()
+}
+
+fn find(want: &'static str) -> Option<AppIdentity> {
     let mut places = PLACES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let known = places.get(want).cloned();
     let there = known.and_then(|p| crate::bundle::read(&p).ok().map(|info| (p, info)));
     let (path, info) = match there.filter(|(_, info)| info.identifier == want) {
         Some(found) => found,
         None => {
-            let found = all_apps().into_iter().find(|(_, info)| info.identifier == want)?;
+            let mut absent = ABSENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if absent.get(want).is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
+                return None;
+            }
+            let Some(found) = all_apps().into_iter().find(|(_, info)| info.identifier == want) else {
+                absent.insert(want, std::time::Instant::now());
+                return None;
+            };
             places.insert(want, found.0.clone());
             found
         }
@@ -174,6 +190,22 @@ pub fn focus(pid: u32) -> super::Focus {
 pub fn reveal(folder: &Path) -> Result<()> {
     let shown = Command::new("/usr/bin/open").arg("-R").arg(folder).status().map_err(Error::io(folder))?;
     if shown.success() { Ok(()) } else { Err(Error::launch("The Finder did not open the folder.")) }
+}
+
+/// Whether a program shows a window anywhere, also on another desktop. The list says nothing about
+/// what is in them, so macOS asks for no permission.
+pub fn shows_window(pid: u32) -> bool {
+    use objc2_core_foundation::{CFDictionary, CFNumber, CFString};
+    use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowLayer, kCGWindowOwnerPID};
+    let Some(all) = CGWindowListCopyWindowInfo(CGWindowListOption::ExcludeDesktopElements, 0) else { return true };
+    // SAFETY: the system documents this list as dictionaries with texts as keys.
+    let all = unsafe { all.cast_unchecked::<CFDictionary<CFString, objc2_core_foundation::CFType>>() };
+    all.iter().any(|window| {
+        let number = |key: &CFString| window.get(key).and_then(|v| v.downcast::<CFNumber>().ok()?.as_i64());
+        // SAFETY: both are constants of the system.
+        let (owner, layer) = unsafe { (kCGWindowOwnerPID, kCGWindowLayer) };
+        number(owner) == Some(i64::from(pid)) && number(layer) == Some(0)
+    })
 }
 
 pub fn ask_to_close(pid: u32) -> bool {

@@ -238,11 +238,13 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// Solid colours instead of glass, for the best contrast.
     pub solid: bool,
+    /// Ask which copy a link from the browser is for, such as the one at the end of a sign-in.
+    pub ask_links: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: ThemeChoice::System, text_scale: 1.0, reduce_motion: false, solid: false }
+        Self { theme: ThemeChoice::System, text_scale: 1.0, reduce_motion: false, solid: false, ask_links: true }
     }
 }
 

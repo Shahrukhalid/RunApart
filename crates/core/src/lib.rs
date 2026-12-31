@@ -4,6 +4,7 @@ pub mod adapter;
 pub mod bundle;
 pub mod engine;
 pub mod error;
+pub mod handover;
 pub mod icon_file;
 pub mod links;
 pub mod model;
