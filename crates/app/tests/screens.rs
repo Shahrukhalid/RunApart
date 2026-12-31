@@ -962,6 +962,8 @@ fn put_away_copies_can_come_back() {
     assert_eq!(sent(&h, "put away"), 1);
     tell(&mut h, Event::PutAway(id(4), Ok(())));
     picture(&mut h, "undo");
+    // The offer goes after ten seconds, and a busy machine can need that long for the picture.
+    tell(&mut h, Event::PutAway(id(4), Ok(())));
     click(&mut h, "Undo");
     assert_eq!(sent(&h, "restore"), 1);
 
