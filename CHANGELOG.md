@@ -8,7 +8,7 @@
 
 **Desktop shortcuts wear the icon of the app they open**, no longer that of RunApart. On a Mac they are on the desktop now, too. Shortcuts you already have are changed at the next start.
 
-**Menus at the top**: File, Profile, View, Apps and Help, with keys for what is used most. On a Mac they are in the menu bar of the system, on Windows at the top of the window. There, Alt and the first letter open one.
+**Menus at the top**: File, Profile, View, Apps and Help, with keys for what is used most. On a Mac they are in the menu bar of the system, on Windows at the top of the window. There, Alt and the first letter open one. The title bar of Windows 11 has the tone of the window now, so both systems look alike.
 
 **A new icon**: three app windows, one behind the other.
 

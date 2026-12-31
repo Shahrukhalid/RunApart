@@ -67,6 +67,7 @@ pub struct Setup {
     /// Told to whoever opened the window.
     outcome: std::sync::Arc<std::sync::Mutex<Outcome>>,
     pub ground: Ground,
+    pub title: crate::glass::Title,
     /// The main button of this step was given the keyboard.
     focused: Option<Step>,
 }
@@ -85,6 +86,7 @@ impl Setup {
             result: None,
             outcome: std::sync::Arc::default(),
             ground: Ground::Solid,
+            title: Default::default(),
             focused: None,
         }
     }
@@ -135,6 +137,7 @@ impl Setup {
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         theme::follow(&ctx);
+        self.title.follow();
         self.follow(&ctx);
         // Files are being changed right now, so the window stays until that is over.
         if self.step == Step::Working && ctx.input(|i| i.viewport().close_requested()) {

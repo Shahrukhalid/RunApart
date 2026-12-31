@@ -506,6 +506,19 @@ pub fn clear_ground(window: isize) -> bool {
     }
 }
 
+/// Gives the title bar of a window a colour, and one for the words on it. Windows 10 keeps its own.
+pub fn colour_title(window: isize, ground: [u8; 3], words: [u8; 3]) {
+    use windows::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute};
+    for (what, [r, g, b]) in [(DWMWA_CAPTION_COLOR, ground), (DWMWA_TEXT_COLOR, words)] {
+        let colour = u32::from_le_bytes([r, g, b, 0]);
+        // SAFETY: the window belongs to this program, and the value is one number that is there during
+        // the call.
+        let _ = unsafe {
+            DwmSetWindowAttribute(HWND(window as *mut _), what, (&raw const colour).cast(), size_of::<u32>() as u32)
+        };
+    }
+}
+
 /// The number behind the name: 19045 is Windows 10 22H2, 22621 is Windows 11 22H2.
 pub fn windows_build() -> u32 {
     sysinfo::System::kernel_version().ok().and_then(|v| v.rsplit('.').next()?.parse().ok()).unwrap_or(0)

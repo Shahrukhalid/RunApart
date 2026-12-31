@@ -45,8 +45,8 @@ pub enum Focus {
 
 #[cfg(windows)]
 pub use imp::{
-    INSTALLED_ENTRY, clear_ground, has_backdrop, is_installed_in, known_folder, note_version, return_all_links,
-    tell_windows, windows_build, write_link,
+    INSTALLED_ENTRY, clear_ground, colour_title, has_backdrop, is_installed_in, known_folder, note_version,
+    return_all_links, tell_windows, windows_build, write_link,
 };
 #[cfg(target_os = "macos")]
 pub use imp::{behind_content, clear_desktop, is_unopened, on_links, profile_of_shortcut, send_link, shortcut_target};

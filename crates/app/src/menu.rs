@@ -109,14 +109,13 @@ impl App {
                 .item(),
             Step::new("bar.look", "Look for apps again", Action::LookAgain).keys(Key::R).item(),
         ]);
-        // On a Mac these are in the menu with the name of the app.
+        items.extend([
+            Item::Line,
+            Step::new("bar.settings", "Settings", Action::Go(Page::Settings)).keys(Key::Comma).item(),
+        ]);
+        // A Mac has this in the menu with the name of the app.
         if !cfg!(target_os = "macos") {
-            items.extend([
-                Item::Line,
-                Step::new("bar.settings", "Settings", Action::Go(Page::Settings)).keys(Key::Comma).item(),
-                Item::Line,
-                Step::new("bar.exit", "Exit", Action::Quit).item(),
-            ]);
+            items.extend([Item::Line, Step::new("bar.exit", "Exit", Action::Quit).item()]);
         }
         items
     }
@@ -231,22 +230,17 @@ impl App {
 
     fn help(&self) -> Vec<Item> {
         let link = |tag: &str, words: &str, to| Step::new(tag, words, Action::OpenLink(to)).item();
-        let mut items = vec![
+        vec![
             link("bar.guide", "How to use RunApart", links::GUIDE),
             link("bar.releases", "What is new", links::RELEASES),
             Item::Line,
             link("bar.problem", "Report a problem", links::PROBLEM),
             link("bar.request", "Ask for an app", links::REQUEST_APP),
             Step::new("bar.report", "Copy support summary", Action::CopyReport).item(),
-        ];
-        if !cfg!(target_os = "macos") {
-            items.extend([
-                Item::Line,
-                Step::new("bar.updates", "Check for updates", Action::Update(Wish::Show)).item(),
-                Step::new("bar.about", "About RunApart", Action::About).item(),
-            ]);
-        }
-        items
+            Item::Line,
+            Step::new("bar.updates", "Check for updates", Action::Update(Wish::Show)).item(),
+            Step::new("bar.about", "About RunApart", Action::About).item(),
+        ]
     }
 
     /// What stands behind a line in the menu, if it can be done now.

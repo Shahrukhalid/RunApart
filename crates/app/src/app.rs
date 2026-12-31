@@ -312,6 +312,8 @@ pub struct App {
     icons: HashMap<PathBuf, Option<parts::Icon>>,
     icons_wanted: Vec<PathBuf>,
     find: bool,
+    /// The title bar of the window, where the system has one of its own.
+    pub title: crate::glass::Title,
     /// Whose details were shown last. The menu goes for this one.
     pub(crate) looked_at_last: Option<Uuid>,
     quit: bool,
@@ -1300,6 +1302,7 @@ impl App {
         }
 
         theme::follow(&ctx);
+        self.title.follow();
         self.shell(ui);
         self.dialogs(&ctx);
         self.keep_focus(&ctx);
@@ -1324,6 +1327,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.follow_settings(&ctx);
         theme::follow(&ctx);
+        self.title.follow();
         self.link_window(ui);
         self.carry_out();
         if self.asked.is_none() {

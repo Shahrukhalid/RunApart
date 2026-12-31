@@ -48,6 +48,43 @@ pub fn lay(window: &impl raw_window_handle::HasWindowHandle) -> Ground {
     if laid.is_ok() { Ground::Glass } else { Ground::Solid }
 }
 
+/// The title bar of Windows in the tone of the window below it, so both are one piece as on a Mac.
+#[derive(Default)]
+pub struct Title {
+    #[cfg(windows)]
+    window: Option<isize>,
+    #[cfg(windows)]
+    dark: Option<bool>,
+}
+
+impl Title {
+    #[cfg(windows)]
+    pub fn of(window: &impl raw_window_handle::HasWindowHandle) -> Self {
+        let window = match window.window_handle().map(|h| h.as_raw()) {
+            Ok(raw_window_handle::RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
+            _ => None,
+        };
+        Self { window, dark: None }
+    }
+
+    #[cfg(not(windows))]
+    pub fn of<T>(_: &T) -> Self {
+        Self::default()
+    }
+
+    /// Goes with the theme.
+    pub fn follow(&mut self) {
+        #[cfg(windows)]
+        if let Some(window) = self.window
+            && self.dark != Some(colors().dark)
+        {
+            let (p, part) = (colors(), |c: Color32| [c.r(), c.g(), c.b()]);
+            runapart_core::platform::colour_title(window, part(p.base), part(p.ink));
+            self.dark = Some(p.dark);
+        }
+    }
+}
+
 /// Stands for the place behind the content of a window, because glass is laid into what it is given.
 #[cfg(target_os = "macos")]
 struct Behind(raw_window_handle::AppKitWindowHandle);

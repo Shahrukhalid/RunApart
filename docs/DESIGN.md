@@ -4,6 +4,8 @@ The window is a tool, and the apps are what it is about. So it has no colour of 
 
 The values live in `crates/app/src/theme.rs`, what things are made of in `glass.rs`, and the shared controls in `parts.rs`. A screen in `views/` uses those and does not style a control by itself.
 
+RunApart looks and works the same on macOS and on Windows, from the same code. Only what belongs to the system differs: where the menus are, the buttons of the window, and ⌘ or Ctrl.
+
 ## What keeps it calm
 
 - Hierarchy comes from weight and tone, hardly from size. The name of a page has 15 points, everything else 11 to 13

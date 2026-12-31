@@ -91,6 +91,7 @@ fn main() -> eframe::Result {
             theme::install(&cc.egui_ctx);
             let mut app = App::new(&cc.egui_ctx, engine, problem);
             app.ground = glass::lay(cc);
+            app.title = glass::Title::of(cc);
             app.picture = picture;
             app.news = News::new(updater);
             #[cfg(target_os = "macos")]
@@ -167,6 +168,7 @@ fn install_window() -> i32 {
             theme::install(&cc.egui_ctx);
             cc.egui_ctx.set_theme(eframe::egui::ThemePreference::System);
             setup.ground = glass::lay(cc);
+            setup.title = glass::Title::of(cc);
             Ok(Box::new(setup))
         }),
     );
