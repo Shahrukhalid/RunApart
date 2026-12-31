@@ -45,7 +45,7 @@ fn app_folders() -> Vec<PathBuf> {
 }
 
 /// Every app in the Applications folders with what its own file says about it.
-fn all_apps() -> Vec<(PathBuf, crate::bundle::BundleInfo)> {
+fn all_apps() -> Apps {
     let folders = app_folders().into_iter().flat_map(|f| std::fs::read_dir(f).into_iter().flatten().flatten());
     folders
         .map(|entry| entry.path())
@@ -57,8 +57,27 @@ fn all_apps() -> Vec<(PathBuf, crate::bundle::BundleInfo)> {
 /// Where each app was last time. Looked at first, so the folders are only searched when an app has
 /// moved or is new.
 static PLACES: Mutex<BTreeMap<&'static str, PathBuf>> = Mutex::new(BTreeMap::new());
-/// Bundles that were not there, and when that was seen. Many entries share the same few browsers.
-static ABSENT: Mutex<BTreeMap<&'static str, std::time::Instant>> = Mutex::new(BTreeMap::new());
+/// What the folders held a moment ago. One search serves every app that is asked for right after it,
+/// so apps that are not here do not cost a search each.
+static SEEN: Mutex<Seen> = Mutex::new(Seen(None));
+
+type Apps = Vec<(PathBuf, crate::bundle::BundleInfo)>;
+struct Seen(Option<(std::time::Instant, Apps)>);
+
+impl Seen {
+    fn apps(&mut self, search: impl FnOnce() -> Apps) -> &Apps {
+        if self.0.as_ref().is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(2)) {
+            self.0 = None;
+        }
+        &self
+            .0
+            .get_or_insert_with(|| {
+                let apps = search();
+                (std::time::Instant::now(), apps)
+            })
+            .1
+    }
+}
 
 /// Looks for the app in the Applications folders and reads what it is. Never runs it. A service on
 /// the web can have several browsers, best one first.
@@ -73,14 +92,8 @@ fn find(want: &'static str) -> Option<AppIdentity> {
     let (path, info) = match there.filter(|(_, info)| info.identifier == want) {
         Some(found) => found,
         None => {
-            let mut absent = ABSENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if absent.get(want).is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
-                return None;
-            }
-            let Some(found) = all_apps().into_iter().find(|(_, info)| info.identifier == want) else {
-                absent.insert(want, std::time::Instant::now());
-                return None;
-            };
+            let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let found = seen.apps(all_apps).iter().find(|(_, info)| info.identifier == want)?.clone();
             places.insert(want, found.0.clone());
             found
         }
@@ -489,6 +502,26 @@ mod tests {
             std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         program
+    }
+
+    /// With twenty apps in the list and few of them here, a search for each took seconds.
+    #[test]
+    fn one_search_serves_every_app() {
+        let (mut seen, mut searches) = (Seen(None), 0);
+        for _ in 0..50 {
+            seen.apps(|| {
+                searches += 1;
+                Vec::new()
+            });
+        }
+        assert_eq!(searches, 1);
+        let old = std::time::Instant::now().checked_sub(Duration::from_secs(3)).unwrap();
+        seen.0 = Some((old, Vec::new()));
+        seen.apps(|| {
+            searches += 1;
+            Vec::new()
+        });
+        assert_eq!(searches, 2, "an app that was just installed is found soon");
     }
 
     #[test]
