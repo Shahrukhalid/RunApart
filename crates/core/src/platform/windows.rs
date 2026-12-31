@@ -37,8 +37,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, EnumWindows, FlashWindow, GetIconInfo, GetWindowThreadProcessId, HICON, ICONINFO, IsIconic,
-    IsWindowVisible, PostMessageW, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    SetForegroundWindow, ShowWindow, SystemParametersInfoW, WM_CLOSE,
+    IsWindowVisible, PostMessageW, PrivateExtractIconsW, SPI_GETCLIENTAREAANIMATION, SW_RESTORE,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, ShowWindow, SystemParametersInfoW, WM_CLOSE,
 };
 use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, PWSTR};
 
@@ -516,23 +516,24 @@ pub fn has_backdrop() -> bool {
     windows_build() >= 22621
 }
 
-pub fn create_shortcut(name: &str, program: &Path, profile: Uuid) -> Result<PathBuf> {
+/// A link on the desktop that wears the icon of the app it opens.
+pub fn create_shortcut(name: &str, program: &Path, profile: Uuid, icon: Option<&Path>) -> Result<PathBuf> {
     let desktop =
         known_folder(&FOLDERID_Desktop).ok_or_else(|| Error::invalid("Your desktop folder was not found."))?;
     let link = desktop.join(format!("{}.lnk", super::safe_file_name(name)));
     if super::exists(&link) {
         return Err(Error::invalid(format!("{} already exists.", link.display())));
     }
-    write_link(&link, program, &format!("--open {profile}"), "Opens one copy with RunApart")?;
+    write_link(&link, program, &format!("--open {profile}"), "Opens one copy with RunApart", icon)?;
     Ok(link)
 }
 
 /// Writes a link to a program. One that is there already is replaced. The desktop may be reading that
 /// one just now, for its icon, so it is tried for a moment.
-pub fn write_link(link: &Path, program: &Path, arguments: &str, words: &str) -> Result<()> {
+pub fn write_link(link: &Path, program: &Path, arguments: &str, words: &str, icon: Option<&Path>) -> Result<()> {
     let mut left = 12;
     loop {
-        match save_link(link, program, arguments, words) {
+        match save_link(link, program, arguments, words, icon) {
             Err(_) if left > 0 => left -= 1,
             result => return result,
         }
@@ -540,7 +541,7 @@ pub fn write_link(link: &Path, program: &Path, arguments: &str, words: &str) -> 
     }
 }
 
-fn save_link(link: &Path, program: &Path, arguments: &str, words: &str) -> Result<()> {
+fn save_link(link: &Path, program: &Path, arguments: &str, words: &str, icon: Option<&Path>) -> Result<()> {
     let failed =
         |e: windows::core::Error| Error::launch(format!("Windows could not create the shortcut: {}", e.message()));
     let _com = Com::start();
@@ -550,14 +551,49 @@ fn save_link(link: &Path, program: &Path, arguments: &str, words: &str) -> Resul
         shell.SetPath(&HSTRING::from(program)).map_err(failed)?;
         shell.SetArguments(&HSTRING::from(arguments)).map_err(failed)?;
         shell.SetDescription(&HSTRING::from(words)).map_err(failed)?;
-        shell.SetIconLocation(&HSTRING::from(program), 0).map_err(failed)?;
+        shell.SetIconLocation(&HSTRING::from(icon.unwrap_or(program)), 0).map_err(failed)?;
         let file: IPersistFile = shell.cast().map_err(failed)?;
         file.Save(&HSTRING::from(link), true).map_err(failed)
     }
 }
 
-/// The icon Windows shows for a program, read without starting it.
+/// Links from earlier versions show RunApart's own icon. In a link the place of the icon is plain text.
+pub fn is_old_shortcut(link: &Path) -> bool {
+    let needle: Vec<u8> = ".ico".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    std::fs::read(link).is_ok_and(|bytes| !bytes.windows(needle.len()).any(|w| w == needle))
+}
+
+/// Keeps the app's own icon, with all its sizes, for shortcuts. Not the program itself: some move with
+/// every update.
+pub fn save_app_icon(app: &Path, to: &Path) -> Option<()> {
+    let all: Vec<_> = [16, 24, 32, 48, 64, 256].into_iter().filter_map(|edge| extract(app, edge)).collect();
+    let all = if all.is_empty() { vec![app_icon(app)?] } else { all };
+    std::fs::write(to, crate::icon_file::ico(&all)?).ok()
+}
+
+/// The first icon in a program at a size, as its maker drew it for that.
+fn extract(program: &Path, edge: i32) -> Option<crate::icon_file::Picture> {
+    let mut path = [0_u16; 260];
+    let text: Vec<u16> = program.as_os_str().encode_wide().collect();
+    path.get_mut(..text.len()).filter(|_| text.len() < 260)?.copy_from_slice(&text);
+    let mut icon = [HICON::default()];
+    // SAFETY: the path ends with a nought, and the one icon that is received is released once.
+    unsafe {
+        let found = PrivateExtractIconsW(&path, 0, edge, edge, Some(&mut icon), None, 0);
+        if found != 1 || icon[0].is_invalid() {
+            return None;
+        }
+        let picture = icon_pixels(icon[0]);
+        let _ = DestroyIcon(icon[0]);
+        picture
+    }
+}
+
+/// The icon of a program, read without starting it. Large, if it has one that is large.
 pub fn app_icon(path: &Path) -> Option<crate::icon_file::Picture> {
+    if let Some(picture) = extract(path, 128) {
+        return Some(picture);
+    }
     let mut info = SHFILEINFOW::default();
     let _com = Com::start();
     // SAFETY: every handle that is received is released once, and buffers have the sizes given.

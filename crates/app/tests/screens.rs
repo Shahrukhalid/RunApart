@@ -178,17 +178,16 @@ fn harness(app: App, size: egui::Vec2) -> Harness<'static, App> {
     harness
 }
 
-/// For pictures as they are on a computer with the apps: `RUNAPART_ICONS` names a folder with a
-/// picture for each, such as `cursor.png`. There is none in this repository.
+/// For pictures as they are on a computer with the apps: `RUNAPART_ICONS` names a folder with the
+/// official icon of each, such as `cursor`. There is none in this repository.
 fn icons(h: &mut Harness<'static, App>) {
     let Some(folder) = std::env::var_os("RUNAPART_ICONS").map(std::path::PathBuf::from) else { return };
     let ctx = h.ctx.clone();
     for app in ADAPTERS {
-        let Ok(picture) = image::open(folder.join(format!("{}.png", app.id))) else { continue };
-        let picture = picture.to_rgba8();
-        let (width, height) = (picture.width() as usize, picture.height() as usize);
-        let picture = runapart_core::icon_file::Picture { width, height, rgba: picture.into_raw() };
-        h.state_mut().handle(&ctx, 0, Event::Icon(Installed::example(app.id, None).path, Some(picture)));
+        let Ok(bytes) = std::fs::read(folder.join(app.id)) else { continue };
+        let picture = runapart_core::icon_file::read(&bytes).map(runapart_app::icon::as_icon);
+        h.state_mut().handle(&ctx, 0, Event::Icon(Installed::example(app.id, None).path, picture.clone()));
+        h.state_mut().handle(&ctx, 0, Event::Logo(app.id, picture));
     }
     h.run_steps(2);
 }
@@ -737,6 +736,57 @@ fn a_card_for_each_app() {
         picture(&mut h, &format!("cards-all-{end}"));
     }
     THEME.set(Theme::Light);
+}
+
+/// The menus say what can be done now. A Mac shows them at the top of the screen, so only the list is
+/// looked at there.
+#[test]
+fn the_menus_have_everything_and_do_it() {
+    let mut h = harness(sample(), NORMAL);
+    let menus = h.state().menus();
+    assert_eq!(menus.iter().map(|m| m.name).collect::<Vec<_>>(), ["File", "Profile", "View", "Apps", "Help"]);
+    let all: Vec<_> = menus.iter().flat_map(|m| runapart_app::menu::steps(&m.items)).collect();
+    let tags: HashSet<_> = all.iter().map(|s| &s.tag).collect();
+    assert_eq!(tags.len(), all.len(), "each has a name of its own");
+    let keys: Vec<_> = all.iter().filter_map(|s| s.keys).collect();
+    assert_eq!(keys.iter().collect::<HashSet<_>>().len(), keys.len(), "and keys of its own");
+    if cfg!(target_os = "macos") {
+        let ctx = h.ctx.clone();
+        h.state_mut().handle(&ctx, 0, Event::Menu("bar.section.running".into()));
+        h.run_steps(4);
+        assert!(has(&h, "Details of Claude, Work") && !has(&h, "Details of ChatGPT, Client"));
+        return;
+    }
+    click_id(&mut h, "menu.file");
+    picture(&mut h, "bar-file");
+    // The one next to it opens as soon as the pointer is there.
+    let view = by_id(&h, "menu.view").unwrap().rect().center();
+    h.hover_at(view);
+    h.run_steps(6);
+    assert!(by_id(&h, "bar.new").is_none(), "one at a time");
+    picture(&mut h, "bar-view");
+    click_id(&mut h, "bar.section.running");
+    assert!(has(&h, "Details of Claude, Work") && !has(&h, "Details of ChatGPT, Client"));
+    click(&mut h, "Details of Claude, Work");
+    press(&mut h, Key::Escape);
+    click_id(&mut h, "menu.profile");
+    assert!(h.query_by_label("Claude, Work").is_some(), "it says which one it is for");
+    picture(&mut h, "bar-profile");
+    click_id(&mut h, "bar.rename");
+    h.get_by_label("Save");
+    press(&mut h, Key::Escape);
+    click_id(&mut h, "menu.apps");
+    picture(&mut h, "bar-apps");
+    click_id(&mut h, "bar.normal.cursor");
+    assert_eq!(sent(&h, "normal"), 1);
+    // The same with keys only.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, Key::N);
+    h.run_steps(6);
+    assert!(by_id(&h, "new.go").is_some());
+    press(&mut h, Key::Escape);
+    h.key_press_modifiers(egui::Modifiers::ALT, Key::H);
+    h.run_steps(6);
+    assert!(by_id(&h, "bar.guide").is_some());
 }
 
 /// Services without an app of their own: in sight when they are used, and always on offer.

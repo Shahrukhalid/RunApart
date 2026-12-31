@@ -1,4 +1,5 @@
-//! Getting files from the project's page: only over HTTPS, and only from GitHub.
+//! Getting files over HTTPS: new versions only from GitHub, and the icon of an app only from where its
+//! maker has it.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -46,8 +47,26 @@ fn allowed(url: &str) -> bool {
             .is_some_and(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
 }
 
-/// Over the network. It follows the way it is led, one step at a time, and looks at each.
+/// Over the network, for a new version.
 pub fn online(url: &str) -> Opened {
+    // A whole package over a slow line.
+    from(url, &allowed, 3600)
+}
+
+fn host(url: &str) -> Option<&str> {
+    url.strip_prefix("https://")?.split(['/', '?', '#']).next()
+}
+
+/// The icon of an app from its maker's page, or from the service that has the icons of all pages. No
+/// other place is asked, wherever it leads, and nothing that says who asks is sent along.
+pub fn icon(url: &str) -> Option<Vec<u8>> {
+    let place = host(url)?.to_owned();
+    let allowed = |url: &str| host(url).is_some_and(|h| h == place || h == "t2.gstatic.com");
+    small(&|url: &str| from(url, &allowed, 20), url, 400_000).ok()
+}
+
+/// It follows the way it is led, one step at a time, and looks at each.
+fn from(url: &str, allowed: &dyn Fn(&str) -> bool, seconds: u64) -> Opened {
     use std::time::Duration;
     let config = ureq::Agent::config_builder()
         .max_redirects(0)
@@ -55,8 +74,7 @@ pub fn online(url: &str) -> Opened {
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(20)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
-        // A whole package over a slow line.
-        .timeout_recv_body(Some(Duration::from_secs(3600)))
+        .timeout_recv_body(Some(Duration::from_secs(seconds)))
         .user_agent(concat!("RunApart/", env!("CARGO_PKG_VERSION")));
     // The system's own TLS, and the certificates that it trusts. Elsewhere there is none, and
     // RunApart is not released there.
@@ -92,7 +110,7 @@ pub fn online(url: &str) -> Opened {
 }
 
 /// A small file, whole or not at all.
-pub fn small(open: &Open, url: &str, most: u64) -> Result<Vec<u8>, Trouble> {
+pub fn small(open: &dyn Fn(&str) -> Opened, url: &str, most: u64) -> Result<Vec<u8>, Trouble> {
     let mut bytes = Vec::new();
     open(url)?.take(most + 1).read_to_end(&mut bytes).map_err(|_| Trouble::CutOff)?;
     if bytes.len() as u64 > most { Err(Trouble::Changed) } else { Ok(bytes) }

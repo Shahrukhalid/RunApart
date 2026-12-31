@@ -131,7 +131,7 @@ pub fn under_icon(painter: &Painter, icon: Rect, tone: Color32, warm: f32) {
 /// The colour of a picture: its strong parts count more than white, black and grey ones.
 pub fn tone(rgba: &[u8]) -> Color32 {
     let mut sum = [0.0_f32; 4];
-    for pixel in rgba.chunks_exact(4) {
+    for pixel in rgba.as_chunks::<4>().0 {
         let part = [0, 1, 2].map(|n| f32::from(pixel[n]));
         let (most, least) = (part[0].max(part[1]).max(part[2]), part[0].min(part[1]).min(part[2]));
         let weight = f32::from(pixel[3]) / 255.0 * (0.04 + (most - least) / 255.0);

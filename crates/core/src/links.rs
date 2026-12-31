@@ -2,6 +2,7 @@
 //! follow the repository when it moves.
 
 pub const PROJECT: &str = env!("CARGO_PKG_REPOSITORY");
+pub const GUIDE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "#readme");
 pub const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 pub const REQUEST_APP: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new?template=app-request.yml");
 pub const PROBLEM: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new?template=problem.yml");

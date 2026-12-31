@@ -2,6 +2,7 @@
 
 mod about;
 mod ask;
+mod bar;
 mod cards;
 mod dialogs;
 mod drop;

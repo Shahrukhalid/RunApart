@@ -3277,6 +3277,7 @@ dependencies = [
  "unicode-normalization",
  "uuid",
  "windows 0.101.0",
+ "zune-jpeg",
 ]
 
 [[package]]

@@ -35,10 +35,19 @@ impl App {
         let room = Room::of(whole.size());
         self.room = Some(room);
         let solid = self.snap.as_ref().is_some_and(|s| s.metadata.settings.solid);
+        // The menus are above everything else, where the system does not have them.
+        let all = whole;
+        let mut whole = whole;
+        if !cfg!(target_os = "macos") {
+            whole.min.y += theme::MENU;
+        }
         let (bar, page) =
             whole.split_left_right_at_x(whole.left() + if room.words { theme::BAR } else { theme::BAR_SMALL });
-        glass::ground(ui.painter(), whole, page, if solid { Ground::Solid } else { self.ground });
+        glass::ground(ui.painter(), all, page, if solid { Ground::Solid } else { self.ground });
         self.drag_by_the_head(ui, whole);
+        if whole.top() > all.top() {
+            self.menu_bar(ui, Rect::from_min_max(all.min, pos2(all.right(), whole.top())));
+        }
 
         // The system's own window buttons float above the bar on a Mac.
         let full = ui.input(|i| i.viewport().fullscreen.unwrap_or(false));

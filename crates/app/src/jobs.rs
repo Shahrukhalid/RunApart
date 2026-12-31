@@ -10,9 +10,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use eframe::egui::Context;
+use runapart_core::adapter::{self, Adapter};
 use runapart_core::engine::{Closed, Draft, Engine, Installed, Look, Opened, Way, memory_is_short};
 use runapart_core::handover::{Link, Receivers};
-use runapart_core::icon_file::Picture;
+use runapart_core::icon_file::{self, Picture};
 use runapart_core::model::{Metadata, Profile, Settings, SignIn};
 use runapart_core::platform;
 use runapart_core::process::RunState;
@@ -34,11 +35,15 @@ pub enum Event {
     /// The apps as the person always uses them.
     Originals(HashMap<&'static str, RunState>),
     Icon(PathBuf, Option<Picture>),
+    /// The icon of an app from its maker's page.
+    Logo(&'static str, Option<Picture>),
     /// One answer per copy that was asked for.
     Created(&'static str, Vec<Result<Profile>>),
     Renamed(Result<()>),
     /// Asked for outside the window, from the menu bar.
     Opening(Uuid),
+    /// A line in the menus of the system.
+    Menu(String),
     Asked(Box<crate::app::Action>),
     Opened(Uuid, Result<Opened>),
     /// Not opened, because there is too little memory left: which ones, and how much there is.
@@ -215,7 +220,6 @@ impl Jobs {
     pub fn finish_interrupted_removals(&self) {
         self.run(0, |engine, reply| {
             let result = engine.finish_interrupted_removals();
-            #[cfg(target_os = "macos")]
             if let Ok(program) = std::env::current_exe() {
                 engine.renew_shortcuts(&program);
             }
@@ -233,6 +237,37 @@ impl Jobs {
                 let picture = platform::app_icon(&path);
                 reply.tell(Event::Icon(path, picture));
             }
+        });
+    }
+
+    /// Icons of services, and of apps that are not here. What was found is kept, so each is asked for
+    /// once in two months.
+    pub fn logos(&self, op: u64, apps: Vec<&'static Adapter>, online: bool) {
+        self.run(op, move |engine, reply| {
+            for app in apps {
+                reply.tell(Event::Logo(app.id, logo(engine, app, online)));
+            }
+            if let Ok(program) = std::env::current_exe() {
+                engine.renew_shortcuts(&program);
+            }
+        });
+    }
+
+    /// A shortcut wears the icon of its app, so for a service that is looked for first.
+    pub fn shortcut(&self, op: u64, id: Uuid, program: PathBuf, online: bool) {
+        self.run(op, move |engine, reply| {
+            let app = engine.metadata().ok().and_then(|m| adapter::get(&m.profile(id)?.app));
+            if let Some(app) = app.filter(|a| a.web.is_some()) {
+                logo(engine, app, online);
+            }
+            let result = engine.create_shortcut(id, &program);
+            reply.loaded(engine);
+            let place = if cfg!(target_os = "macos") {
+                "The shortcut is on your desktop and in Applications, RunApart."
+            } else {
+                "The shortcut is on your desktop."
+            };
+            reply.tell(Event::Done(result.map(|_| place.to_owned())));
         });
     }
 
@@ -399,4 +434,21 @@ impl Jobs {
             reply.tell(Event::Done(result));
         });
     }
+}
+
+/// The icon of an app from its maker, as it was kept or as it is there now.
+fn logo(engine: &Engine, app: &Adapter, online: bool) -> Option<Picture> {
+    let file = engine.logo_file(app.id);
+    let kept = || icon_file::read(&std::fs::read(&file).ok()?);
+    let age = std::fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    let fresh = age.is_some_and(|age| age < Duration::from_secs(60 * 86_400));
+    if !online || fresh {
+        return kept();
+    }
+    let new = runapart_update::fetch::icon(&app.logo()).and_then(|bytes| icon_file::read(&bytes));
+    let Some(new) = new.map(crate::icon::as_icon) else { return kept() };
+    if let Some(png) = new.png() {
+        let _ = std::fs::write(&file, png);
+    }
+    Some(new)
 }

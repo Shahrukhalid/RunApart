@@ -240,11 +240,20 @@ pub struct Settings {
     pub solid: bool,
     /// Ask which copy a link from the browser is for, such as the one at the end of a sign-in.
     pub ask_links: bool,
+    /// Get the official icons of services from their makers.
+    pub logos: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: ThemeChoice::System, text_scale: 1.0, reduce_motion: false, solid: false, ask_links: true }
+        Self {
+            theme: ThemeChoice::System,
+            text_scale: 1.0,
+            reduce_motion: false,
+            solid: false,
+            ask_links: true,
+            logos: true,
+        }
     }
 }
 

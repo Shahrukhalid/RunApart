@@ -503,6 +503,30 @@ impl LaunchPlan {
 }
 
 impl Adapter {
+    /// Where its official icon is, for a service, and for an app that is not installed here. An app
+    /// that is installed brings its own. Makers that keep theirs in one place are asked themselves;
+    /// for the rest it is the public service that Chrome has its page icons from.
+    pub fn logo(&self) -> String {
+        match self.id {
+            "claude-desktop" => "https://claude.ai/apple-touch-icon.png",
+            "google-antigravity-app" | "google-antigravity-ide" => "https://antigravity.google/apple-touch-icon.png",
+            "cursor" => "https://cursor.com/apple-touch-icon.png",
+            "vs-code" => "https://code.visualstudio.com/apple-touch-icon.png",
+            "devin-desktop" => "https://devin.ai/apple-icon.png",
+            "poe-desktop" => "https://poe.com/apple-touch-icon.png",
+            "web-grok" => "https://grok.com/images/apple-touch-icon.png",
+            "web-perplexity" => "https://www.perplexity.ai/apple-touch-icon.png",
+            "web-genspark" => "https://www.genspark.ai/apple-touch-icon.png",
+            _ => {
+                let host = self.website.split('/').nth(2).unwrap_or_default();
+                return format!(
+                    "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&size=256&url=https://{host}"
+                );
+            }
+        }
+        .to_owned()
+    }
+
     /// Without what is in brackets.
     pub fn short_name(&self) -> &'static str {
         self.name.split(" (").next().unwrap_or(self.name)

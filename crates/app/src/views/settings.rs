@@ -3,10 +3,9 @@ use eframe::egui::{self, Align, Layout, Ui, vec2};
 use runapart_core::model::ThemeChoice;
 
 use crate::app::{Action, App};
+use crate::menu::SIZES;
 use crate::parts;
 use crate::theme::{self, space};
-
-const SIZES: [f32; 7] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0];
 
 impl App {
     pub(crate) fn settings_page(&mut self, ui: &mut Ui) {
@@ -26,6 +25,11 @@ impl App {
             parts::divider(ui);
             setting(ui, "Less transparency", "Solid colours instead of glass", |ui| {
                 parts::switch(ui, &mut settings.solid, "Less transparency");
+            });
+            parts::divider(ui);
+            setting(ui, "Official icons", "Gets the icons of services from their makers", |ui| {
+                let logos = parts::switch(ui, &mut settings.logos, "Official icons");
+                parts::tag(&logos, "logos");
             });
             parts::divider(ui);
             setting(ui, "Text size", "Makes everything larger or smaller", |ui| {

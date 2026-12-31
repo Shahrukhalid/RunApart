@@ -18,9 +18,9 @@ mod linux;
 use linux as imp;
 
 pub use imp::{
-    app_icon, ask_to_close, create_shortcut, focus, has_window, home_dir, local_data_dir, locate, opens_at_login,
-    reduce_motion, reduce_transparency, return_links, reveal, set_open_at_login, short_data_dir, shows_window,
-    signed_by, signer, spawn, take_links, takes_links,
+    app_icon, ask_to_close, create_shortcut, focus, has_window, home_dir, is_old_shortcut, local_data_dir, locate,
+    opens_at_login, reduce_motion, reduce_transparency, return_links, reveal, save_app_icon, set_open_at_login,
+    short_data_dir, shows_window, signed_by, signer, spawn, take_links, takes_links,
 };
 
 /// Who gets the links of an app at the moment.
@@ -49,9 +49,7 @@ pub use imp::{
     tell_windows, windows_build, write_link,
 };
 #[cfg(target_os = "macos")]
-pub use imp::{
-    behind_content, is_old_shortcut, is_unopened, on_links, profile_of_shortcut, send_link, shortcut_target,
-};
+pub use imp::{behind_content, clear_desktop, is_unopened, on_links, profile_of_shortcut, send_link, shortcut_target};
 
 pub fn os_and_arch() -> (&'static str, &'static str) {
     (std::env::consts::OS, std::env::consts::ARCH)

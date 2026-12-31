@@ -72,7 +72,7 @@ fn main() -> eframe::Result {
         viewport: ViewportBuilder::default()
             .with_title("RunApart")
             .with_app_id("com.nexonictechnologies.runapart")
-            .with_inner_size(vec2(900.0, 580.0))
+            .with_inner_size(vec2(1000.0, 680.0))
             .with_min_inner_size(vec2(420.0, 360.0))
             .with_icon(icon::window_icon())
             // On a Mac the search bar takes the place of the title bar. Elsewhere this changes nothing.
@@ -97,7 +97,7 @@ fn main() -> eframe::Result {
             {
                 app.links = Some(links);
                 let _ = context.set(cc.egui_ctx.clone());
-                app.menu = runapart_app::menu::lay();
+                app.menu = runapart_app::menu::Bar::lay();
             }
             app.hide = cc.winit_window().cloned().map(|window| Box::new(move || window.set_visible(false)) as Box<_>);
             Ok(Box::new(app))

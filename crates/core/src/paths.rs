@@ -38,7 +38,7 @@ impl DataRoot {
         create_private(&root)?;
         // Canonical once, so later containment checks compare like with like.
         let root = canonical(&root)?;
-        for sub in ["p", "run", "locks", "bin"] {
+        for sub in ["p", "run", "locks", "bin", "icons"] {
             create_private(&root.join(sub))?;
         }
         Ok(Self { homes: root.join("p"), root })
@@ -55,6 +55,10 @@ impl DataRoot {
     }
     pub fn lock_file(&self, name: &str) -> PathBuf {
         self.root.join("locks").join(format!("{name}.lock"))
+    }
+    /// The icon of an app: its picture, or the file that its shortcuts show.
+    pub fn icon_file(&self, app: &str, kind: &str) -> PathBuf {
+        self.root.join("icons").join(format!("{app}.{kind}"))
     }
     pub fn run_file(&self, token: &str) -> PathBuf {
         self.root.join("run").join(format!("{token}.json"))

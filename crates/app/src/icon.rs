@@ -231,6 +231,32 @@ pub fn on_tile(icon: Picture) -> Picture {
     Picture { width: side, height: side, rgba: out }
 }
 
+/// A picture from the web as an icon like those of apps: round corners when it fills its whole square,
+/// a white tile when it is a bare symbol, and the free edge that icons have.
+pub fn as_icon(picture: Picture) -> Picture {
+    const EDGE: usize = 256;
+    const ART: usize = 220;
+    let corner = |p: &Picture, x: usize, y: usize| p.rgba[(y * p.width + x) * 4 + 3] > 200;
+    let square = picture.width == picture.height && {
+        let last = picture.width - 1;
+        [(0, 0), (last, 0), (0, last), (last, last)].into_iter().all(|(x, y)| corner(&picture, x, y))
+    };
+    let mut art = if square { picture.sized(ART) } else { on_tile(picture).sized(ART) };
+    if square {
+        let whole = [0.0, 0.0, ART as f32, ART as f32];
+        for (n, dot) in art.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let away = outside_box((n % ART) as f32 + 0.5, (n / ART) as f32 + 0.5, whole, ART as f32 * 0.235);
+            dot[3] = (f32::from(dot[3]) * edge(away, 1.0)).round() as u8;
+        }
+    }
+    let free = (EDGE - ART) / 2;
+    let mut rgba = vec![0; EDGE * EDGE * 4];
+    for (y, row) in art.rgba.chunks(ART * 4).enumerate() {
+        rgba[((y + free) * EDGE + free) * 4..][..ART * 4].copy_from_slice(row);
+    }
+    Picture { width: EDGE, height: EDGE, rgba }
+}
+
 pub fn window_icon() -> egui::IconData {
     egui::IconData { rgba: pixels(256), width: 256, height: 256 }
 }
@@ -264,6 +290,20 @@ mod tests {
         assert_eq!(pixels(64)[3], 0, "round corners");
         let bar = template_pixels(36);
         assert!(bar.chunks(4).any(|p| p[3] > 240) && bar.chunks(4).any(|p| p[3] == 0));
+    }
+
+    #[test]
+    fn pictures_from_the_web_become_icons() {
+        let full = |edge: usize, dot: [u8; 4]| Picture { width: edge, height: edge, rgba: dot.repeat(edge * edge) };
+        let made = as_icon(full(180, [250, 80, 10, 255]));
+        let at = |x: usize, y: usize| &made.rgba[(y * 256 + x) * 4..][..4];
+        assert_eq!((made.width, at(128, 128)), (256, &[250, 80, 10, 255][..]));
+        assert_eq!((at(4, 128)[3], at(20, 20)[3], at(20, 128)[3]), (0, 0, 255), "a free edge and round corners");
+        // A bare symbol.
+        let mut bare = full(48, [0; 4]);
+        bare.rgba[(24 * 48 + 10) * 4..][..80].copy_from_slice(&[20, 60, 250, 255].repeat(20));
+        let made = as_icon(bare);
+        assert_eq!(made.rgba[(60 * 256 + 128) * 4..][..4], [255; 4], "on a white tile");
     }
 
     #[test]

@@ -170,8 +170,14 @@ pub enum Action {
     /// New copies, as many as chosen, each with a login of its own. The first opens at once, the
     /// next when that one is signed in.
     New(&'static str),
+    /// Exactly one, whatever number is set.
+    NewOne(&'static str),
     /// The same as a question: which app, and how many.
     AskNew,
+    /// Puts the cursor into the search.
+    Find,
+    Sort(Order),
+    Quit,
     /// Which apps work with RunApart, and where to get them.
     AskApps,
     /// What RunApart is and who makes it.
@@ -279,7 +285,7 @@ pub struct App {
     /// New versions of RunApart itself.
     pub news: News,
     #[cfg(target_os = "macos")]
-    pub menu: Option<tray_icon::menu::Menu>,
+    pub menu: Option<crate::menu::Bar>,
     wishes: Vec<Wish>,
     pub(crate) drawer_shown: bool,
     /// A link from the browser, and the question which copy it is for.
@@ -306,6 +312,14 @@ pub struct App {
     icons: HashMap<PathBuf, Option<TextureHandle>>,
     tones: HashMap<PathBuf, egui::Color32>,
     icons_wanted: Vec<PathBuf>,
+    find: bool,
+    /// Whose details were shown last. The menu goes for this one.
+    pub(crate) looked_at_last: Option<Uuid>,
+    quit: bool,
+    /// Icons from the web, for services and for apps that are not here.
+    logos: HashMap<&'static str, Option<TextureHandle>>,
+    logo_tones: HashMap<&'static str, egui::Color32>,
+    logos_wanted: Vec<&'static Adapter>,
     pub(crate) actions: VecDeque<Action>,
     settings_op: Option<u64>,
     /// What was sent to the engine. Tests use it to prove that nothing is sent twice.
@@ -494,20 +508,39 @@ impl App {
         }
     }
 
+    fn may_look_online(&self) -> bool {
+        self.snap.as_ref().is_some_and(|s| s.metadata.settings.logos)
+    }
+
     pub(crate) fn art(&mut self, adapter: &'static Adapter, path: Option<&Path>) -> Art {
-        match (adapter.web, path) {
-            (Some(web), _) => {
-                let [r, g, b] = web.colour;
-                Art::Tile(web.letters, egui::Color32::from_rgb(r, g, b))
+        // Its own icon, if it is here. Then the one its maker has on the web, and until that is there
+        // its first letters.
+        let own = path.filter(|_| adapter.web.is_none());
+        if let Some(own) = own {
+            match self.icon(own) {
+                Some(icon) => return Art::Picture(icon),
+                None if self.icons_wanted.iter().any(|p| p == own) => return Art::Letter,
+                None => {}
             }
-            (None, Some(path)) => self.icon(path).map_or(Art::Letter, Art::Picture),
-            (None, None) => Art::Letter,
         }
+        match self.logos.get(adapter.id) {
+            Some(Some(logo)) => return Art::Picture(logo.id()),
+            Some(None) => {}
+            None => {
+                self.logos.insert(adapter.id, None);
+                self.logos_wanted.push(adapter);
+            }
+        }
+        adapter.web.map_or(Art::Letter, |web| {
+            let [r, g, b] = web.colour;
+            Art::Tile(web.letters, egui::Color32::from_rgb(r, g, b))
+        })
     }
 
     /// The colour an app's icon is known by.
     pub(crate) fn tone_of(&self, app: &str) -> egui::Color32 {
-        let own = self.installed(app).and_then(|i| self.tones.get(&i.path)).copied();
+        let own =
+            self.installed(app).and_then(|i| self.tones.get(&i.path)).or_else(|| self.logo_tones.get(app)).copied();
         let tile = || {
             let [r, g, b] = adapter::get(app)?.web?.colour;
             Some(egui::Color32::from_rgb(r, g, b))
@@ -627,9 +660,17 @@ impl App {
                     let p = crate::icon::on_tile(p);
                     self.tones.insert(path.clone(), crate::glass::tone(&p.rgba));
                     let image = egui::ColorImage::from_rgba_unmultiplied([p.width, p.height], &p.rgba);
-                    ctx.load_texture(path.to_string_lossy(), image, egui::TextureOptions::LINEAR)
+                    ctx.load_texture(path.to_string_lossy(), image, smooth())
                 });
                 self.icons.insert(path, texture);
+            }
+            Event::Logo(app, picture) => {
+                let texture = picture.map(|p| {
+                    self.logo_tones.insert(app, crate::glass::tone(&p.rgba));
+                    let image = egui::ColorImage::from_rgba_unmultiplied([p.width, p.height], &p.rgba);
+                    ctx.load_texture(app, image, smooth())
+                });
+                self.logos.insert(app, texture);
             }
             Event::Created(app, results) => {
                 if self.creating.get(app) != Some(&op) {
@@ -640,6 +681,7 @@ impl App {
             }
             Event::Renamed(result) => self.renamed(op, result),
             Event::Asked(action) => self.actions.push_back(*action),
+            Event::Menu(tag) => self.actions.extend(self.menu_step(&tag)),
             Event::Opening(id) => drop(self.opening.insert(id, op)),
             Event::Opened(id, result) => {
                 // Only the request that has this copy can say what became of it.
@@ -950,11 +992,22 @@ impl App {
             let paths = std::mem::take(&mut self.icons_wanted);
             self.job("icons", |j, op| j.icons(op, paths));
         }
+        if !self.logos_wanted.is_empty() {
+            let (apps, online) = (std::mem::take(&mut self.logos_wanted), self.may_look_online());
+            self.job("logos", |j, op| j.logos(op, apps, online));
+        }
     }
 
     fn apply(&mut self, action: Action) {
         match action {
             Action::Go(page) => self.page = page,
+            Action::NewOne(id) => {
+                self.counts.insert(id, "1".into());
+                self.actions.push_front(Action::New(id));
+            }
+            Action::Find => (self.page, self.find) = (Page::Accounts, true),
+            Action::Sort(order) => self.order = order,
+            Action::Quit => self.quit = true,
             // One choice at a time: a view of everything, or one app.
             Action::ShowSection(section) => {
                 (self.page, self.section, self.app) = (Page::Accounts, section, None);
@@ -1080,15 +1133,14 @@ impl App {
                     });
                 }
             }
-            Action::Shortcut(id) => match std::env::current_exe() {
-                Ok(program) => drop(self.job("shortcut", |j, op| {
-                    j.change(op, move |e| {
-                        e.create_shortcut(id, &program).map(|path| format!("Shortcut created: {}", path.display()))
-                    });
+            Action::Shortcut(id) => match (std::env::current_exe(), self.may_look_online()) {
+                (Ok(program), online) => drop(self.job("shortcut", |j, op| {
+                    j.shortcut(op, id, program, online);
                 })),
-                Err(e) => self.say(Tone::Bad, e.to_string()),
+                (Err(e), _) => self.say(Tone::Bad, e.to_string()),
             },
             Action::Details(id) => {
+                self.looked_at_last = Some(id);
                 self.details = Some(DetailsDialog { id, bytes: None });
                 self.job("size", |j, op| j.size(op, id));
             }
@@ -1144,6 +1196,9 @@ impl App {
             Action::Settings(settings) => {
                 // Shown at once; the saved list follows.
                 if let Some(snap) = &mut self.snap {
+                    if settings.logos != snap.metadata.settings.logos {
+                        self.logos.clear();
+                    }
                     snap.metadata.settings = settings.clone();
                 }
                 self.settings_op = Some(self.job("settings", |j, op| j.settings(op, settings)));
@@ -1260,6 +1315,11 @@ impl App {
         self.follow_settings(&ctx);
         self.notice_updates(&ctx);
         self.shortcuts(&ctx);
+        #[cfg(target_os = "macos")]
+        if let Some(mut bar) = self.menu.take() {
+            bar.follow(&self.menus());
+            self.menu = Some(bar);
+        }
 
         theme::follow(&ctx);
         self.shell(ui);
@@ -1273,6 +1333,9 @@ impl App {
             ctx.request_repaint();
         }
         self.take_picture(&ctx);
+        if std::mem::take(&mut self.quit) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         if let Some(url) = self.link.take() {
             ctx.open_url(egui::OpenUrl::new_tab(url));
         }
@@ -1335,17 +1398,23 @@ impl App {
         self.was_asking = asking;
     }
 
+    /// Whether the system shows the menus, and listens to their keys.
+    pub(crate) fn has_system_menus(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.menu.is_some();
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
     fn shortcuts(&mut self, ctx: &Context) {
         if self.asking() || ctx.any_popup_open() {
             return;
         }
-        let find = |i: &mut egui::InputState| {
-            i.consume_key(Modifiers::COMMAND, Key::K) || i.consume_key(Modifiers::COMMAND, Key::F)
-        };
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Comma)) {
-            self.page = Page::Settings;
-        } else if ctx.input_mut(find) {
-            self.page = Page::Accounts;
+        self.menu_keys(ctx);
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
+            self.actions.push_back(Action::Find);
+        }
+        if std::mem::take(&mut self.find) {
             ctx.memory_mut(|m| m.request_focus(search_id()));
         } else if self.details.is_some() && ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.details = None;
@@ -1478,6 +1547,11 @@ impl eframe::App for App {
         // Nothing where the system draws the ground.
         if self.ground == Ground::Glass { [0.0; 4] } else { theme::colors().base.to_normalized_gamma_f32() }
     }
+}
+
+/// Icons are drawn much smaller than they are, so they need steps in between.
+fn smooth() -> egui::TextureOptions {
+    egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR }
 }
 
 #[cfg(test)]

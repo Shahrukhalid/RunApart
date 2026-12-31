@@ -26,6 +26,8 @@ pub const PAGE: f32 = 24.0;
 /// The bar at the side, with words or with symbols only.
 pub const BAR: f32 = 208.0;
 pub const BAR_SMALL: f32 = 54.0;
+/// The menus at the top of the window.
+pub const MENU: f32 = 30.0;
 pub const HEAD: f32 = 60.0;
 pub const SIDE: f32 = 272.0;
 /// A line in the bar, and one in a list.
