@@ -227,8 +227,8 @@ fn wait(child: &mut Child, most: Duration) -> Result<Option<i32>> {
     Ok(None)
 }
 
-/// Installs for real, so only on a build machine: first the last version with the installer of that
-/// time, if it is given, then this one over it, and removes it again.
+/// Installs for real, so only on a build machine: first the newest release, if it can be had, then
+/// this version over it, and removes it again.
 #[cfg(windows)]
 mod install {
     use super::*;
@@ -252,15 +252,15 @@ mod install {
         result
     }
 
-    /// The installer of version 0.3.1, the last one of the kind before. With no access to it, only
-    /// this version is tried, and that is said.
+    /// The installer of the newest release, which is what people update from. With no access to it,
+    /// only this version is tried, and that is said.
     fn download(folder: &Path) -> Result<Option<PathBuf>> {
         if std::env::var_os("GH_TOKEN").is_none() {
-            println!("Not tried: the update from 0.3.1, because GH_TOKEN is not set.");
+            println!("Not tried: the update from the newest release, because GH_TOKEN is not set.");
             return Ok(None);
         }
-        let name = "RunApart-0.3.1-windows-x64-setup.exe";
-        let words = ["release", "download", "v0.3.1", "--pattern", name, "--dir"].map(std::ffi::OsStr::new);
+        let name = "RunApart-windows-x64-setup.exe";
+        let words = ["release", "download", "--pattern", name, "--dir"].map(std::ffi::OsStr::new);
         run("gh", words.into_iter().chain([folder.as_os_str()]), &[])?;
         Ok(Some(folder.join(name)))
     }
@@ -271,9 +271,6 @@ mod install {
         if let Some(before) = &before {
             run(before, quiet.iter().copied().chain(["/TASKS=desktopicon"]), &[])?;
             let place = system::installed().ok_or("The version before is not in the list of apps.")?;
-            if !place.join("unins000.exe").is_file() {
-                return Err("The version before came with another installer than expected.".into());
-            }
             println!("The version before is installed in {}.", place.display());
         }
         run(setup, quiet, &[])?;
