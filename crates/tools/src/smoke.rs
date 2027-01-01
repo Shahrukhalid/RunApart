@@ -271,7 +271,8 @@ mod install {
         if let Some(before) = &before {
             run(before, quiet.iter().copied().chain(["/TASKS=desktopicon"]), &[])?;
             let place = system::installed().ok_or("The version before is not in the list of apps.")?;
-            println!("The version before is installed in {}.", place.display());
+            let version = crate::capture(place.join("RunApart.exe"), ["--version"])?;
+            println!("The version before, {}, is installed in {}.", version.trim(), place.display());
         }
         run(setup, quiet, &[])?;
         let place = system::installed().ok_or("RunApart is not in the list of apps.")?;

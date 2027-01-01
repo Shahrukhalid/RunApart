@@ -272,7 +272,7 @@ impl App {
                 let button = parts::secondary(ui, true, "Check for updates");
                 parts::tag(&button, "update.check");
                 if button.clicked() {
-                    self.wish(Wish::Show);
+                    self.wish(Wish::Look);
                 }
             });
             if !self.news.is_on() {

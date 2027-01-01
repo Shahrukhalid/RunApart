@@ -77,6 +77,23 @@ impl Seen {
             })
             .1
     }
+
+    /// What was seen a moment ago is looked at once more before it counts.
+    fn find(&mut self, want: &str, search: impl Fn() -> Apps) -> Option<(PathBuf, crate::bundle::BundleInfo)> {
+        for _ in 0..2 {
+            let path = self.apps(&search).iter().find(|(_, info)| info.identifier == want)?.0.clone();
+            if let Some(found) = still_there(path, want) {
+                return Some(found);
+            }
+            self.0 = None;
+        }
+        None
+    }
+}
+
+fn still_there(path: PathBuf, want: &str) -> Option<(PathBuf, crate::bundle::BundleInfo)> {
+    let info = crate::bundle::read(&path).ok().filter(|info| info.identifier == want)?;
+    Some((path, info))
 }
 
 /// Looks for the app in the Applications folders and reads what it is. Never runs it. A service on
@@ -88,12 +105,18 @@ pub fn locate(adapter: &Adapter) -> Vec<AppIdentity> {
 fn find(want: &'static str) -> Option<AppIdentity> {
     let mut places = PLACES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let known = places.get(want).cloned();
-    let there = known.and_then(|p| crate::bundle::read(&p).ok().map(|info| (p, info)));
-    let (path, info) = match there.filter(|(_, info)| info.identifier == want) {
+    let moved = known.is_some();
+    let there = known.and_then(|p| still_there(p, want));
+    let (path, info) = match there {
         Some(found) => found,
         None => {
+            places.remove(want);
             let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let found = seen.apps(all_apps).iter().find(|(_, info)| info.identifier == want)?.clone();
+            if moved {
+                // It was there, so what the folders held a moment ago is not true any more.
+                *seen = Seen(None);
+            }
+            let found = seen.find(want, all_apps)?;
             places.insert(want, found.0.clone());
             found
         }
@@ -522,6 +545,31 @@ mod tests {
             Vec::new()
         });
         assert_eq!(searches, 2, "an app that was just installed is found soon");
+    }
+
+    /// From the audit of 0.8.1: for two seconds a removed app was still found.
+    #[test]
+    fn an_app_that_is_gone_is_not_found_any_more() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = tmp.path().join("Trial.app");
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::write(app.join("Contents/MacOS/trial"), "").unwrap();
+        let words = "<key>CFBundleIdentifier</key><string>com.example.trial</string><key>CFBundleExecutable</key><string>trial</string><key>CFBundleShortVersionString</key><string>1.0</string>";
+        let plist = format!("<?xml version=\"1.0\"?><plist version=\"1.0\"><dict>{words}</dict></plist>");
+        std::fs::write(app.join("Contents/Info.plist"), plist).unwrap();
+        let searches = std::cell::Cell::new(0);
+        let search = || {
+            searches.set(searches.get() + 1);
+            crate::bundle::read(&app).map(|info| vec![(app.clone(), info)]).unwrap_or_default()
+        };
+        let mut seen = Seen(None);
+        for _ in 0..3 {
+            assert!(seen.find("com.example.trial", search).is_some());
+        }
+        assert_eq!(searches.get(), 1);
+        std::fs::remove_dir_all(&app).unwrap();
+        assert!(seen.find("com.example.trial", search).is_none());
+        assert_eq!(searches.get(), 2, "the folders are looked at once more");
     }
 
     #[test]

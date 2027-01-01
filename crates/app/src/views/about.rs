@@ -47,7 +47,7 @@ impl App {
             let button = parts::secondary(ui, true, "Check for updates");
             parts::tag(&button, "about.updates");
             if button.clicked() {
-                self.actions.push_back(Action::Update(crate::news::Wish::Show));
+                self.actions.push_back(Action::Update(crate::news::Wish::Look));
             }
         });
         ui.add_space(space::M);

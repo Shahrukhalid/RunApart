@@ -47,7 +47,7 @@ These apps normally give you one window with one account. RunApart starts the ap
 </p>
 
 1. **Choose how many.** Click **New profile**, pick an app, set or type the number, then click **Open new copy**. Or do both right on the card of the app.
-2. **Sign in** to the new window. Your browser opens for it as usual. At the end RunApart asks **which window it is for**, so the login never lands in the wrong one. Then click **I am signed in**. The next copy opens then, so accounts do not get mixed up on the way. If a window shows the wrong account, click **Wrong account** and the others wait.
+2. **Sign in** to the new window. Your browser opens for it as usual. At the end RunApart asks **which window it is for**, so you can send the login to the right one. Look at the account in the window, then click **I am signed in**. The next copy opens then, so accounts do not get mixed up on the way. If a window shows the wrong account, click **Wrong account** and the others wait.
 3. **Open all** next time. Profiles that you confirmed and that were seen using their own folder start together, one after another.
 
 **Then close RunApart if you like.** The copies you opened are ordinary windows of their own app. They stay open, and nothing of RunApart keeps running in the background.

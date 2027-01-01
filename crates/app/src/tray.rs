@@ -92,7 +92,7 @@ pub fn listen(ctx: &Context, engine: Engine, reply: Reply) {
         ABOUT | UPDATES | SETTINGS => {
             let action = match event.id.0.as_str() {
                 ABOUT => Action::About,
-                UPDATES => Action::Update(Wish::Show),
+                UPDATES => Action::Update(Wish::Look),
                 _ => Action::Go(Page::Settings),
             };
             reply.for_request(0).tell(Event::Asked(Box::new(action)));

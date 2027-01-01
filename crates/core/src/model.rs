@@ -135,7 +135,8 @@ impl Profile {
             Some(check)
                 if check.revision == revision
                     && build.is_none_or(|b| {
-                        b.version == check.app_version && check.mark.as_ref().is_none_or(|mark| *mark == b.mark)
+                        // Without a mark nobody knows which build it was, so it is looked at once more.
+                        b.version == check.app_version && check.mark.as_ref() == Some(&b.mark)
                     })
                     && check.os == crate::platform::os_version() =>
             {
@@ -256,6 +257,25 @@ impl Default for Settings {
             ask_links: true,
             logos: true,
         }
+    }
+}
+
+impl Settings {
+    /// Takes over what is different in `after`, and leaves everything else as it is here.
+    pub fn take_changes(&mut self, before: &Self, after: &Self) {
+        // Named one by one, so a new setting cannot be forgotten here.
+        let Self { theme, text_scale, reduce_motion, solid, ask_links, logos } = after;
+        fn take<T: PartialEq + Clone>(here: &mut T, before: &T, after: &T) {
+            if before != after {
+                here.clone_from(after);
+            }
+        }
+        take(&mut self.theme, &before.theme, theme);
+        take(&mut self.text_scale, &before.text_scale, text_scale);
+        take(&mut self.reduce_motion, &before.reduce_motion, reduce_motion);
+        take(&mut self.solid, &before.solid, solid);
+        take(&mut self.ask_links, &before.ask_links, ask_links);
+        take(&mut self.logos, &before.logos, logos);
     }
 }
 

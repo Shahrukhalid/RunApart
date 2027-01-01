@@ -32,7 +32,9 @@ The code is in `crates/update`. The window for it is `crates/app/src/news.rs` an
 | The new version is started later, by hand, and never shows its window | After three tries the one before comes back |
 | Power cut | The note says what was under way. The next start tidies up |
 
-The version before stays on the disk until the new one has shown its window. The list of profiles is copied before, and put back if the new version had already changed it over. Profile folders are not touched by any of this.
+The version before stays on the disk until the new one has shown its window. The list of profiles is copied before, and put back if the new version had already changed it over. The newer list is kept first, in a folder of its own under `update/taken-back`, and the newest ten of them stay. If it cannot be kept, or the older one cannot be put back, nothing is replaced, and the next start tries again. Profile folders are not touched by any of this.
+
+What you chose in the settings is read again before RunApart asks GitHub by itself. If that file is damaged and its second copy too, nothing happens by itself until you choose again.
 
 If RunApart cannot write where it is, was started from the disk image, or was installed in an unusual way, it says so and shows the downloads page instead.
 

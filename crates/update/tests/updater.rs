@@ -174,7 +174,7 @@ fn exchanged(desk: &Desk, from: Version, to: Version) -> (PathBuf, Place) {
     program::put(&folder, &[(program::PROGRAM, b"new")]).unwrap();
     let place = Place::Windows { folder: folder.clone(), installed: false };
     fs::create_dir_all(desk.folder()).unwrap();
-    let journal = Journal { from, to, place: place.clone(), before: None, starts: 0 };
+    let journal = Journal { from, to, place: place.clone(), before: None, starts: 0, back: false };
     state::write(&desk.folder().join("journal.json"), &journal).unwrap();
     (folder.join(program::PROGRAM), place)
 }
@@ -227,4 +227,125 @@ fn a_change_that_never_happened_is_forgotten() {
     assert_eq!(updater.begin(), Begin::Usual);
     assert!(!desk.folder().join("journal.json").exists());
     assert_eq!(fs::read(&file).unwrap(), b"old");
+}
+
+/// Started too often without a window, with a list that the new version has changed over.
+fn about_to_go_back(desk: &Desk, newer: &str) -> (PathBuf, Updater) {
+    let (file, place) = exchanged(desk, "0.1.0".parse().unwrap(), runapart_update::version());
+    let note = desk.folder().join("journal.json");
+    let journal = Journal { starts: 3, ..state::read(&note).unwrap() };
+    state::write(&note, &journal).unwrap();
+    fs::write(desk.folder().join("profiles-before.json"), r#"{"schema":3,"profiles":[]}"#).unwrap();
+    fs::write(desk.data.metadata_file(), newer).unwrap();
+    (file, desk.updater(Ok(place)))
+}
+
+fn kept_lists(desk: &Desk) -> Vec<String> {
+    let all = fs::read_dir(desk.folder().join("taken-back")).into_iter().flatten().flatten();
+    let mut lists: Vec<_> = all.map(|e| fs::read_to_string(e.path().join("profiles.json")).unwrap()).collect();
+    lists.sort();
+    lists
+}
+
+/// From the audit of 0.8.1: the newer list was replaced although it could not be kept.
+#[test]
+fn a_list_that_cannot_be_kept_is_not_replaced() {
+    let desk = Desk::new();
+    let newer = r#"{"schema":9,"profiles":["newer"]}"#;
+    let (file, updater) = about_to_go_back(&desk, newer);
+    // Where it would be kept there is something else.
+    fs::write(desk.folder().join("taken-back"), "in the way").unwrap();
+    assert_eq!(updater.begin(), Begin::Start(file.clone()));
+    assert_eq!(fs::read(&file).unwrap(), b"old", "the program is back");
+    assert_eq!(fs::read_to_string(desk.data.metadata_file()).unwrap(), newer);
+    assert_eq!(updater.outcome(), None, "it is not called done");
+
+    // The next start goes on where this one stopped, and the programs do not change places again.
+    fs::remove_file(desk.folder().join("taken-back")).unwrap();
+    assert_eq!(updater.begin(), Begin::Start(file.clone()));
+    assert_eq!(fs::read(&file).unwrap(), b"old");
+    assert!(fs::read_to_string(desk.data.metadata_file()).unwrap().contains("\"schema\":3"));
+    assert_eq!(kept_lists(&desk), [newer]);
+    assert!(matches!(updater.outcome(), Some(Outcome::WentBack { .. })));
+    assert!(!desk.folder().join("journal.json").exists());
+}
+
+/// The same audit: the older list could not be put back, and that was called done.
+#[test]
+fn going_back_is_not_done_before_the_list_is_back() {
+    let desk = Desk::new();
+    let (file, updater) = about_to_go_back(&desk, "{}");
+    let list = desk.data.metadata_file();
+    fs::remove_file(&list).unwrap();
+    fs::create_dir(&list).unwrap();
+    assert_eq!(updater.begin(), Begin::Start(file.clone()));
+    assert!(updater.outcome().is_none() && desk.folder().join("journal.json").exists());
+    fs::remove_dir(&list).unwrap();
+    assert_eq!(updater.begin(), Begin::Start(file.clone()));
+    assert!(fs::read_to_string(&list).unwrap().contains("\"schema\":3"));
+    assert_eq!(fs::read(&file).unwrap(), b"old");
+    assert!(updater.outcome().is_some() && !desk.folder().join("journal.json").exists());
+}
+
+/// The same audit: the second time wrote over what the first had kept.
+#[test]
+fn what_was_kept_once_stays_when_it_happens_again() {
+    let desk = Desk::new();
+    fs::create_dir_all(desk.folder()).unwrap();
+    fs::write(desk.folder().join("profiles-of-the-new-version.json"), "from 0.8").unwrap();
+    for newer in [r#"{"schema":8}"#, r#"{"schema":9}"#] {
+        let (_, updater) = about_to_go_back(&desk, newer);
+        assert!(matches!(updater.begin(), Begin::Start(_)));
+        fs::remove_dir_all(desk.data.root().join("program")).unwrap();
+    }
+    assert_eq!(kept_lists(&desk), [r#"{"schema":8}"#, r#"{"schema":9}"#]);
+    assert_eq!(fs::read_to_string(desk.folder().join("profiles-of-the-new-version.json")).unwrap(), "from 0.8");
+}
+
+/// The same audit: a second RunApart switched on again what the first had switched off.
+#[test]
+fn two_programs_do_not_undo_each_others_wishes() {
+    let desk = Desk::new();
+    let (one, two) = (desk.updater(Err(Unfit::Unknown)), desk.updater(Err(Unfit::Unknown)));
+    assert!(two.memory().is_due(state::now()));
+    one.remember(|m| m.wishes.check = false).unwrap();
+    assert!(!two.reread().is_due(state::now()), "looked at again before it asks GitHub by itself");
+    two.remember(|m| m.later = Some(5)).unwrap();
+    let now = desk.updater(Err(Unfit::Unknown)).memory();
+    assert!(!now.wishes.check && now.later == Some(5));
+}
+
+/// The same audit: the window showed a choice that was never saved.
+#[test]
+fn a_wish_that_cannot_be_saved_does_not_count() {
+    let desk = Desk::new();
+    let updater = desk.updater(Err(Unfit::Unknown));
+    let way = desk.folder().join("state.new");
+    fs::create_dir(&way).unwrap();
+    assert!(updater.remember(|m| (m.wishes.check, m.tried) = (false, Some(7))).is_err());
+    let memory = updater.memory();
+    assert!(memory.wishes.check, "as it is on the disk");
+    assert_eq!(memory.tried, Some(7), "so it does not ask again at once");
+    fs::remove_dir(&way).unwrap();
+    updater.remember(|m| m.wishes.check = false).unwrap();
+    let saved = desk.updater(Err(Unfit::Unknown)).memory();
+    assert!(!saved.wishes.check && saved.tried == Some(7));
+}
+
+/// The same audit: a note that could not be read stopped every later update.
+#[test]
+fn a_damaged_note_does_not_stop_updates_for_good() {
+    let desk = Desk::new();
+    let place = Place::Windows { folder: desk.data.root().join("program"), installed: false };
+    let updater = desk.updater(Ok(place));
+    desk.publish(&manifest(next(), 100), 1);
+    let offer = found(updater.check());
+    let note = desk.folder().join("journal.json");
+    fs::write(&note, "{\"from\":").unwrap();
+    assert_eq!(updater.install(&offer).err(), Some(Failed::Busy));
+    assert_eq!(updater.begin(), Begin::Usual);
+    assert!(!note.exists());
+    assert_ne!(updater.install(&offer).err(), Some(Failed::Busy));
+    let aside = fs::read_dir(desk.folder()).unwrap().flatten();
+    assert_eq!(aside.filter(|e| e.file_name().to_string_lossy().starts_with("journal-damaged-")).count(), 1);
 }

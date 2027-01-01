@@ -128,8 +128,14 @@ pub fn install(
     work: &Path,
     note: &dyn Fn(&Journal) -> std::io::Result<()>,
 ) -> Result<Journal, Failed> {
-    let journal =
-        |before| Journal { from: versions.0.clone(), to: versions.1.clone(), place: place.clone(), before, starts: 0 };
+    let journal = |before| Journal {
+        from: versions.0.clone(),
+        to: versions.1.clone(),
+        place: place.clone(),
+        before,
+        starts: 0,
+        back: false,
+    };
     match place {
         Place::Mac { app } => {
             // Beside the app, so that the exchange only changes names.
@@ -380,7 +386,14 @@ mod tests {
             let before = tmp.path().join(name).join("RunApart.app");
             fs::create_dir_all(&before).unwrap();
             let place = Place::Mac { app: app.clone() };
-            tidy(&Journal { from: v.clone(), to: v.clone(), place, before: Some(before.clone()), starts: 0 });
+            tidy(&Journal {
+                from: v.clone(),
+                to: v.clone(),
+                place,
+                before: Some(before.clone()),
+                starts: 0,
+                back: false,
+            });
             assert_eq!(before.exists(), !goes, "{name}");
         }
     }

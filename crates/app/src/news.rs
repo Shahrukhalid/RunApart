@@ -42,6 +42,8 @@ pub enum Wrong {
 pub enum Wish {
     /// Shows the dialog, and looks if nothing is known yet.
     Show,
+    /// Shows the dialog and asks GitHub, whatever is known already.
+    Look,
     Hide,
     Check,
     Download,
@@ -53,6 +55,8 @@ pub enum Wish {
 }
 
 enum Told {
+    /// Whether what was downloaded before this start is still there.
+    Kept(Offer, bool),
     Checked(Checked),
     Have(u64),
     Loaded(Offer, Result<(), Trouble>),
@@ -74,6 +78,8 @@ pub struct News {
     begin: Instant,
     frames: u8,
     installed: Option<Installed>,
+    /// To be said once: a choice that could not be saved.
+    pub trouble: Option<String>,
     pretend: bool,
 }
 
@@ -93,6 +99,7 @@ impl Default for News {
             begin: Instant::now(),
             frames: 0,
             installed: None,
+            trouble: None,
             pretend: false,
         }
     }
@@ -103,11 +110,13 @@ impl News {
         let mut news = Self { updater: updater.map(Arc::new), ..Self::default() };
         if let Some(updater) = &news.updater {
             news.memory = updater.memory();
-            if let Some(offer) = news.memory.ready.clone().filter(|o| o.version > runapart_update::version()) {
-                news.step = Step::Ready(offer);
-            }
         }
         news
+    }
+
+    /// Downloaded before, by what is remembered. Only a look at the file tells whether it is there.
+    fn remembered(&self) -> Option<Offer> {
+        self.memory.ready.clone().filter(|o| o.version > runapart_update::version())
     }
 
     /// For pictures and tests: a state without anything behind it.
@@ -131,8 +140,19 @@ impl News {
         while let Ok(told) = self.from.try_recv() {
             self.hear(told, ctx);
         }
-        let Some(updater) = &self.updater else { return };
+        let Some(updater) = self.updater.clone() else { return };
         self.frames = self.frames.saturating_add(1);
+        if self.frames == 1
+            && let Some(offer) = self.remembered()
+        {
+            self.work(ctx, move |updater| {
+                let there = updater.is_ready(&offer);
+                if !there {
+                    let _ = updater.remember(|m| m.ready = m.ready.take().filter(|ready| *ready != offer));
+                }
+                Told::Kept(offer, there)
+            });
+        }
         if self.frames == 3 {
             // The window was drawn and shown, so this version works here.
             updater.arrived();
@@ -144,11 +164,15 @@ impl News {
         let waited = self.begin.elapsed();
         if waited < REST {
             ctx.request_repaint_after(REST - waited);
-        } else if matches!(self.step, Step::Idle | Step::Newest | Step::Ready(_) | Step::Wrong(..))
+        } else if matches!(self.step, Step::Idle | Step::Newest | Step::Found(_) | Step::Ready(_) | Step::Wrong(..))
             && !self.open
             && self.memory.is_due(state::now())
         {
-            self.check(ctx, false);
+            // Another window may have switched that off.
+            self.memory = updater.reread();
+            if self.memory.is_due(state::now()) {
+                self.check(ctx, false);
+            }
         } else {
             // A window that is open for days hears of it too.
             ctx.request_repaint_after(Duration::from_secs(3600));
@@ -163,7 +187,17 @@ impl News {
                     self.check(ctx, true);
                 }
             }
-            Wish::Hide => self.open = false,
+            Wish::Look => {
+                self.open = true;
+                self.check(ctx, true);
+            }
+            Wish::Hide => {
+                self.open = false;
+                // What is downloaded is still there, although asking for more did not work.
+                if let (Step::Wrong(Wrong::Trouble(_), None), Some(offer)) = (&self.step, self.remembered()) {
+                    self.step = Step::Ready(offer);
+                }
+            }
             Wish::Check => self.check(ctx, true),
             Wish::Download => self.download(ctx),
             Wish::Stop => self.stop.store(true, Ordering::Relaxed),
@@ -177,14 +211,20 @@ impl News {
                 let version = self.offer().map(|o| o.version.clone());
                 self.remember(|m| m.skipped = version);
             }
-            Wish::Set(wishes) => self.remember(|m| m.wishes = wishes),
+            // Only what the person changed. Another window may have changed the others.
+            Wish::Set(after) => {
+                let before = self.memory.wishes;
+                self.remember(|m| m.wishes.take_changes(before, after));
+            }
         }
     }
 
     fn remember(&mut self, change: impl FnOnce(&mut Memory)) {
         match &self.updater {
             Some(updater) => {
-                updater.remember(change);
+                if let Err(e) = updater.remember(change) {
+                    self.trouble = Some(format!("Your choice was not saved. {e}"));
+                }
                 self.memory = updater.memory();
             }
             None => change(&mut self.memory),
@@ -262,6 +302,12 @@ impl News {
 
     fn hear(&mut self, told: Told, ctx: &Context) {
         match told {
+            Told::Kept(offer, there) => {
+                self.memory = self.updater.as_ref().map(|u| u.memory()).unwrap_or_default();
+                if there && self.step == Step::Idle {
+                    self.step = Step::Ready(offer);
+                }
+            }
             Told::Have(have) => {
                 if let Step::Loading(_, had) = &mut self.step {
                     *had = have;
@@ -323,8 +369,10 @@ impl News {
     pub fn finish(&mut self) {
         let Some(updater) = &self.updater else { return };
         if let Some(installed) = self.installed.take() {
-            updater.hand_over(installed);
-        } else if self.memory.wishes.install
+            return updater.hand_over(installed);
+        }
+        self.memory = updater.reread();
+        if self.memory.wishes.install
             && let Step::Ready(offer) = &self.step
             && self.memory.may_tell(&offer.version, state::now())
         {
@@ -398,5 +446,142 @@ pub fn unfit(why: Unfit) -> &'static str {
         Unfit::Unknown => {
             "This RunApart was not installed in the usual way. Download the new version. Your profiles stay."
         }
+    }
+}
+
+/// From the audit of 0.8.1. GitHub is only pretended here: it counts who asks and answers nothing.
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+
+    use runapart_core::paths::DataRoot;
+    use runapart_update::manifest::Package;
+
+    use super::*;
+
+    struct Desk {
+        data: DataRoot,
+        asked: Arc<AtomicUsize>,
+        ctx: Context,
+        _tmp: tempfile::TempDir,
+    }
+
+    impl Desk {
+        fn new() -> Self {
+            let tmp = tempfile::tempdir().unwrap();
+            let data = DataRoot::open(tmp.path().join("data")).unwrap();
+            Self { data, asked: Arc::default(), ctx: Context::default(), _tmp: tmp }
+        }
+        fn updater(&self) -> Updater {
+            let asked = self.asked.clone();
+            let open = move |_: &str| {
+                asked.fetch_add(1, Ordering::SeqCst);
+                Err(Trouble::Offline)
+            };
+            let addresses = ("feed".into(), "packages".into());
+            Updater::new(&self.data, addresses, vec![], Err(Unfit::Unknown), Box::new(open)).unwrap()
+        }
+        /// As if it was open for a while.
+        fn news(&self) -> News {
+            let begin = Instant::now().checked_sub(REST * 2).unwrap();
+            News { begin, ..News::new(Some(self.updater())) }
+        }
+        fn asked(&self) -> usize {
+            self.asked.load(Ordering::SeqCst)
+        }
+        /// Draws until something is so, and says whether it came to that.
+        fn until(&self, news: &mut News, done: impl Fn(&Self, &News) -> bool) -> bool {
+            (0..100).any(|_| {
+                news.tick(&self.ctx);
+                let so = done(self, news);
+                if !so {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                so
+            })
+        }
+    }
+
+    fn offer() -> Offer {
+        let (os, arch) = runapart_core::platform::os_and_arch();
+        let package = Package {
+            os: os.into(),
+            arch: arch.into(),
+            name: "RunApart-99.0.0-x".into(),
+            size: 5,
+            // Of the word "hello".
+            sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824".into(),
+            signer: None,
+        };
+        Offer { version: "99.0.0".parse().unwrap(), published: 9, notes: String::new(), package }
+    }
+
+    #[test]
+    fn a_skipped_version_does_not_hide_the_ones_after_it() {
+        let desk = Desk::new();
+        let mut news = desk.news();
+        news.step = Step::Found(offer());
+        news.wish(Wish::Skip, &desk.ctx);
+        assert!(!news.may_tell());
+        assert!(desk.until(&mut news, |desk, _| desk.asked() == 1), "it goes on looking by itself");
+        assert!(matches!(news.step, Step::Found(_)), "nobody asked, so nothing is said");
+    }
+
+    #[test]
+    fn asking_by_hand_always_asks() {
+        let desk = Desk::new();
+        desk.updater().remember(|m| m.wishes = Wishes::NONE).unwrap();
+        let mut news = desk.news();
+        news.step = Step::Found(offer());
+        news.wish(Wish::Show, &desk.ctx);
+        assert!(news.open && news.step == Step::Found(offer()), "what is known is only shown");
+        news.wish(Wish::Look, &desk.ctx);
+        news.wish(Wish::Look, &desk.ctx);
+        assert!(desk.until(&mut news, |_, news| matches!(news.step, Step::Wrong(..))));
+        assert_eq!(desk.asked(), 1, "two clicks ask once");
+    }
+
+    #[test]
+    fn what_another_window_switched_off_stays_off() {
+        let desk = Desk::new();
+        let mut news = desk.news();
+        assert!(news.memory.is_due(state::now()));
+        desk.updater().remember(|m| m.wishes.check = false).unwrap();
+        assert!(!desk.until(&mut news, |desk, _| desk.asked() > 0));
+        // And changing one thing here leaves it off.
+        let before = Memory::default().wishes;
+        news.memory.wishes = before;
+        news.wish(Wish::Set(Wishes { download: false, ..before }), &desk.ctx);
+        assert_eq!(desk.updater().memory().wishes, Wishes::NONE);
+    }
+
+    #[test]
+    fn a_download_that_is_gone_is_not_called_ready() {
+        for there in [false, true] {
+            let desk = Desk::new();
+            let file = desk.data.root().join("update").join(offer().package.name);
+            let before = desk.updater();
+            before.remember(|m| (m.ready, m.wishes) = (Some(offer()), Wishes::NONE)).unwrap();
+            std::fs::write(&file, if there { "hello" } else { "hel" }).unwrap();
+            let mut news = desk.news();
+            assert_eq!(news.step, Step::Idle, "nobody has looked yet");
+            assert_eq!(desk.until(&mut news, |_, news| matches!(news.step, Step::Ready(_))), there);
+            assert_eq!(desk.updater().memory().ready.is_some(), there);
+            // Asking for more without a connection does not lose it.
+            news.wish(Wish::Look, &desk.ctx);
+            assert!(desk.until(&mut news, |_, news| matches!(news.step, Step::Wrong(..))));
+            news.wish(Wish::Hide, &desk.ctx);
+            assert_eq!(matches!(news.step, Step::Ready(_)), there);
+        }
+    }
+
+    #[test]
+    fn a_choice_that_is_not_saved_is_said() {
+        let desk = Desk::new();
+        let mut news = desk.news();
+        std::fs::create_dir(desk.data.root().join("update/state.new")).unwrap();
+        let off = Wishes { check: false, ..news.memory.wishes };
+        news.wish(Wish::Set(off), &desk.ctx);
+        assert!(news.trouble.take().is_some() && news.memory.wishes.check);
     }
 }

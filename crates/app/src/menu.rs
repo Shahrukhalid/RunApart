@@ -247,7 +247,7 @@ impl App {
             link("bar.request", "Ask for an app", links::REQUEST_APP),
             Step::new("bar.report", "Copy support summary", Action::CopyReport).item(),
             Item::Line,
-            Step::new("bar.updates", "Check for updates", Action::Update(Wish::Show)).item(),
+            Step::new("bar.updates", "Check for updates", Action::Update(Wish::Look)).item(),
             Step::new("bar.about", "About RunApart", Action::About).item(),
         ]
     }

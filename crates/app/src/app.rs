@@ -8,6 +8,7 @@ use crate::symbols as ph;
 use eframe::egui::{self, Context, Frame, Id, Key, Margin, Modifiers, Ui};
 use runapart_core::adapter::{self, ADAPTERS, Adapter};
 use runapart_core::added::Added;
+use runapart_core::engine::Seen;
 use runapart_core::engine::{Closed, Draft, Engine, Installed, Opened, Way};
 use runapart_core::error::Recovery;
 use runapart_core::handover::{Link, Receivers};
@@ -417,6 +418,10 @@ impl App {
         &self.sent
     }
     #[doc(hidden)]
+    pub fn line_up(&mut self, app: &str, ids: impl IntoIterator<Item = Uuid>) {
+        self.queue.join(app, ids);
+    }
+    #[doc(hidden)]
     pub fn warns_about(&self, id: Uuid) -> bool {
         self.snap.iter().flat_map(|s| &s.metadata.profiles).any(|p| p.id == id && self.has_trouble(p))
     }
@@ -797,6 +802,11 @@ impl App {
                         if let Some(p) = self.profile_mut(id) {
                             p.sign_in = saved;
                         }
+                        if matches!(e, Error::Outdated) {
+                            let words = "Something about it changed since you answered. Look at its window once more.";
+                            self.problems.insert(id, Problem::Failed(words.into()));
+                            return;
+                        }
                         self.problems.insert(id, Problem::NotSaved(answer, format!("Your answer was not saved. {e}")));
                     }
                 }
@@ -873,7 +883,10 @@ impl App {
             let open = matches!(self.shown(p.id), Shown::Open | Shown::Opening | Shown::Unknown(_));
             open && (self.sign_in_of(p) != SignIn::Confirmed || self.answers.contains_key(&p.id))
         });
-        if let Some(next) = self.queue.next(app, busy) {
+        // Without the app they keep their places.
+        if self.installed(app).is_some()
+            && let Some(next) = self.queue.next(app, busy)
+        {
             self.open(vec![next], Way::ByItself, false);
         }
     }
@@ -1142,6 +1155,10 @@ impl App {
                     self.open_together(ids, true);
                 }
             }
+            // It stays in the line, and what is missing is said.
+            Action::NextNew(app) if self.installed(&app).is_none() => {
+                self.missing = self.queue.line(&app).and_then(|line| line.waiting.front().copied());
+            }
             Action::NextNew(app) => {
                 self.queue.go_on(&app);
                 if let Some(next) = self.queue.next(&app, false) {
@@ -1179,10 +1196,16 @@ impl App {
                 self.queue.join(app, ids);
                 self.advance(app);
             }
+            // Only somebody who sees its window can say that.
+            Action::SignedIn(id, SignIn::Confirmed) if !self.is_open(id) => {
+                self.say(Tone::Warn, "Open it first and look which account its window shows.");
+            }
             Action::SignedIn(id, answer) => {
                 let Some((app, before)) = self.profile(id).map(|p| (p.app.clone(), p.sign_in)) else { return };
-                let op = self.job("sign-in", |j, op| j.sign_in(op, id, answer));
                 let saved = self.answers.get(&id).map_or(before, |(_, _, saved)| *saved);
+                let Some(mut seen) = self.profile(id).map(Seen::of) else { return };
+                seen.answers.push(saved);
+                let op = self.job("sign-in", |j, op| j.sign_in(op, id, answer, seen));
                 self.answers.insert(id, (op, answer, saved));
                 self.profile_mut(id).into_iter().for_each(|p| p.sign_in = answer);
                 self.problems.remove(&id);
@@ -1269,13 +1292,12 @@ impl App {
             }
             Action::Settings(settings) => {
                 // Shown at once; the saved list follows.
-                if let Some(snap) = &mut self.snap {
-                    if settings.logos != snap.metadata.settings.logos {
-                        self.logos.clear();
-                    }
-                    snap.metadata.settings = settings.clone();
+                let Some(snap) = &mut self.snap else { return };
+                if settings.logos != snap.metadata.settings.logos {
+                    self.logos.clear();
                 }
-                self.settings_op = Some(self.job("settings", |j, op| j.settings(op, settings)));
+                let before = std::mem::replace(&mut snap.metadata.settings, settings.clone());
+                self.settings_op = Some(self.job("settings", |j, op| j.settings(op, before, settings)));
             }
             Action::OpenAtLogin(on) => match std::env::current_exe() {
                 Ok(program) => drop(self.job("login", |j, op| {
@@ -1405,6 +1427,9 @@ impl App {
         self.carry_out();
         for wish in std::mem::take(&mut self.wishes) {
             self.news.wish(wish, &ctx);
+            if let Some(trouble) = self.news.trouble.take() {
+                self.say(Tone::Bad, trouble);
+            }
             ctx.request_repaint();
         }
         self.take_picture(&ctx);

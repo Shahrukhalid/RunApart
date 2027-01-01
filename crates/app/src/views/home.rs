@@ -140,7 +140,7 @@ impl App {
             if total == 0 {
                 ui.add_space(space::S);
                 ui.add(Label::new(theme::text("Several accounts, side by side", theme::section())).wrap());
-                let words = "Choose an app and how many copies you want. Each has its own window and its own login.";
+                let words = "Choose an app and how many copies you want. Each has its own window and its own data folder. Look at the account in each window before you start work: some apps share sign-in settings, or send the browser to your normal window.";
                 parts::muted(ui, words);
                 ui.add_space(space::S);
             } else {

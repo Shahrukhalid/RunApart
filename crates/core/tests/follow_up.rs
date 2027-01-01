@@ -3,6 +3,7 @@
 
 use runapart_core::{
     Engine, Error,
+    engine::Seen,
     model::{Check, Metadata, SignIn},
     paths::DataRoot,
 };
@@ -33,6 +34,12 @@ fn confirmed(e: &Engine) -> runapart_core::model::Profile {
     write(e, &m);
     m.profile(p.id).unwrap().clone()
 }
+/// What the person says after looking at the copy as it is now.
+fn say(engine: &Engine, id: uuid::Uuid, answer: SignIn) {
+    let seen = Seen::of(engine.metadata().unwrap().any(id).unwrap());
+    engine.set_sign_in(id, answer, &seen).unwrap();
+}
+
 fn block_save(e: &Engine) {
     fs::create_dir(e.data().root().join("profiles.json.new")).unwrap();
 }
@@ -108,7 +115,7 @@ fn review31_incomplete_list_cannot_replace_good_backup() {
     let good = fs::read(&bak).unwrap();
     assert_eq!(serde_json::from_slice::<Metadata>(&good).unwrap().profiles.len(), 1);
     fs::write(e.data().metadata_file(), br#"{"schema":3}"#).unwrap();
-    let result = e.update_settings(Default::default());
+    let result = e.change_settings(&Default::default(), &Default::default());
     assert!(
         fs::read(&bak).unwrap() == good,
         "Missing list accepted and only complete backup overwritten, save = {result:?}"
@@ -178,7 +185,7 @@ fn sound(e: &Engine) -> Metadata {
     let all = m.profiles.iter().chain(m.set_aside.iter().map(|a| &a.profile));
     all.for_each(|p| assert!(ids.insert(p.id), "one number twice"));
     // Saved and read again, as after a restart, it is the same list.
-    e.update_settings(m.settings.clone()).unwrap();
+    e.change_settings(&m.settings, &m.settings).unwrap();
     assert_eq!(e.metadata().unwrap().profiles, m.profiles);
     assert_eq!(e.metadata().unwrap().set_aside, m.set_aside);
     m
@@ -333,7 +340,7 @@ fn a_folder_that_came_back_is_not_replaced() {
 fn nothing_replaces_the_last_good_backup() {
     type Change = fn(&Engine) -> runapart_core::Result<()>;
     let changes: [Change; 4] = [
-        |e| e.update_settings(Default::default()),
+        |e| e.change_settings(&Default::default(), &Default::default()),
         |e| e.notices_seen(),
         |e| e.create_next("claude-desktop").map(drop),
         |e| e.finish_interrupted_removals(),
@@ -576,7 +583,7 @@ fn many_changes_at_once_keep_the_list_whole() {
                             e.put_away(p.id).unwrap();
                             e.restore(p.id).unwrap();
                         }
-                        _ => e.set_sign_in(p.id, SignIn::Confirmed).unwrap(),
+                        _ => say(&e, p.id, SignIn::Confirmed),
                     }
                 });
             }
@@ -591,7 +598,7 @@ fn many_changes_at_once_keep_the_list_whole() {
 fn parallel_backup_fallback_requires_review_before_batch() {
     let (_t, e) = fixture();
     let a = confirmed(&e);
-    e.set_sign_in(a.id, SignIn::WrongWindow).unwrap();
+    say(&e, a.id, SignIn::WrongWindow);
     assert!(!e.metadata().unwrap().profile(a.id).unwrap().may_open_with_others());
     fs::write(e.data().metadata_file(), b"damaged synthetic list").unwrap();
     let recovered = e.metadata().unwrap();
@@ -602,13 +609,13 @@ fn parallel_backup_fallback_requires_review_before_batch() {
     );
     // Said again, it counts, and only for the one it was said about.
     let other = e.create_next("claude-desktop").unwrap();
-    e.set_sign_in(a.id, SignIn::Confirmed).unwrap();
+    say(&e, a.id, SignIn::Confirmed);
     let list = sound(&e);
     assert!(list.profile(a.id).unwrap().may_open_with_others());
     assert_eq!(list.profile(other.id).unwrap().sign_in, SignIn::Pending);
 
     // The same when the list is gone and the person chooses the backup.
-    e.set_sign_in(a.id, SignIn::WrongWindow).unwrap();
+    say(&e, a.id, SignIn::WrongWindow);
     fs::remove_file(e.data().metadata_file()).unwrap();
     let Err(Error::Recover(question)) = e.metadata() else { panic!("it asks") };
     e.recover_as_asked(true, &question).unwrap();
@@ -637,4 +644,67 @@ fn an_added_app_stays_as_long_as_it_has_copies() {
     engine.remove(copy.id, true).unwrap();
     engine.take_app_away(app.id).unwrap();
     assert!(engine.metadata().unwrap().added.is_empty());
+}
+
+/// From the audit of 0.8.1: an answer that came late confirmed a folder, or an account, that nobody
+/// had looked at.
+#[test]
+fn an_answer_counts_only_for_what_was_looked_at() {
+    let (_t, e) = fixture();
+    let other = Engine::new(e.data().clone());
+    let a = confirmed(&e);
+    let seen = Seen::of(&a);
+    // Another window reports the wrong account meanwhile.
+    say(&other, a.id, SignIn::WrongWindow);
+    assert!(matches!(e.set_sign_in(a.id, SignIn::Confirmed, &seen), Err(Error::Outdated)));
+    let list = e.metadata().unwrap();
+    assert_eq!(list.profile(a.id).unwrap().sign_in, SignIn::WrongWindow);
+    // Whoever knows of the report may take it back, also while it was still being saved.
+    let knows = Seen { answers: vec![SignIn::Confirmed, SignIn::WrongWindow], ..seen.clone() };
+    e.set_sign_in(a.id, SignIn::Confirmed, &knows).unwrap();
+
+    // Opened again since: its window may show somebody else by now.
+    let mut m = e.metadata().unwrap();
+    m.profiles[0].last_opened = Some(99);
+    write(&e, &m);
+    assert!(matches!(e.set_sign_in(a.id, SignIn::Confirmed, &knows), Err(Error::Outdated)));
+    // A doubt is always heard, as long as it is about these files.
+    e.set_sign_in(a.id, SignIn::WrongWindow, &seen).unwrap();
+
+    // Emptied since: nothing that was said before is about the new folder.
+    let seen = Seen::of(e.metadata().unwrap().profile(a.id).unwrap());
+    other.reset(a.id).unwrap();
+    for answer in [SignIn::Confirmed, SignIn::WrongWindow] {
+        assert!(matches!(e.set_sign_in(a.id, answer, &seen), Err(Error::Outdated)));
+    }
+    assert_eq!(e.metadata().unwrap().profile(a.id).unwrap().sign_in, SignIn::Pending);
+}
+
+/// The same audit: a check from before 0.4 does not say which build it was about.
+#[test]
+fn a_check_without_a_mark_is_done_again() {
+    use runapart_core::model::{Build, Separation};
+    let (_t, e) = fixture();
+    let a = confirmed(&e);
+    let check = a.check.clone().unwrap();
+    let build = Build { version: check.app_version.clone(), mark: "this one".into() };
+    assert_eq!(a.separation(check.revision, Some(&build)), Separation::NeedsReview);
+    assert!(e.metadata().unwrap().not_together(a.id, check.revision, &build).is_some());
+    let mut a = a;
+    a.check = Some(Check { mark: Some("this one".into()), ..check.clone() });
+    assert_eq!(a.separation(check.revision, Some(&build)), Separation::Verified);
+}
+
+/// The same audit: choosing a theme in one window switched on again what another had switched off.
+#[test]
+fn a_changed_setting_leaves_the_others_alone() {
+    use runapart_core::model::{Settings, ThemeChoice};
+    let (_t, e) = fixture();
+    let other = Engine::new(e.data().clone());
+    let both_see = e.metadata().unwrap().settings;
+    let off = Settings { ask_links: false, logos: false, ..both_see.clone() };
+    e.change_settings(&both_see, &off).unwrap();
+    let dark = Settings { theme: ThemeChoice::Dark, ..both_see.clone() };
+    other.change_settings(&both_see, &dark).unwrap();
+    assert_eq!(e.metadata().unwrap().settings, Settings { theme: ThemeChoice::Dark, ..off });
 }
