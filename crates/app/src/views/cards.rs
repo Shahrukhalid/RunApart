@@ -291,7 +291,8 @@ impl App {
                 Shown::Open => Some(p.success),
                 Shown::Opening => Some(p.focus),
                 Shown::Unknown(_) => Some(p.warning),
-                _ if self.needs_attention(copy) => Some(p.warning),
+                // A closed copy that nobody signed in to is no trouble. A dot would look as if it ran.
+                _ if self.has_trouble(copy) => Some(p.warning),
                 _ => None,
             };
             let word = if shown == Shown::Open { "Show" } else { "Open" };
