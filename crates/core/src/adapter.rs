@@ -91,7 +91,7 @@ pub struct Adapter {
     pub extensions: bool,
     /// Counts up when RunApart changes how it starts this app. Earlier checks then no longer count.
     pub revision: u32,
-    /// When somebody used it with real accounts, for the list in docs/TRIAL.md. `None`: starts and
+    /// When somebody used it with real accounts. `None`: starts and
     /// folders were tried, accounts were not.
     pub accounts_tried: Option<&'static str>,
     /// A service on the web, shown by a browser in a window of its own. `None`: an app of its own.
