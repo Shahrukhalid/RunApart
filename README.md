@@ -84,7 +84,7 @@ Other desktop apps can be added with **Add app**. Versions, limits and apps that
 
 - **Check the account in each window.** RunApart separates the data folders, but it cannot see who is signed in.
 - **Signing in with the browser:** RunApart asks which window the sign-in is for.
-- **Tested with several real accounts:** Claude and ChatGPT. The other apps were tested without signing in.
+- **Tested with several real accounts:** most of the apps, including Claude and ChatGPT, but not every one yet. [Tell us](https://github.com/nexonic-technologies/RunApart/issues/new?template=problem.yml) if one shows the wrong account.
 - **Antigravity:** Google has not approved several accounts side by side.
 - Whether you may use several accounts is up to each service. Please check its terms.
 

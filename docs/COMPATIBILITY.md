@@ -8,7 +8,7 @@ What is known about each app, and how. Three things are kept apart everywhere, a
 | **Own folder** | That process wrote to the folders it was given, in this start | RunApart sees it, at every start |
 | **Own account** | The window shows the account you expect | Only you can see it. RunApart asks and remembers your answer |
 
-"Own account" was seen with real accounts for **Claude and ChatGPT**, by the developer on 31 December 2026. For all other apps it was not tried.
+"Own account" was seen with real accounts by the developer: **Claude and ChatGPT** on 31 December 2026, and by 1 January 2027 most of the other apps in the list. Not every app was tried, and there is no list for each app yet. So look at the account in each window before you use it.
 
 ## Tried with the real apps
 
