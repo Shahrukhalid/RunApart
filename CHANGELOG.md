@@ -1,5 +1,11 @@
 # Changes
 
+## 0.8.2
+
+**A copy that you quit is shown as closed at once.** Before, it could say "Not sure" for a while, because some apps leave small helpers running for a moment. It can also be opened again right away. Its login stays.
+
+On the home screen, a closed copy no longer has an orange dot only because nobody has confirmed its account yet. Green means open, and orange means that something is wrong.
+
 ## 0.8.1
 
 **Faster on a Mac.** RunApart now looks through your Applications folders once for all apps. Before, it did so again for every app that you do not have, which could take seconds.
