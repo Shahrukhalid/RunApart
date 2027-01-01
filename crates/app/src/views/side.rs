@@ -229,8 +229,15 @@ impl App {
             if answer == SignIn::Confirmed && link(ui, "Check account again") {
                 self.actions.push_back(Action::SignedIn(id, SignIn::LookAgain));
             }
-            if answer != SignIn::Confirmed && link(ui, "The account is right") {
-                self.actions.push_back(Action::SignedIn(id, SignIn::Confirmed));
+            if answer != SignIn::Confirmed {
+                // With its window closed nobody can see which account it is.
+                if self.is_open(id) {
+                    if link(ui, "The account is right") {
+                        self.actions.push_back(Action::SignedIn(id, SignIn::Confirmed));
+                    }
+                } else if link(ui, "Open to check") {
+                    self.actions.push_back(Action::Open(vec![id]));
+                }
             }
             if answer != SignIn::WrongWindow && link(ui, "Wrong account") {
                 self.actions.push_back(Action::SignedIn(id, SignIn::WrongWindow));

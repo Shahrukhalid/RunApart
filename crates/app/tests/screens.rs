@@ -79,7 +79,7 @@ fn account(n: u128, app: &str, label: &str, color: ProfileColor, icon: ProfileIc
             app_version: "1.0".into(),
             revision: adapter::get(app).map_or(0, |a| a.revision),
             os: platform::os_version().into(),
-            mark: None,
+            mark: Some(Installed::example(app, None).build.mark),
             at: 1_798_540_000,
         }),
     }
@@ -1949,6 +1949,47 @@ fn a_new_version_of_runapart() {
     click(&mut h, "Close");
     act(&mut h, Action::Go(Page::Settings));
     assert!(!has(&h, "Look by itself"));
+}
+
+/// From the audit of 0.8.1: with its window closed nobody can say which account it is.
+#[test]
+fn an_account_is_only_confirmed_while_its_window_is_open() {
+    let mut list = accounts();
+    list[3].sign_in = SignIn::WrongWindow;
+    let mut h = harness(App::preview(snapshot(list), states(&[], 5), &[]), NORMAL);
+    act(&mut h, Action::Details(id(4)));
+    assert!(!has(&h, "The account is right"));
+    act(&mut h, Action::SignedIn(id(4), SignIn::Confirmed));
+    assert_eq!(sent(&h, "sign-in"), 0);
+    assert!(has(&h, "Open it first and look which account its window shows."));
+    click(&mut h, "Open to check");
+    assert_eq!(sent(&h, "open"), 1);
+    tell(&mut h, Event::States(Ok(states(&[4], 5))));
+    tell(&mut h, Event::Opened(id(4), Ok(Opened::Started(4))));
+    act(&mut h, Action::SignedIn(id(4), SignIn::Confirmed));
+    assert_eq!(sent(&h, "sign-in"), 1);
+    // Something else was saved meanwhile. It is not pressed through, but looked at again.
+    tell(&mut h, Event::SignInSaved(id(4), Err(Error::Outdated)));
+    act(&mut h, Action::CloseDetails);
+    assert!(has(&h, "Something about it changed since you answered."));
+    assert!(!has(&h, "Save again"));
+}
+
+/// The same audit: the next one in the line was sent off although its app was gone.
+#[test]
+fn a_line_waits_while_its_app_is_missing() {
+    let mut list = accounts();
+    list.extend([6, 7].map(|n| new_copy(n, "claude-desktop", &format!("Claude {n}"))));
+    let mut snap = snapshot(list);
+    snap.installed.retain(|i| i.adapter.id != "claude-desktop");
+    let mut h = harness(App::preview(snap, states(&[], 7), &[]), NORMAL);
+    h.state_mut().line_up("claude-desktop", [id(6), id(7)]);
+    h.run_steps(3);
+    act(&mut h, Action::NextNew("claude-desktop".into()));
+    assert_eq!(sent(&h, "open"), 0);
+    assert!(has(&h, "You need to download the official Claude desktop app first."));
+    act(&mut h, Action::LeaveMissing);
+    assert!(by_id(&h, "queue.next.claude-desktop").is_some(), "nobody lost their place");
 }
 
 /// Emptying a profile is asked first, says what goes and what stays, and is sent once.

@@ -11,17 +11,22 @@ pub mod state;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use runapart_core::{paths, store};
 pub use semver::Version;
+use sha2::{Digest, Sha256};
 
 pub use fetch::Trouble;
 pub use install::{Failed, Place, Unfit};
 use keys::Key;
 use manifest::{Envelope, Me};
 pub use manifest::{Offer, Refused};
-use state::Journal;
+use state::{Found, Journal};
 pub use state::{Memory, Outcome, Wishes};
+
+/// How many lists of versions that were taken back are kept, each in a folder of its own.
+const KEPT: usize = 10;
 
 /// How often a new version may fail to show its window before the one from before comes back.
 const TRIES: u32 = 3;
@@ -29,7 +34,10 @@ const TRIES: u32 = 3;
 pub struct Updater {
     folder: PathBuf,
     list: PathBuf,
+    list_lock: PathBuf,
     lock: PathBuf,
+    /// Held for a moment while the memory on the disk is changed.
+    memory_lock: PathBuf,
     /// Where the manifest is, and where the packages of a version are.
     feed: String,
     packages: String,
@@ -38,6 +46,8 @@ pub struct Updater {
     place: Result<Place, Unfit>,
     open: Box<fetch::Open>,
     memory: Mutex<Memory>,
+    /// The last change could not be saved.
+    unsaved: AtomicBool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,10 +108,12 @@ impl Updater {
     ) -> Option<Self> {
         let folder = data.root().join("update");
         paths::create_private(&folder).ok()?;
-        let memory = state::read(&folder.join("state.json")).unwrap_or_default();
+        let memory = state::recall(&folder.join("state.json"));
         Some(Self {
             list: data.metadata_file(),
+            list_lock: data.lock_file("metadata"),
             lock: data.lock_file("update"),
+            memory_lock: data.lock_file("update-memory"),
             feed,
             packages,
             trusted,
@@ -109,6 +121,7 @@ impl Updater {
             place,
             open,
             memory: Mutex::new(memory),
+            unsaved: AtomicBool::new(false),
             folder,
         })
     }
@@ -117,11 +130,37 @@ impl Updater {
         self.memory.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
-    /// Changes what is remembered. That it could not be saved only means that it is asked again.
-    pub fn remember(&self, change: impl FnOnce(&mut Memory)) {
+    /// Changes what is remembered. Another RunApart may have changed something else since, so the
+    /// change is made to what is on the disk now. What the person wants only counts once it is saved.
+    /// The rest is known to this program all the same, so it does not ask GitHub again and again.
+    pub fn remember(&self, change: impl FnOnce(&mut Memory)) -> std::io::Result<()> {
+        let file = self.folder.join("state.json");
         let mut memory = self.memory.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        change(&mut memory);
-        let _ = state::write(&self.folder.join("state.json"), &*memory);
+        let held = store::open_lock(&self.memory_lock).map_err(std::io::Error::other);
+        let held = held.and_then(|lock| lock.lock().map(|()| lock));
+        // What only this program knows, because it could not be saved, is not forgotten.
+        let saved = if self.unsaved.load(Ordering::Relaxed) { memory.clone() } else { state::recall(&file) };
+        let mut next = saved.clone();
+        change(&mut next);
+        let done = held.and_then(|_lock| state::keep(&file, &next));
+        if done.is_err() {
+            next.wishes = saved.wishes;
+        }
+        self.unsaved.store(done.is_err(), Ordering::Relaxed);
+        *memory = next;
+        done
+    }
+
+    /// What is on the disk now, before something is done without being asked.
+    pub fn reread(&self) -> Memory {
+        let mut memory = self.memory.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = state::recall(&self.folder.join("state.json"));
+        if self.unsaved.load(Ordering::Relaxed) {
+            memory.wishes = now.wishes;
+        } else {
+            *memory = now;
+        }
+        memory.clone()
     }
 
     /// Whether RunApart can replace itself where it is.
@@ -132,7 +171,7 @@ impl Updater {
     /// Asks for the newest version. Blocks, so it is called beside the window.
     pub fn check(&self) -> Checked {
         let now = state::now();
-        self.remember(|m| m.tried = Some(now));
+        let _ = self.remember(|m| m.tried = Some(now));
         let bytes = match fetch::small(&*self.open, &self.feed, manifest::MOST) {
             Ok(bytes) => bytes,
             Err(e) => return Checked::Trouble(e),
@@ -147,7 +186,7 @@ impl Updater {
         let me = Me { version: &self.me, os, arch, seen: seen.as_ref() };
         let offer = manifest.offer(&me);
         if !matches!(offer, Err(Refused::NotForUs | Refused::Replayed)) {
-            self.remember(|m| {
+            let _ = self.remember(|m| {
                 m.checked = Some(now);
                 m.seen = Some(announced);
                 m.ready = m.ready.take().filter(|r| offer.as_ref().is_ok_and(|o| o.as_ref() == Some(r)));
@@ -183,7 +222,7 @@ impl Updater {
                     }
                 }
                 Ok(()) => {
-                    self.remember(|m| m.ready = Some(offer.clone()));
+                    let _ = self.remember(|m| m.ready = Some(offer.clone()));
                     return Ok(());
                 }
                 Err(e) => return Err(e),
@@ -220,12 +259,13 @@ impl Updater {
             return Err(Failed::Busy);
         }
         if !self.is_ready(offer) {
-            self.remember(|m| m.ready = None);
+            let _ = self.remember(|m| m.ready = None);
             return Err(Failed::NotGenuine);
         }
         // The new version may write the list in a way that this one cannot read.
         if self.list.exists() {
-            fs::copy(&self.list, self.saved_list()).map_err(|e| Failed::Step(e.to_string()))?;
+            let saved = fs::read(&self.list).and_then(|list| state::put(&self.saved_list(), &list));
+            saved.map_err(|e| Failed::Step(e.to_string()))?;
         }
         let note = |journal: &Journal| state::write(&self.journal(), journal);
         let done = install::install(
@@ -241,7 +281,7 @@ impl Updater {
             Err(e) => {
                 let _ = fs::remove_file(self.journal());
                 if e == Failed::NotGenuine {
-                    self.remember(|m| m.ready = None);
+                    let _ = self.remember(|m| m.ready = None);
                     self.clear(None);
                 }
                 Err(e)
@@ -262,23 +302,74 @@ impl Updater {
             return;
         }
         drop(lock);
-        if self.go_back(&journal) {
+        if self.go_back(journal) {
             let _ = std::process::Command::new(program).spawn();
         }
     }
 
-    fn go_back(&self, journal: &Journal) -> bool {
-        if install::go_back(journal).is_err() {
-            return false;
+    /// Brings the version from before back, and then its list. Answers whether the program is back.
+    /// If the list is not, the note stays and the next start goes on from there.
+    fn go_back(&self, mut journal: Journal) -> bool {
+        if !journal.back {
+            if install::go_back(&journal).is_err() {
+                return false;
+            }
+            journal.back = true;
+            let _ = state::write(&self.journal(), &journal);
         }
-        // A list that the new version has already changed over is put back as it was.
+        if self.list_back(&journal).is_ok() {
+            self.is_back(&journal);
+        }
+        true
+    }
+
+    fn list_is_newer(&self) -> bool {
         let schema = |file: &Path| state::read::<serde_json::Value>(file).map(|v| v["schema"].clone());
-        let saved = self.saved_list();
-        if schema(&saved).is_some_and(|s| Some(s) != schema(&self.list)) {
-            let _ = fs::copy(&self.list, self.folder.join("profiles-of-the-new-version.json"));
-            let _ = fs::copy(&saved, &self.list);
+        schema(&self.saved_list()).is_some_and(|s| Some(s) != schema(&self.list))
+    }
+
+    /// A list that the new version has already changed over is put back as it was. First the newer one
+    /// is kept, and only when that is certain the older one takes its place.
+    fn list_back(&self, journal: &Journal) -> std::io::Result<()> {
+        let lock = store::open_lock(&self.list_lock).map_err(std::io::Error::other)?;
+        lock.lock()?;
+        if !self.list_is_newer() {
+            return Ok(());
         }
-        self.remember(|m| {
+        let old = fs::read(self.saved_list())?;
+        match fs::read(&self.list) {
+            Ok(new) => self.keep_list(journal, &new, &old)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        state::put(&self.list, &old)
+    }
+
+    /// A folder for each time, so what was kept before is never written over. The newest ten stay.
+    fn keep_list(&self, journal: &Journal, new: &[u8], old: &[u8]) -> std::io::Result<()> {
+        let all = self.folder.join("taken-back");
+        let place = all.join(format!("{:012}-{}", state::now(), paths::new_token()));
+        fs::create_dir_all(&place)?;
+        let (list, print) = (place.join("profiles.json"), |bytes: &[u8]| keys::text(&Sha256::digest(bytes)));
+        state::put(&list, new)?;
+        if fs::read(&list)? != new {
+            return Err(std::io::Error::other("The list could not be kept."));
+        }
+        let about = serde_json::json!({
+            "taken_back": journal.to, "brought_back": journal.from,
+            "list_of_the_newer": print(new), "list_of_the_older": print(old),
+        });
+        state::write(&place.join("about.json"), &about)?;
+        let mut kept: Vec<PathBuf> = fs::read_dir(&all)?.flatten().map(|e| e.path()).collect();
+        kept.sort();
+        for old in kept.iter().rev().skip(KEPT) {
+            let _ = paths::remove_tree(old);
+        }
+        Ok(())
+    }
+
+    fn is_back(&self, journal: &Journal) {
+        let _ = self.remember(|m| {
             m.ready = None;
             // Not offered by itself again. Asking for it still shows it.
             m.skipped = Some(journal.to.clone());
@@ -288,13 +379,19 @@ impl Updater {
         self.clear(None);
         // The one that failed lies now where the one from before was.
         install::tidy(journal);
-        true
     }
 
     /// Before anything else at every start: a new version that never got to its window is given up
     /// after a few tries.
     pub fn begin(&self) -> Begin {
-        let Some(mut journal) = state::read::<Journal>(&self.journal()) else {
+        let found = state::look::<Journal>(&self.journal());
+        let Found::Whole(mut journal) = found else {
+            // One that cannot be read says nothing any more, and would stop every update from now on.
+            // This program runs, so it is the one that counts.
+            if found == Found::Damaged && !self.is_busy() {
+                let aside = self.folder.join(format!("journal-damaged-{}.json", paths::new_token()));
+                let _ = fs::rename(self.journal(), aside);
+            }
             // Windows cannot delete a program that still runs, so that was left for now.
             if let Ok(Place::Windows { folder, .. }) = &self.place {
                 runapart_core::program::tidy(folder);
@@ -304,24 +401,37 @@ impl Updater {
         if journal.to != self.me {
             // The power went before the exchange, or this is the one from before. Unless another
             // RunApart is in the middle of it right now.
-            if store::open_lock(&self.lock).is_ok_and(|lock| lock.try_lock().is_ok()) {
-                install::tidy(&journal);
-                let _ = fs::remove_file(self.journal());
+            if !self.is_busy() {
+                if journal.from == self.me && (journal.back || self.list_is_newer()) {
+                    // The program came back, and its list could not.
+                    self.go_back(Journal { back: true, ..journal });
+                } else {
+                    install::tidy(&journal);
+                    let _ = fs::remove_file(self.journal());
+                }
             }
             return Begin::Usual;
         }
-        if journal.starts >= TRIES && self.go_back(&journal) {
-            return Begin::Start(journal.place.program());
+        if journal.starts >= TRIES {
+            let program = journal.place.program();
+            if self.go_back(journal.clone()) {
+                return Begin::Start(program);
+            }
         }
         journal.starts += 1;
         let _ = state::write(&self.journal(), &journal);
         Begin::Usual
     }
 
+    /// Whether another RunApart is in the middle of a change right now.
+    fn is_busy(&self) -> bool {
+        !store::open_lock(&self.lock).is_ok_and(|lock| lock.try_lock().is_ok())
+    }
+
     /// The window is there: the new version stays, and the one from before goes.
     pub fn arrived(&self) {
         let Some(journal) = state::read::<Journal>(&self.journal()).filter(|j| j.to == self.me) else { return };
-        self.remember(|m| {
+        let _ = self.remember(|m| {
             (m.ready, m.later) = (None, None);
             m.outcome = Some(Outcome::Updated { from: journal.from.clone() });
         });
@@ -334,7 +444,7 @@ impl Updater {
     /// Something to tell the person once.
     pub fn outcome(&self) -> Option<Outcome> {
         let outcome = self.memory().outcome?;
-        self.remember(|m| m.outcome = None);
+        let _ = self.remember(|m| m.outcome = None);
         Some(outcome)
     }
 }

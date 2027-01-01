@@ -12,7 +12,7 @@ use std::time::Duration;
 use eframe::egui::Context;
 use runapart_core::adapter::{self, Adapter};
 use runapart_core::added::Added;
-use runapart_core::engine::{Closed, Draft, Engine, Installed, Look, Opened, Way, memory_is_short};
+use runapart_core::engine::{Closed, Draft, Engine, Installed, Look, Opened, Seen, Way, memory_is_short};
 use runapart_core::handover::{Link, Receivers};
 use runapart_core::icon_file::{self, Picture};
 use runapart_core::model::{Metadata, Profile, Settings, SignIn};
@@ -407,9 +407,9 @@ impl Jobs {
         });
     }
 
-    pub fn sign_in(&self, op: u64, id: Uuid, answer: SignIn) {
+    pub fn sign_in(&self, op: u64, id: Uuid, answer: SignIn, seen: Seen) {
         self.run(op, move |engine, reply| {
-            let result = engine.set_sign_in(id, answer);
+            let result = engine.set_sign_in(id, answer, &seen);
             reply.loaded(engine);
             reply.tell(Event::SignInSaved(id, result));
         });
@@ -440,9 +440,9 @@ impl Jobs {
         });
     }
 
-    pub fn settings(&self, op: u64, settings: Settings) {
+    pub fn settings(&self, op: u64, before: Settings, after: Settings) {
         self.run(op, move |engine, reply| {
-            let result = engine.update_settings(settings);
+            let result = engine.change_settings(&before, &after);
             // First, so the list that follows is no longer overruled by what was asked for.
             reply.tell(Event::SettingsSaved(result));
             reply.loaded(engine);

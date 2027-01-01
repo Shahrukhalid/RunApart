@@ -1,5 +1,31 @@
 # Changes
 
+## 0.8.3
+
+Safer, after an outside audit of 0.8.1. Each point has a test.
+
+If a new version does not start:
+
+- Your list of profiles is kept safely before the older one takes its place, each time in a folder of its own. If that does not work, nothing is replaced and the next start tries again
+
+New versions:
+
+- What you switched off stays off, also with two RunApart windows open or after a damaged settings file
+- A choice that could not be saved is not shown as saved
+- **Check for updates** always asks. Skipping one version no longer hides the ones after it
+- A download that is gone is no longer called ready
+
+Accounts:
+
+- You can say that an account is right only while its window is open. An answer that comes too late no longer covers a newer "Wrong account", or a profile that was emptied meanwhile
+- Profiles that were last checked by a version before 0.4 are looked at once more
+
+Also:
+
+- Changing the theme no longer undoes a setting that you changed in another window
+- New copies that wait for their turn keep their places while their app is missing
+- On a Mac, an app that you removed is gone from the list at once
+
 ## 0.8.2
 
 **A copy that you quit is shown as closed at once.** Before, it could say "Not sure" for a while, because some apps leave small helpers running for a moment. It can also be opened again right away. Its login stays.

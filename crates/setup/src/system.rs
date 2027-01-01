@@ -144,7 +144,7 @@ fn link(place: &Path, program: &Path) -> Result<()> {
     if links_to(place, program) {
         return Ok(());
     }
-    platform::write_link(place, program, "", "Several copies of one app, each with its own login", None)
+    platform::write_link(place, program, "", "Several copies of one app, each with its own data folder", None)
         .map_err(|e| e.to_string())
 }
 

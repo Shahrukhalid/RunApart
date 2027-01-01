@@ -45,6 +45,21 @@ pub struct Engine {
     trial: Trial,
 }
 
+/// What was on the screen when the person answered about the account of a copy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub dir: String,
+    pub last_opened: Option<i64>,
+    /// What was known to be said about it before.
+    pub answers: Vec<SignIn>,
+}
+
+impl Seen {
+    pub fn of(profile: &Profile) -> Self {
+        Self { dir: profile.dir.clone(), last_opened: profile.last_opened, answers: vec![profile.sign_in] }
+    }
+}
+
 type Makers = HashMap<PathBuf, (Option<SystemTime>, Option<String>)>;
 
 /// In the folder of a copy that a browser shows: which browser made it. Another one could not read
@@ -240,9 +255,10 @@ impl Engine {
         self.store.read()
     }
 
-    pub fn update_settings(&self, settings: Settings) -> Result<()> {
+    /// Saves only what the person changed. Another window may have changed something else since.
+    pub fn change_settings(&self, before: &Settings, after: &Settings) -> Result<()> {
         self.store.update(|m| {
-            m.settings = settings;
+            m.settings.take_changes(before, after);
             Ok(())
         })
     }
@@ -818,8 +834,19 @@ impl Engine {
         Err(Error::launch(format!("{} is still running. The system did not end it.", profile.label)))
     }
 
-    pub fn set_sign_in(&self, id: Uuid, answer: SignIn) -> Result<()> {
-        self.store.update(|m| with(m, id, |p| p.sign_in = answer))
+    /// What the person said about an account. It only counts for the folder they looked at. And
+    /// "this is right" only counts if the copy was not opened again since, and if they knew of every
+    /// doubt that is saved by now, perhaps from another window.
+    pub fn set_sign_in(&self, id: Uuid, answer: SignIn, seen: &Seen) -> Result<()> {
+        self.store.update(|m| {
+            let now = m.profile(id).ok_or_else(missing)?;
+            let same = now.dir == seen.dir;
+            let fits = now.last_opened == seen.last_opened && seen.answers.contains(&now.sign_in);
+            if !same || (answer == SignIn::Confirmed && !fits) {
+                return Err(Error::Outdated);
+            }
+            with(m, id, |p| p.sign_in = answer)
+        })
     }
 
     // ---- Putting away and removing ------------------------------------------------------------

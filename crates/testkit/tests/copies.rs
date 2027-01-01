@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use runapart_core::engine::{Closed, Draft, Opened};
+use runapart_core::engine::{Closed, Draft, Opened, Seen};
 use runapart_core::handover::{Link, Receivers};
 use runapart_core::model::{AppIdentity, Packaging, Profile, Separation, SignIn, Why};
 use runapart_core::paths::DataRoot;
@@ -54,6 +54,12 @@ fn desk(mode: &str) -> Desk {
     let data = DataRoot::open(tmp.path().join("RunApart data ü")).unwrap();
     let engine = Engine::new(data).with_stand_in(APP, app.clone()).with_stand_in(OTHER, other.clone());
     Desk { engine, app, other, normal: home.join("normal"), _tmp: tmp }
+}
+
+/// What the person says after looking at the copy as it is now.
+fn say(engine: &Engine, copy: &Profile, answer: SignIn) {
+    let seen = Seen::of(engine.metadata().unwrap().any(copy.id).unwrap());
+    engine.set_sign_in(copy.id, answer, &seen).unwrap();
 }
 
 impl Desk {
@@ -248,7 +254,7 @@ fn old_files_do_not_count_as_a_check() {
     assert_eq!(seen("1.1"), Separation::NeedsReview, "after an update it has to be seen again");
     assert_eq!(desk.saved(&account).separation(revision + 1, Some(&build("1.0"))), Separation::NeedsReview);
     assert!(!desk.saved(&account).may_open_with_others(), "nobody has confirmed the account");
-    desk.engine.set_sign_in(account.id, SignIn::Confirmed).unwrap();
+    say(&desk.engine, &account, SignIn::Confirmed);
     assert!(desk.saved(&account).may_open_with_others());
 
     desk.close(&account);
@@ -358,7 +364,7 @@ fn a_missing_folder_is_never_replaced_by_an_empty_one() {
     let desk = desk("honest");
     let account = desk.add();
     desk.engine.open(account.id).unwrap();
-    desk.engine.set_sign_in(account.id, SignIn::Confirmed).unwrap();
+    say(&desk.engine, &account, SignIn::Confirmed);
     desk.close(&account);
     let folder = desk.dir(&account);
     std::fs::rename(&folder, folder.with_file_name("elsewhere")).unwrap();
@@ -475,7 +481,7 @@ fn a_link_reaches_exactly_the_chosen_copy() {
     for account in &accounts[..2] {
         assert!(matches!(desk.engine.open(account.id).unwrap(), Opened::Started(_)));
     }
-    desk.engine.set_sign_in(accounts[1].id, SignIn::Confirmed).unwrap();
+    say(&desk.engine, &accounts[1], SignIn::Confirmed);
     // The one that still waits for its sign-in comes first. The closed one is no choice at all.
     let copies = vec![accounts[0].id, accounts[1].id];
     assert_eq!(desk.engine.receivers(&link).unwrap().copies, copies);
@@ -684,15 +690,15 @@ fn what_changed_since_the_click_counts() {
         other => panic!("{why}: {other:?}"),
     };
     skipped("not confirmed");
-    desk.engine.set_sign_in(copy.id, SignIn::Confirmed).unwrap();
+    say(&desk.engine, &copy, SignIn::Confirmed);
     skipped("never seen");
     desk.engine.open(copy.id).unwrap();
     desk.close(&copy);
     assert!(matches!(desk.engine.open_as(copy.id, Way::Together).unwrap(), Opened::Started(_)));
     desk.close(&copy);
-    desk.engine.set_sign_in(copy.id, SignIn::WrongWindow).unwrap();
+    say(&desk.engine, &copy, SignIn::WrongWindow);
     skipped("wrong account");
-    desk.engine.set_sign_in(copy.id, SignIn::Confirmed).unwrap();
+    say(&desk.engine, &copy, SignIn::Confirmed);
     // The app was updated in between, or replaced by one from somebody else or at another place.
     for other in [
         AppIdentity { signer: Some("Somebody else".into()), ..desk.app.clone() },
@@ -709,14 +715,14 @@ fn what_changed_since_the_click_counts() {
     let second = desk.add();
     engine.open(second.id).unwrap();
     desk.close(&second);
-    engine.set_sign_in(second.id, SignIn::Confirmed).unwrap();
+    say(&engine, &second, SignIn::Confirmed);
     assert!(matches!(engine.open_as(copy.id, Way::Together), Err(Error::Skipped(_))));
     // By itself it opens. Its account may be another one now, so the person looks at it once more.
     engine.open(copy.id).unwrap();
     desk.close(&copy);
     assert_eq!(desk.saved(&copy).sign_in, SignIn::LookAgain);
     assert!(matches!(engine.open_as(copy.id, Way::Together), Err(Error::Skipped(_))));
-    engine.set_sign_in(copy.id, SignIn::Confirmed).unwrap();
+    say(&engine, &copy, SignIn::Confirmed);
     engine.open_as(copy.id, Way::Together).unwrap();
     engine.put_away(copy.id).unwrap_err();
     desk.close(&copy);

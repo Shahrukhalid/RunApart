@@ -210,7 +210,7 @@ impl App {
                 ));
             } else {
                 items.push((
-                    true,
+                    self.is_open(id),
                     ph::USER_CHECK,
                     "Account is right",
                     false,
