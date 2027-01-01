@@ -1,5 +1,11 @@
 # Changes
 
+## 0.8.1
+
+**Faster on a Mac.** RunApart now looks through your Applications folders once for all apps. Before, it did so again for every app that you do not have, which could take seconds.
+
+Everything else is as in 0.8.0. Your profiles and logins stay as they are.
+
 ## 0.8.0
 
 **Only desktop apps.** RunApart no longer opens websites in a browser window. Every app in the list is now the official desktop app of its maker.
