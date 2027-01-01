@@ -89,7 +89,7 @@ enum Signature {
     Developer(String),
 }
 
-/// The key for Apple's check. See docs/SIGNING.md.
+/// The key for Apple's check.
 struct Notary([String; 6]);
 
 fn macos(trial: bool) -> Result<()> {

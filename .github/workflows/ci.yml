@@ -33,7 +33,7 @@ jobs:
       - id: version
         env:
           GH_TOKEN: ${{ github.token }}
-          # Without the trial nothing is released. Certificates can come later. See docs/RELEASING.md.
+          # Without the trial nothing is released. Certificates can come later.
           CAN_SIGN_MAC: ${{ secrets.MACOS_CERTIFICATE != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
           CAN_NOTARIZE: ${{ secrets.NOTARY_KEY != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER != '' }}
           TRIED_VERSION: ${{ vars.TRIED_VERSION }}
@@ -97,7 +97,7 @@ jobs:
       RUSTFLAGS: ""
       # Only a program with a channel ever looks for updates of itself.
       RUNAPART_CHANNEL: ${{ needs.version.outputs.new == 'yes' && 'stable' || '' }}
-      # Signed only for a new version, and only once the certificates are there. See docs/SIGNING.md.
+      # Signed only for a new version, and only once the certificates are there.
       SIGN_MAC: ${{ needs.version.outputs.new == 'yes' && secrets.MACOS_CERTIFICATE != '' }}
       SIGN_WINDOWS: ${{ needs.version.outputs.new == 'yes' && vars.SIGNPATH_SIGNING_POLICY == 'release-signing' }}
     steps:

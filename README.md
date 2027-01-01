@@ -212,7 +212,7 @@ RunApart has no account and sends nothing about you. On the internet it only ask
 
 ## For developers
 
-With a current stable Rust: `cargo run --release -p runapart`. Read [Contributing](CONTRIBUTING.md), [How it is built](docs/ARCHITECTURE.md), [Testing](docs/TESTING.md), [Design](docs/DESIGN.md) and [what comes next](NEXT.md). [Audit resolution](docs/AUDIT-RESOLUTION.md) shows what an outside review of 0.3.0 found and what was done.
+With a current stable Rust: `cargo run --release -p runapart`. Read [Contributing](CONTRIBUTING.md), [How it is built](docs/ARCHITECTURE.md), [Testing](docs/TESTING.md) and [Design](docs/DESIGN.md).
 
 ## Licence
 

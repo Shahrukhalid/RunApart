@@ -23,6 +23,19 @@ Pictures of every screen, with made-up data:
 RUNAPART_PICTURES=/tmp/screens cargo test -p runapart --test screens
 ```
 
+## Add an app
+
+1. Look for the **official desktop app** on its maker's own site. A website alone is not enough.
+2. Try it on a throwaway computer with nobody signed in: two copies beside the normal app, each opened, closed and opened again. First with `--user-data-dir`. If it ignores that, with a home folder of its own (`own_home`), and if it still uses one fixed folder, with `fixed_folder`.
+3. Look at where the login goes. If it is in the system's password store under one name for all, the app cannot be offered.
+4. Add the entry to `ADAPTERS` in `crates/core/src/adapter.rs`: who made the app (bundle identifier and developer team on macOS, file name and signing organisation on Windows), how a copy gets its own folder and which files prove that it uses it (`proof`), what to know when signing in, and what the copies still share. Leave out a system where it was not tried.
+5. Add the app's sign-in links to `packaging/macos/Info.plist`.
+6. Write what happened in [Compatibility](docs/COMPATIBILITY.md), also when the answer is no, and add the app to the table in the [README](README.md).
+
+Never try an unproven entry with your own signed-in app.
+
+## Packages and pictures
+
 Packages, each on its own system, and a trial of them:
 
 ```bash
@@ -38,13 +51,3 @@ Moving pictures of the README, after a change in `crates/tools/src/pictures.rs`:
 ```bash
 cargo run -p runapart-tools -- pictures
 ```
-
-## Adding an app
-
-A new app is one entry in `crates/core/src/adapter.rs`, with:
-
-1. who made it: bundle identifier and developer team on macOS, file name and signing organisation on Windows
-2. how a copy gets its own folder, and which files prove that it uses it (`proof`)
-3. what to know when signing in, and what the copies still share
-
-First show on a throwaway computer that two copies run side by side and that the normal folder does not change. Never try an unproven entry with your own signed-in app.
