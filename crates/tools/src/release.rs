@@ -31,7 +31,7 @@ fn is_new() -> Result<()> {
         name => std::env::var(name).is_ok_and(|v| v == "true"),
     });
     if new && !missing.is_empty() {
-        println!("::notice title={tag} is held back::Still missing: {}. See docs/RELEASING.md.", missing.join(", "));
+        println!("::notice title={tag} is held back::Still missing: {}.", missing.join(", "));
     }
     tell("tag", &tag)?;
     tell("new", if new && missing.is_empty() { "yes" } else { "no" })
