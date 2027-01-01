@@ -22,15 +22,19 @@ impl App {
         self.app.as_deref().is_none_or(|chosen| chosen == app)
     }
 
-    /// Something about it waits for the person.
+    /// Something about it waits for the person, if only that its account is not confirmed yet.
     pub(crate) fn needs_attention(&self, p: &Profile) -> bool {
+        let unconfirmed = matches!(self.sign_in_of(p), SignIn::Pending | SignIn::LookAgain) && p.last_opened.is_some();
+        unconfirmed || self.has_trouble(p)
+    }
+
+    /// Something about it is wrong.
+    pub(crate) fn has_trouble(&self, p: &Profile) -> bool {
         let app = self.installed(&p.app).filter(|i| i.problem.is_none());
         let failed = app.is_some_and(|a| p.separation(a.adapter.revision, Some(&a.build)) == Separation::Failed);
-        let unconfirmed = matches!(self.sign_in_of(p), SignIn::Pending | SignIn::LookAgain) && p.last_opened.is_some();
         self.problems.contains_key(&p.id)
             || self.sign_in_of(p) == SignIn::WrongWindow
             || failed
-            || unconfirmed
             || app.is_none()
             || matches!(self.shown(p.id), Shown::Unknown(_))
     }
