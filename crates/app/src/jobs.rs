@@ -155,6 +155,14 @@ impl Reply {
         self.send(at, Event::Loaded(snapshot));
     }
 
+    /// The programs that were open at the last look.
+    fn open_ones(&self) -> Vec<u32> {
+        let told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(Ok(look)) = &told.1 else { return Vec::new() };
+        let pid = |state: &RunState| if let RunState::Running(pid) = state { Some(*pid) } else { None };
+        look.copies.values().chain(look.originals.values()).filter_map(pid).collect()
+    }
+
     /// One look at the running programs, for everything that wants to know. The window only hears
     /// of it, and only draws again, when something is different.
     pub fn look(&self, engine: &Engine) {
@@ -224,7 +232,8 @@ impl Jobs {
         });
     }
 
-    /// Watches what is open. Slower while the window is in the background.
+    /// Watches what is open. Slower while the window is in the background, but the end of a copy is
+    /// noticed within a second.
     pub fn watch(&self) {
         self.run(0, |engine, reply| {
             loop {
@@ -232,7 +241,7 @@ impl Jobs {
                 // An app that was started meanwhile has taken its links back.
                 let _ = engine.tend_links();
                 let focused = reply.ctx.input(|i| i.focused);
-                std::thread::sleep(Duration::from_secs(if focused { 3 } else { 12 }));
+                engine.wait_for_an_end(&reply.open_ones(), Duration::from_secs(if focused { 3 } else { 12 }));
             }
         });
     }
