@@ -277,6 +277,23 @@ fn picture(h: &mut Harness<'static, App>, name: &str) {
     }
 }
 
+/// Closed in its own window before anybody signed in: closed, without a dot that looks like running.
+#[test]
+fn a_closed_copy_does_not_look_open_on_the_home_screen() {
+    let mut list = accounts();
+    list[3].sign_in = SignIn::Pending;
+    list[3].last_opened = Some(1);
+    let mut h = harness(App::preview(snapshot(list), states(&[1, 3, 4], 5), &["claude-desktop"]), TALL);
+    act(&mut h, Action::ShowSection(Section::Home));
+    picture(&mut h, "home-open");
+    tell(&mut h, Event::States(Ok(states(&[1, 3], 5))));
+    picture(&mut h, "home-closed");
+    assert!(!h.state().warns_about(id(4)));
+    // It is still in the list of what waits for the person.
+    act(&mut h, Action::ShowSection(Section::Attention));
+    assert!(has(&h, "Not signed in"));
+}
+
 #[test]
 fn one_click_on_an_app_opens_a_new_copy() {
     let mut h = harness(App::preview(snapshot(vec![]), HashMap::new(), &[]), TALL);

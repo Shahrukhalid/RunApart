@@ -417,6 +417,10 @@ impl App {
         &self.sent
     }
     #[doc(hidden)]
+    pub fn warns_about(&self, id: Uuid) -> bool {
+        self.snap.iter().flat_map(|s| &s.metadata.profiles).any(|p| p.id == id && self.has_trouble(p))
+    }
+    #[doc(hidden)]
     pub fn act(&mut self, action: Action) {
         self.actions.push_back(action);
     }

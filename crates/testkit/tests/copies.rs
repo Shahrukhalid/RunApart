@@ -292,6 +292,36 @@ fn closing_never_ends_a_program_by_force() {
     assert_eq!((desk.pid(&account), desk.running()), (None, 0));
 }
 
+/// Seen with ChatGPT on a Mac: parts of it go on for a while, or for good, after it was closed.
+#[test]
+fn a_copy_is_closed_at_once_although_a_helper_goes_on() {
+    let desk = desk("honest");
+    let account = desk.add();
+    desk.engine.open(account.id).unwrap();
+    let pid = desk.pid(&account).unwrap();
+    // It lies somewhere else and only names the folder, so it might be anything.
+    let tool = install(&desk._tmp.path().join("tools"), "stubborn");
+    let place = format!("--database={}", desk.dir(&account).join("d/Crashpad").display());
+    let mut helper = std::process::Command::new(&tool.executable).arg(place).spawn().unwrap();
+    assert_eq!(desk.pid(&account), Some(pid), "beside the open copy it changes nothing");
+
+    std::thread::scope(|all| {
+        let noticed = all.spawn(|| desk.engine.wait_for_an_end(&[pid], Duration::from_secs(30)));
+        desk.close(&account);
+        assert!(noticed.join().unwrap());
+    });
+    assert_eq!(desk.engine.states().unwrap()[&account.id], RunState::Stopped);
+    let login = std::fs::read(desk.dir(&account).join("h/auth.json")).unwrap();
+    // Its folder is not touched while something may still use it.
+    assert!(matches!(desk.engine.remove(account.id, true), Err(Error::Blocked(_))));
+
+    assert!(matches!(desk.engine.open(account.id).unwrap(), Opened::Started(new) if new != pid));
+    assert_eq!(std::fs::read(desk.dir(&account).join("h/auth.json")).unwrap(), login, "still signed in");
+    desk.close(&account);
+    helper.kill().unwrap();
+    helper.wait().unwrap();
+}
+
 #[test]
 fn a_program_that_ended_by_itself_is_simply_closed() {
     let desk = desk("honest");

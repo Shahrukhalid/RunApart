@@ -26,6 +26,8 @@ use crate::text::{clean_label, same_label};
 const SETTLE: Duration = Duration::from_secs(3);
 /// How long helpers of a closed copy may take to go away.
 const PATIENCE: Duration = Duration::from_secs(12);
+/// The same before the copy is only opened again. That does no harm to a helper.
+const MOMENT: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug)]
 pub struct Engine {
@@ -464,7 +466,7 @@ impl Engine {
     pub fn look(&self) -> Result<Look> {
         let metadata = self.metadata()?;
         let table = self.table(&metadata.profiles)?;
-        let copies = metadata.profiles.iter().map(|p| (p.id, self.state_in(&table, p))).collect();
+        let copies = metadata.profiles.iter().map(|p| (p.id, self.seen_in(&table, p))).collect();
         let original = |adapter: &'static Adapter| {
             // A service has no normal app, only the person's own browser.
             let app = self.places(adapter).into_iter().next().filter(|_| adapter.web.is_none())?;
@@ -528,6 +530,28 @@ impl Engine {
         state
     }
 
+    /// The same for the eyes: a copy whose app is gone is closed at once, whatever its helpers still
+    /// do. Before something happens to its folder, they are waited for.
+    fn seen_in(&self, table: &Table, profile: &Profile) -> RunState {
+        match self.state_in(table, profile) {
+            RunState::Unknown(_) if self.app_is_gone(table, profile) => RunState::Stopped,
+            state => state,
+        }
+    }
+
+    fn app_is_gone(&self, table: &Table, profile: &Profile) -> bool {
+        let launch = self.launch_of(profile);
+        self.data()
+            .profile_dir(&profile.dir)
+            .is_ok_and(|dir| table.app_is_gone(&dir.join("d"), launch.as_ref().map(|l| &l.record)))
+    }
+
+    /// Waits until one of these programs ends, at most this long, so that it is seen at once when
+    /// the person closes a copy in its own window.
+    pub fn wait_for_an_end(&self, pids: &[u32], limit: Duration) -> bool {
+        process::wait_for_an_end(pids, limit)
+    }
+
     fn left_behind(&self, table: &Table, profile: &Profile) -> Vec<process::Proc> {
         let Ok(folder) = self.data().profile_dir(&profile.dir) else { return Vec::new() };
         let launch = self.launch_of(profile);
@@ -558,6 +582,23 @@ impl Engine {
                 return Ok(state);
             }
             std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+
+    /// Before a copy is opened. Helpers that stay are no reason to keep it closed.
+    fn state_for_opening(&self, profile: &Profile) -> Result<RunState> {
+        let begin = Instant::now();
+        loop {
+            let table = self.table([profile])?;
+            let state = self.state_in(&table, profile);
+            if !matches!(state, RunState::Unknown(_)) {
+                return Ok(state);
+            }
+            let gone = self.app_is_gone(&table, profile);
+            if begin.elapsed() > if gone { MOMENT } else { PATIENCE } {
+                return Ok(if gone { RunState::Stopped } else { state });
+            }
+            std::thread::sleep(Duration::from_millis(300));
         }
     }
 
@@ -660,7 +701,7 @@ impl Engine {
             return Err(Error::blocked(format!("{} is put away. Restore it first.", profile.label)));
         }
         let adapter = known(&profile.app)?;
-        let state = self.settled_state(&profile)?;
+        let state = self.state_for_opening(&profile)?;
         if let RunState::Unknown(why) = state {
             return Err(Error::blocked(why));
         }
