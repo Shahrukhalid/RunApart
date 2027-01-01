@@ -1,10 +1,13 @@
 name: Checks
 
 # A branch is checked through its pull request, `main` after the merge. Never the same commit twice.
+# Text alone does not change the app, so it starts nothing. A new version always changes Cargo.toml.
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**", ".github/ISSUE_TEMPLATE/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", ".github/ISSUE_TEMPLATE/**"]
 
 concurrency:
   group: checks-${{ github.ref }}
