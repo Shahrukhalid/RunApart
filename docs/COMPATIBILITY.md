@@ -8,7 +8,7 @@ What is known about each app, and how. Three things are kept apart everywhere, a
 | **Own folder** | That process wrote to the folders it was given, in this start | RunApart sees it, at every start |
 | **Own account** | The window shows the account you expect | Only you can see it. RunApart asks and remembers your answer |
 
-"Own account" was seen with real accounts for **Claude and ChatGPT**, by the developer on 31 December 2026. For all other apps it was not tried. That is the first point in [NEXT.md](../NEXT.md).
+"Own account" was seen with real accounts for **Claude and ChatGPT**, by the developer on 31 December 2026. For all other apps it was not tried.
 
 ## Tried with the real apps
 
