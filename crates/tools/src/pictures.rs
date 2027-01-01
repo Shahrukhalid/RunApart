@@ -26,7 +26,7 @@ pub fn draw() -> Result<()> {
         hero(&fonts, narrow, &DAY).save(out, &format!("hero{end}"))?;
         hero(&fonts, narrow, &NIGHTFALL).save(out, &format!("hero-dark{end}"))?;
         steps(&fonts, narrow).save(out, &format!("how-it-works{end}"))?;
-        folders(&fonts, narrow).save(out, &format!("own-folders{end}"))?;
+        shortcut(&fonts, narrow).save(out, &format!("shortcut{end}"))?;
     }
     logo(out)?;
     println!("Drawn into {}.", out.display());
@@ -130,10 +130,6 @@ fn tick(x: f64, y: f64, size: f64, color: &str) -> String {
         WHITE,
         line
     )
-}
-
-fn hline(x: f64, y: f64, w: f64) -> String {
-    format!(r#"<path d="M{} {}H{}" stroke="{LINE}" stroke-width="2"/>"#, G(x), G(y), G(x + w))
 }
 
 // ---- 1. Everything opens, RunApart closes, and what it opened stays -----------------------------------
@@ -454,6 +450,22 @@ fn logo(folder: &Path) -> Result<()> {
     Ok(std::fs::write(folder.join("logo.svg"), ICON.trim_end().to_owned() + "\n")?)
 }
 
+/// A number with its words. The ring around it fills when the story gets there.
+fn numbered(art: &mut Art, narrow: bool, n: usize, (x, y): Point, begin: f64, (head, line): (&str, &str)) {
+    let (cx, cy, all) = (x + 24.0, y + 24.0, art.seconds);
+    let circle = |r: &str| format!(r#"<circle cx="{}" cy="{}" {r}/>"#, G(cx), G(cy));
+    art.add(circle(r##"r="22" fill="none" stroke="#4A4F5C" stroke-width="4""##));
+    let shown = |soon| [(0.0, 0.0), (begin, 0.0), (begin + soon, 1.0), (all - 0.7, 1.0), (all - 0.4, 0.0), (all, 0.0)];
+    let part = art.moving(circle(&format!(r#"r="24" fill="{WHITE}""#)), scale(&shown(0.35)), SPRING, Some((cx, cy)));
+    art.add(part);
+    let number = art.text((cx, y + 33.0), &n.to_string(), 26.0, NIGHT, Wide, Middle);
+    let part = art.moving(number, opacity(&shown(0.2)), EASE, None);
+    art.add(part);
+    let (big, small, under) = if narrow { (27.0, 23.0, 53.0) } else { (20.5, 18.5, 48.0) };
+    art.say(x + 62.0, y + 22.0, head, big, WHITE, Wide);
+    art.say(x + 62.0, y + under, line, small, "#D5D8E6", Text);
+}
+
 // ---- 2. Choose, sign in once, open again ----------------------------------------------------------------
 
 fn steps(fonts: &Fonts, narrow: bool) -> Art<'_> {
@@ -475,20 +487,7 @@ fn steps(fonts: &Fonts, narrow: bool) -> Art<'_> {
     let places = [0.0, 1.0, 2.0].map(|i| if narrow { (44.0, 44.0 + i * 452.0) } else { (48.0 + i * 380.0, 52.0) });
     for (i, ((x, y), (head, line))) in places.into_iter().zip(heads).enumerate() {
         let begin = [0.3, 3.0, 8.2][i];
-        // A ring around the number shows where the story is.
-        let (cx, cy) = (x + 24.0, y + 24.0);
-        let circle = |r: &str| format!(r#"<circle cx="{}" cy="{}" {r}/>"#, G(cx), G(cy));
-        art.add(circle(r##"r="22" fill="none" stroke="#4A4F5C" stroke-width="4""##));
-        let grows = scale(&[(0.0, 0.0), (begin, 0.0), (begin + 0.35, 1.0), (12.3, 1.0), (12.6, 0.0), (13.0, 0.0)]);
-        let part = art.moving(circle(&format!(r#"r="24" fill="{WHITE}""#)), grows, SPRING, Some((cx, cy)));
-        art.add(part);
-        let number = art.text((cx, y + 33.0), &(i + 1).to_string(), 26.0, NIGHT, Wide, Middle);
-        let shows = opacity(&[(0.0, 0.0), (begin, 0.0), (begin + 0.2, 1.0), (12.3, 1.0), (12.6, 0.0), (13.0, 0.0)]);
-        let part = art.moving(number, shows, EASE, None);
-        art.add(part);
-        let (big, small, under) = if narrow { (27.0, 23.0, 53.0) } else { (20.5, 18.5, 48.0) };
-        art.say(x + 62.0, y + 22.0, head, big, WHITE, Wide);
-        art.say(x + 62.0, y + under, line, small, "#D5D8E6", Text);
+        numbered(&mut art, narrow, i + 1, (x, y), begin, (head, line));
         art.add(rect(x, y + 84.0, w, tall, 24.0, WHITE, None));
     }
 
@@ -600,113 +599,126 @@ fn steps(fonts: &Fonts, narrow: bool) -> Art<'_> {
     art
 }
 
-// ---- 3. One folder for each copy --------------------------------------------------------------------------
+// ---- 3. A copy from the desktop, without RunApart -----------------------------------------------------------
 
-fn folders(fonts: &Fonts, narrow: bool) -> Art<'_> {
+fn shortcut(fonts: &Fonts, narrow: bool) -> Art<'_> {
+    use egui_phosphor::regular as ph;
+    let size = if narrow { (640.0, 1040.0) } else { (1200.0, 492.0) };
     let mut art = Art::new(
         fonts,
-        if narrow { (640.0, 1190.0) } else { (1200.0, 660.0) },
+        size,
         "none",
-        "Every copy has its own folder for its login, chats and settings. Removing one copy leaves the others as they are.",
-        13.0,
-        6.4,
+        "A shortcut for a copy. Choose Create shortcut in its menu with the three dots. Then double-click the new icon on the desktop: the copy opens, and RunApart does not have to be open.",
+        12.0,
+        9.0,
     );
-    sky(&mut art, &DAY, if narrow { (640.0, 1190.0) } else { (1200.0, 660.0) });
-    let (places, w): ([Point; 4], f64);
-    if narrow {
-        art.say(44.0, 92.0, "Every copy has", 46.0, INK, Wide);
-        art.say(44.0, 150.0, "its own folder.", 46.0, INK, Wide);
-        (places, w) = ([(44.0, 196.0), (336.0, 196.0), (44.0, 664.0), (336.0, 664.0)], 260.0);
+    sky(&mut art, &NIGHTFALL, size);
+    let (dots, choose, made, twice, opens) = (1.3, 3.0, 3.5, [5.5, 5.75], 6.0);
+    let back = art.end();
+    let (one, two, w, wide, tall) = if narrow {
+        ((44.0, 44.0), (44.0, 520.0), 552.0, 552.0, 348.0)
     } else {
-        art.say(56.0, 100.0, "Every copy has its own folder.", 46.0, INK, Wide);
-        (places, w) = ([0.0, 1.0, 2.0, 3.0].map(|i| (56.0 + i * 278.0, 148.0)), 254.0);
-    }
-    let looks = [
-        ("Your normal Claude", "", "#56657A"),
-        ("Claude 2", "2", COPIES[0]),
-        ("Claude 3", "3", COPIES[1]),
-        ("Claude 4", "4", COPIES[2]),
-    ];
-    let (gone, back) = (7.6, 11.8);
-    const FALL: &str = "cubic-bezier(.5,0,.8,.6)";
-    for (i, ((x, y), (name, number, color))) in places.into_iter().zip(looks).enumerate() {
-        let mut parts = rect(x, y, w, 118.0, 18.0, WHITE, None) + &hline(x, y + 46.0, w);
-        if number.is_empty() {
-            parts += &art.text((x + 16.0, y + 30.0), name, 19.0, INK, Bold, Start);
-        } else {
-            parts += &tile(&mut art, x + 12.0, y + 9.0, 28.0, number, color);
-            parts += &art.text((x + 50.0, y + 30.0), name, 19.0, INK, Bold, Start);
-        }
-        let short = [120.0, 90.0, 140.0, 100.0][i];
-        parts += &rect(x + 16.0, y + 62.0, [130.0, 160.0, 110.0, 146.0][i], 14.0, 7.0, LINE, None);
-        parts += &rect(x + w - 16.0 - short, y + 88.0, short, 14.0, 7.0, color, None);
-        // Its own line down, and its own folder.
-        let (cx, down, fy) = (x + w / 2.0, y + 118.0, y + 184.0);
-        parts += &format!(
-            r#"<path d="M{} {}V{}" stroke="{color}" stroke-width="4" stroke-dasharray="2 9" stroke-linecap="round"/>"#,
-            G(cx),
-            G(down),
-            G(fy + 14.0)
-        );
-        parts += &format!(
-            concat!(
-                r#"<path d="M{} {}a12 12 0 0 1 12 -12h70a12 12 0 0 1 9 4l14 16h{}a12 12 0 0 1 12 12v196"#,
-                r#"a14 14 0 0 1 -14 14h-{}a14 14 0 0 1 -14 -14Z" fill="{}"/>"#
-            ),
-            G(x),
-            G(fy + 14.0),
-            G(w - 117.0),
-            G(w - 28.0),
-            color
-        );
-        for (k, what) in ["Login", "Chats", "Settings"].into_iter().enumerate() {
-            let ry = fy + 48.0 + k as f64 * 60.0;
-            let lands = 0.9 + k as f64 * 1.3 + i as f64 * 0.22;
-            parts += &rect(x + 16.0, ry, w - 32.0, 48.0, 10.0, "#FFFFFF2E", None);
-            let row = rect(x + 16.0, ry, w - 32.0, 48.0, 10.0, WHITE, None)
-                + &art.text((x + 34.0, ry + 31.0), what, 20.0, INK, Bold, Start)
-                + &tick(x + w - 42.0, ry + 24.0, 24.0, color);
-            parts += &art.seen(row, lands, 12.3, 0.2, 0.0);
-            // What falls down the line arrives as that row.
-            let fall =
-                |second, seen: u8, by: f64| at(second, format!("opacity:{seen};transform:translateY({}px)", G(by)));
-            let far = fy - down + 8.0;
-            let steps = vec![
-                fall(0.0, 0, 0.0),
-                fall(lands - 0.62, 0, 0.0),
-                fall(lands - 0.55, 1, 0.0),
-                fall(lands - 0.05, 1, far),
-                fall(lands, 0, far),
-                fall(13.0, 0, far),
-            ];
-            let drop = rect(cx - 11.0, down - 8.0, 22.0, 22.0, 6.0, color, None);
-            parts += &art.moving(drop, steps, FALL, None);
-        }
-        if i == 3 {
-            let here = "opacity:1;transform:translateY(0px) rotate(0deg)";
-            let away = "opacity:0;transform:translateY(90px) rotate(5deg)";
-            let steps = vec![
-                at(0.0, here),
-                at(gone, here),
-                at(gone + 0.7, away),
-                at(back, away),
-                at(back + 0.4, here),
-                at(13.0, here),
-            ];
-            parts = art.moving(parts, steps, "cubic-bezier(.5,0,.8,.4)", Some((x + w / 2.0, y + 220.0)));
-        }
-        art.add(parts);
-    }
-    let (x, y) = places[3];
-    let words = art.text((x + w / 2.0, y + 200.0), "Removed.", 24.0, INK, Bold, Middle)
-        + &art.text((x + w / 2.0, y + 232.0), "The others stay.", 22.0, MUTED, Text, Middle);
-    let part = art.seen(words, gone + 0.7, back - 0.2, 0.25, 0.0);
+        ((48.0, 52.0), (428.0, 52.0), 344.0, 724.0, 304.0)
+    };
+    numbered(&mut art, narrow, 1, one, 0.3, ("Create shortcut", "In the menu of a copy."));
+    numbered(&mut art, narrow, 2, two, made, ("Double-click it", "RunApart does not have to be open."));
+    let (name, app, _, color) = PROFILES[0];
+
+    // The copy in RunApart, and its menu.
+    let (x, y) = (one.0, one.1 + 84.0);
+    art.add(rect(x, y, w, 304.0, 24.0, WHITE, None));
+    let (cx, cy, cw) = (x + 24.0, y + 24.0, w - 48.0);
+    art.add(rect(cx, cy, cw, 84.0, 16.0, DAY.card, Some((DAY.rim, 2.0))));
+    let part = tile(&mut art, cx + 18.0, cy + 19.0, 46.0, &name[..1], color);
     art.add(part);
-    let line = "Nothing mixes with another copy or with your normal app.";
-    if narrow {
-        art.say(44.0, 1148.0, line, 20.5, INK, Text)
-    } else {
-        art.say(56.0, 624.0, line, 24.0, INK, Text)
+    art.say(cx + 80.0, cy + 39.0, name, 21.0, INK, Bold);
+    art.say(cx + 80.0, cy + 62.0, app, 17.0, MUTED, Text);
+    let more = (cx + cw - 36.0, cy + 42.0);
+    art.add(rect(more.0 - 20.0, more.1 - 18.0, 40.0, 36.0, 10.0, DAY.button, None));
+    let part = art.icon(more, ph::DOTS_THREE, 26.0, INK);
+    art.add(part);
+    let (mw, row) = (226.0, 42.0);
+    let (mx, my) = (cx + cw - mw, cy + 70.0);
+    let mut menu = format!(r#"<g filter="url(#drop)">{}</g>"#, rect(mx, my, mw, row * 4.0 + 16.0, 14.0, WHITE, None));
+    let lines = [
+        (ph::PENCIL_SIMPLE, "Name and colour"),
+        (ph::ARROW_SQUARE_OUT, "Create shortcut"),
+        (ph::FOLDER_OPEN, "Show folder"),
+        (ph::ARCHIVE, "Put away"),
+    ];
+    for (i, (symbol, words)) in lines.into_iter().enumerate() {
+        let ry = my + 8.0 + i as f64 * row;
+        if i == 1 {
+            let under = rect(mx + 8.0, ry, mw - 16.0, row, 9.0, DAY.chosen, None);
+            menu += &art.blink(under, choose - 0.5, back, false);
+        }
+        menu += &art.icon((mx + 30.0, ry + row / 2.0), symbol, 21.0, INK);
+        menu += &art.text((mx + 52.0, ry + row / 2.0 + 6.5), words, 18.5, INK, Text, Start);
     }
+    let item = (mx + 150.0, my + 8.0 + row * 1.6);
+    let part = art.seen(menu, dots + 0.05, choose + 0.15, 0.15, -6.0);
+    art.add(part);
+    let done = tick(cx + 14.0, cy + 130.0, 26.0, GREEN)
+        + &art.text((cx + 38.0, cy + 136.5), "It is on your desktop.", 18.5, GREEN, Bold, Start);
+    let part = art.seen(done, made, back, 0.25, 8.0);
+    art.add(part);
+
+    // The desktop: the icon, and the window that it opens.
+    let (x, y) = (two.0, two.1 + 84.0);
+    art.defs.push(
+        concat!(
+            r##"<linearGradient id="desk" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#C9D6F5"/>"##,
+            r##"<stop offset="1" stop-color="#E9CFC6"/></linearGradient>"##
+        )
+        .into(),
+    );
+    art.add(rect(x, y, wide, tall, 24.0, "url(#desk)", None));
+    let (ix, iy, side) = (x + if narrow { 24.0 } else { 40.0 }, y + 32.0, 72.0);
+    let middle = (ix + side / 2.0, iy + side / 2.0);
+    let chosen = rect(ix - 10.0, iy - 10.0, side + 20.0, side + 46.0, 14.0, "#FFFFFF8C", None);
+    let part = art.blink(chosen, twice[0], back, false);
+    art.add(part);
+    let icon = rect(ix, iy, side, side, 18.0, WHITE, Some((DAY.rim, 2.0)))
+        + &art.text((middle.0, middle.1 + 13.0), &app[..1], 37.0, INK, Bold, Middle)
+        + &art.text((middle.0, iy + side + 25.0), name, 18.5, INK, Bold, Middle);
+    let grows = |from: f64, small: &str, all: f64| {
+        let small = format!("opacity:0;transform:scale({small})");
+        let full = "opacity:1;transform:scale(1)";
+        vec![
+            at(0.0, small.clone()),
+            at(from, small.clone()),
+            at(from + 0.4, full),
+            at(back, full),
+            at(back + 0.25, small.clone()),
+            at(all, small),
+        ]
+    };
+    let steps = grows(made + 0.2, ".5", art.seconds);
+    let part = art.moving(icon, steps, SPRING, Some(middle));
+    art.add(part);
+    let left = ix + side + if narrow { 24.0 } else { 44.0 };
+    let window = app_window(&mut art, &DAY, 0, (left, y + 28.0), (x + wide - 28.0 - left, tall - 56.0));
+    let steps = grows(opens, ".2", art.seconds);
+    let part = art.moving(window, steps, EASE, Some(middle));
+    art.add(part);
+
+    let rest = (one.0 + w * 0.5, one.1 + 84.0 + 250.0);
+    let press = (middle.0 + 8.0, middle.1 + 10.0);
+    let away = (ix + 30.0, y + tall - 66.0);
+    let more = (more.0 + 2.0, more.1 + 2.0);
+    let path = [
+        (0.0, rest),
+        (0.4, rest),
+        (dots - 0.2, more),
+        (dots + 0.4, more),
+        (choose - 0.4, item),
+        (choose + 0.5, item),
+        (twice[0] - 0.4, press),
+        (opens + 0.4, press),
+        (opens + 1.2, away),
+        (back, away),
+        (art.seconds, rest),
+    ];
+    arrow(&mut art, &path, &[dots, choose, twice[0], twice[1]]);
     art
 }

@@ -38,6 +38,13 @@ RunApart offers new versions by itself. Your profiles stay.
 
 ## How it works
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/readme/still/how-it-works-phone.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/still/how-it-works.svg">
+  <source media="(max-width: 600px)" srcset="docs/readme/how-it-works-phone.svg">
+  <img src="docs/readme/how-it-works.svg" alt="Three steps. Choose how many copies you want. Sign in, one after another. Next time, open all of them with one click." width="100%">
+</picture>
+
 1. **Choose** an app and how many copies you want.
 2. **Sign in** to each new window, check its account and confirm it in RunApart.
 3. **Open all** of them together next time.
@@ -45,6 +52,22 @@ RunApart offers new versions by itself. Your profiles stay.
 You can close RunApart afterwards. The copies stay open, and each one keeps its own login.
 
 ![RunApart on a Mac: the open windows at the top, and a card for each app with its copies. It looks the same on Windows.](docs/on-a-mac.jpg)
+
+## Open a copy from your desktop
+
+Give a copy its own shortcut, and you do not have to open RunApart first.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/readme/still/shortcut-phone.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/still/shortcut.svg">
+  <source media="(max-width: 600px)" srcset="docs/readme/shortcut-phone.svg">
+  <img src="docs/readme/shortcut.svg" alt="Choose Create shortcut in the menu of a copy. Then double-click the new icon on the desktop, and the copy opens in its own window." width="100%">
+</picture>
+
+1. In RunApart, click the **three dots** on a copy and choose **Create shortcut**.
+2. Double-click the new icon on your desktop. The copy opens with its own login.
+
+On a Mac the shortcut is also in **Applications, RunApart** in your home folder. macOS may ask once whether RunApart may use the desktop.
 
 ## Supported apps
 

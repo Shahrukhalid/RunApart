@@ -17,7 +17,6 @@ pub const WHITE: &str = "#FFFFFF";
 pub const INK: &str = "#1D1C1A";
 pub const NIGHT: &str = "#23221F";
 pub const MIST: &str = "#F3F3F1";
-pub const LINE: &str = "#E2E1DD";
 pub const MUTED: &str = "#5E5C57";
 pub const GREEN: &str = "#1C7D4D";
 /// The edge of a control in the app.
