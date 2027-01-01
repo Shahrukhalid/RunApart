@@ -2,7 +2,7 @@
 
 ## Accounts
 
-- **Only Claude and ChatGPT were used with real accounts so far.** Each copy is seen using its own folder. That the logins stay apart follows from it for the other apps, but nobody has seen it.
+- **Not every app was used with real accounts yet.** The developer used most of them, including Claude and ChatGPT. For the rest, each copy is seen using its own folder. That the logins stay apart follows from it, but nobody has seen it.
 - **RunApart cannot see the account.** The check mark means: seen in its own folder, and you said the account is right.
 - **Sign-in links** come to RunApart while an app has copies, and it asks which copy they are for. Many apps take their links back whenever they start. RunApart notices that while it is open, and right after it opened a copy. If it was closed for a while and your normal app was started since, the next link goes there. Open RunApart before you sign in.
 - **Claude on Windows from the current installer** keeps its links in a place that no other program can change. Windows asks which app opens the link, the first time or every time. Choose RunApart.
