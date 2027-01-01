@@ -1,5 +1,5 @@
 //! The steps around a signature that a build machine needs. The certificate and its password come
-//! from the workflow's secrets and are gone from the machine afterwards. See docs/SIGNING.md.
+//! from the workflow's secrets and are gone from the machine afterwards.
 
 use std::ffi::OsStr;
 use std::fs;
