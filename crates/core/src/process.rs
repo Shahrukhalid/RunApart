@@ -150,6 +150,13 @@ impl Table {
         }
     }
 
+    /// Whether the app itself is gone and at most helpers of it are left. The person has closed the
+    /// copy then, and it can be opened again. Its folder may still be in use.
+    pub fn app_is_gone(&self, data_dir: &Path, record: Option<&RunRecord>) -> bool {
+        let started_by_us = |p: &Proc| record.is_some_and(|r| r.pid == p.pid && r.start == p.start);
+        self.owners_of(data_dir).is_empty() && !self.procs.iter().any(started_by_us)
+    }
+
     /// What a closed copy left running: programs that name its folder or lie in it, and that come
     /// from there or from the app itself. Nothing at all when anything else is involved.
     pub fn left_behind(&self, folder: &Path, record: Option<&RunRecord>, app: &[PathBuf]) -> Vec<Proc> {
@@ -435,6 +442,27 @@ fn changed(before: &Traces, now: &Traces) -> bool {
     now.iter().any(|(path, state)| before.get(path) != Some(state))
 }
 
+/// Waits until one of these programs ends, at most this long. It asks only about them, so it can do
+/// so often. Answers whether one has ended.
+pub fn wait_for_an_end(pids: &[u32], limit: Duration) -> bool {
+    let begin = Instant::now();
+    let pids: Vec<_> = pids.iter().map(|pid| sysinfo::Pid::from_u32(*pid)).collect();
+    let mut system = if pids.is_empty() { None } else { System::new().ok() };
+    while begin.elapsed() < limit {
+        std::thread::sleep(Duration::from_millis(700).min(limit));
+        if let Some(system) = &mut system {
+            system.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, ProcessRefreshKind::nothing());
+            let over = |p: &sysinfo::Process| {
+                matches!(p.status(), sysinfo::ProcessStatus::Zombie | sysinfo::ProcessStatus::Dead)
+            };
+            if pids.iter().any(|pid| system.process(*pid).is_none_or(over)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Looks only at this one process, which is much cheaper than reading all of them.
 fn is_alive(system: &mut System, proc: &Proc) -> bool {
     let pid = sysinfo::Pid::from_u32(proc.pid);
@@ -556,6 +584,27 @@ mod tests {
         let after = Table::from_procs(vec![main_on(9, 12, "/app/x")]);
         let record = RunRecord { pid: 8, start: 10 };
         assert_eq!(after.state_of(dir, Some(&record), &["/app/x".into()]), RunState::Running(9));
+    }
+
+    /// Seen with ChatGPT on a Mac.
+    #[test]
+    fn a_copy_is_closed_when_only_helpers_are_left() {
+        let (dir, record) = (Path::new(DIR), RunRecord { pid: 8, start: 10 });
+        let helper = proc(9, 11, &["helper", "--database=/data/p/aaa/d/Crashpad"]);
+        let gone = |procs: Vec<Proc>| Table::from_procs(procs).app_is_gone(dir, Some(&record));
+        assert!(gone(vec![helper.clone()]));
+        assert!(!gone(vec![helper.clone(), main_on(8, 10, "/app/x")]));
+        assert!(!gone(vec![helper.clone(), main_on(7, 12, "/app/x")]), "it has started itself again");
+        assert!(!gone(vec![helper.clone(), main_on(7, 12, "/tmp/other")]), "somebody else works there");
+        assert!(!gone(vec![helper, proc(8, 10, &["Name"])]), "it is still there under another name");
+    }
+
+    #[test]
+    fn the_end_of_a_program_is_noticed() {
+        let own = std::process::id();
+        assert!(!wait_for_an_end(&[own], Duration::from_millis(100)));
+        assert!(!wait_for_an_end(&[], Duration::from_millis(100)));
+        assert!(wait_for_an_end(&[own, u32::MAX - 1], Duration::from_secs(20)));
     }
 
     #[test]
